@@ -21,11 +21,11 @@ type CatalogRow =
   | { kind: 'heading'; key: string; title: string; description: string; count: number; expanded: boolean }
   | { kind: 'products'; key: string; products: Product[] };
 
-function categoryGroup(category = ''): 'holisticare' | 'grains' | 'essentials' {
+function categoryGroup(category = ''): 'horticulture' | 'grains' | 'essentials' {
   const value = category.toLocaleLowerCase();
   if (/grain|pulse|legume|bean|rice|maize|millet|cereal/.test(value)) return 'grains';
   if (/oil|sauce|cheese|dairy|cooking|spice|condiment/.test(value)) return 'essentials';
-  if (/fruit|veget|produce|leaf|herb|flower/.test(value)) return 'holisticare';
+  if (/fruit|veget|produce|leaf|herb|flower/.test(value)) return 'horticulture';
   return 'essentials';
 }
 
@@ -68,9 +68,9 @@ export default function HomeScreen({ navigation }: any) {
         })),
       ] : [];
     }
-    const groups: { key: 'fresh' | 'holisticare' | 'grains' | 'essentials'; title: string; description: string }[] = [
+    const groups: { key: 'fresh' | 'horticulture' | 'grains' | 'essentials'; title: string; description: string }[] = [
       { key: 'fresh', title: 'Fresh today', description: 'Harvested within the last 24 hours.' },
-      { key: 'holisticare', title: 'Holisticare', description: 'Vegetables, fruits, herbs and other garden produce.' },
+      { key: 'horticulture', title: 'Horticulture', description: 'Vegetables, fruits, herbs and other garden produce.' },
       { key: 'grains', title: 'Grains & pulses', description: 'Everyday grains, cereals, beans and pulses.' },
       { key: 'essentials', title: 'Cooking essentials', description: 'Pantry staples including oils, sauces, spices and more.' },
     ];
@@ -79,7 +79,7 @@ export default function HomeScreen({ navigation }: any) {
         if (key !== 'fresh') return categoryGroup(product.category) === key;
         const harvested = Date.parse(product.harvested_at);
         const age = Date.now() - harvested;
-        return categoryGroup(product.category) === 'holisticare'
+        return categoryGroup(product.category) === 'horticulture'
           && Number.isFinite(harvested) && age >= 0 && age < 24 * 60 * 60 * 1000;
       });
       if (!products.length) return [];

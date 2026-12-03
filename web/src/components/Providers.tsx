@@ -11,6 +11,7 @@ import { StorefrontCartProvider } from '@/lib/cart';
 import { withTimeout } from '@/lib/timeout';
 import { CustomerSessionProvider } from '@/lib/customer-session';
 import { NotificationsProvider } from '@/lib/notifications';
+import { ListsProvider } from '@/lib/lists';
 import { AuthModal } from '@/components/account/AuthModal';
 
 function clearAdminData() {
@@ -92,9 +93,11 @@ export function Providers({ children }: { children: ReactNode }) {
         <StorefrontCartProvider>
           <CustomerSessionProvider>
             <NotificationsProvider>
-              {children}
-              <AuthModal />
-              <Toaster />
+              <ListsProvider>
+                {children}
+                <AuthModal />
+                <Toaster />
+              </ListsProvider>
             </NotificationsProvider>
           </CustomerSessionProvider>
         </StorefrontCartProvider>

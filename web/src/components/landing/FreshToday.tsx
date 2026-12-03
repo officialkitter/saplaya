@@ -1,108 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Grid2X2, LayoutGrid, Search, ShoppingBasket, Sprout, X } from 'lucide-react';
+import { Grid2X2, LayoutGrid, Search, Store } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
-import { SmartImage } from '@/components/ui/SmartImage';
+import { ProductCard } from '@/components/product/ProductCard';
 import { localDayPeriod, type LocalDayPeriod } from '@/lib/format';
-import { useStorefrontProducts, type StorefrontFilters, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront';
+import { useStorefrontProducts, type StorefrontFilters, type StorefrontPageData } from '@/lib/storefront';
+import { harvestedWithinDay, PRODUCT_GROUPS, productGroup } from '@/lib/product-card';
+import { MARKET_LABEL, marketHref } from '@/lib/market-brand';
 import { useGlobalMarket } from '@/lib/global-market';
 import { useStorefrontCart } from '@/lib/cart';
-import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
+import { volumeTheme } from '@/lib/volume';
 import { ModeSlide } from './ModeSlide';
-
-function ProductCard({ product, fresh, compact, fillRow, onAdded }: {
-  product: StorefrontProduct;
-  fresh: boolean;
-  compact: boolean;
-  fillRow: boolean;
-  onAdded: (product: StorefrontProduct) => void;
-}) {
-  const [pinned, setPinned] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const reduceMotion = useReducedMotion();
-  const market = useGlobalMarket();
-  const { add, lines, mode, preferredMode } = useStorefrontCart();
-  const theme = volumeTheme(mode);
-  const qty = lines.find((line) => line.product.id === product.id)?.qty ?? 0;
-  const tier = volumeTier(product, qty || 1, preferredMode);
-  const price = volumePrice(product, qty || 1, preferredMode);
-  const revealed = pinned || hovered;
-
-  return (
-    <article
-      className={`group relative overflow-hidden rounded-[1.5rem] bg-line shadow-soft transition-shadow hover:shadow-lift motion-reduce:transition-none ${fillRow ? compact ? 'col-span-2 sm:col-span-1' : 'min-[400px]:col-span-2 lg:col-span-1' : ''}`}
-      onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHovered(true); }}
-      onPointerLeave={(event) => {
-        if (event.pointerType !== 'mouse') return;
-        if (revealed && event.currentTarget.contains(document.activeElement)) setPinned(true);
-        setHovered(false);
-      }}
-    >
-      <button
-        type="button"
-        aria-label={`${pinned ? 'Hide' : 'Show'} details for ${product.name}`}
-        aria-expanded={revealed}
-        onClick={() => setPinned((value) => !value)}
-        className={`relative block aspect-[4/3] w-full overflow-hidden focus-visible:outline focus-visible:outline-4 focus-visible:outline-offset-[-4px] focus-visible:outline-leaf ${compact ? 'min-h-[10rem]' : 'min-h-[13rem]'} ${fillRow ? compact ? 'aspect-[2/1] sm:aspect-[4/3]' : 'min-[400px]:aspect-[2/1] lg:aspect-[4/3]' : ''}`}
-      >
-        <SmartImage
-          src={product.image_url ?? undefined}
-          alt={product.name}
-          sizes="(max-width: 399px) 100vw, (max-width: 639px) 50vw, (max-width: 1023px) 50vw, 33vw"
-          className="absolute inset-0 text-6xl"
-          imgClassName="motion-safe:transition motion-safe:duration-700 motion-safe:group-hover:scale-105"
-        />
-      </button>
-      {revealed && (
-        <motion.div
-          initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: reduceMotion ? 0 : 0.2 }}
-          className="absolute inset-x-0 bottom-0 max-h-full overflow-y-auto rounded-t-2xl border-t border-white/80 bg-white/95 p-3 shadow-lg backdrop-blur-md"
-        >
-          <div className="flex items-start gap-2">
-            <p className="min-w-0 flex-1 break-words font-display text-lg font-extrabold leading-6 text-ink" title={product.name}>{product.name}</p>
-            <button type="button" aria-label={`Hide details for ${product.name}`} onClick={() => { setPinned(false); setHovered(false); }} className="grid h-11 w-11 shrink-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf">
-              <X size={18} aria-hidden />
-            </button>
-          </div>
-          <p className="text-xs font-semibold text-ink-soft">{product.category} · sold per {product.unit}</p>
-          {fresh && <p className="flex items-center gap-1 text-xs font-bold text-leaf-deep"><Sprout size={14} aria-hidden /> Harvested within 24 hours</p>}
-          <p className="mt-1 flex flex-wrap items-baseline gap-x-1 font-bold" style={{ color: theme.accent }}>
-            <span>{price === null ? 'Price confirmed at checkout' : market.formatPrice(price)}</span> <span className="text-sm font-medium text-ink-mute">per {product.unit}</span>
-          </p>
-          {typeof product.farm_distance_km === 'number' && <p className="mt-1 text-xs font-semibold text-ink-mute">{product.farm_distance_km.toFixed(1)} km away</p>}
-          {tier !== 'retail' && <p className="mt-1 text-xs font-bold" style={{ color: theme.accent }}>{tier === 'mega_bulk' ? 'Mega-bulk' : tier === 'bulk' ? 'Bulk' : 'Wholesale'} price</p>}
-          {qty > 0 && <p className="mt-1 text-sm font-semibold text-ink-soft">{qty} {product.unit} in your basket</p>}
-          <motion.button
-            type="button"
-            disabled={product.stock < 1 || qty >= Math.min(product.stock, 10000)}
-            onClick={() => { add(product); onAdded(product); }}
-            whileTap={reduceMotion ? undefined : { scale: 0.96 }}
-            className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-extrabold shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-            style={{ backgroundColor: theme.button, color: theme.buttonText }}
-          >
-            <motion.span key={qty} initial={reduceMotion ? false : { scale: 0.75 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 400, damping: 14 }}>
-              <ShoppingBasket size={18} aria-hidden />
-            </motion.span>
-            {product.stock < 1 ? 'Currently unavailable' : qty >= Math.min(product.stock, 10000) ? 'Maximum available in basket' : qty ? 'Add another' : 'Add to basket'}
-          </motion.button>
-        </motion.div>
-      )}
-      <div className="space-y-1.5 bg-white p-3">
-        <h3 className="break-words font-display text-lg font-extrabold leading-6 text-ink">
-          <Link href={`/products/${encodeURIComponent(product.id)}`} className="hover:text-leaf-deep hover:underline">
-            {product.name}
-          </Link>
-        </h3>
-        <p className="text-sm text-ink-soft">{product.category} · sold per {product.unit}</p>
-        <p className="font-bold text-ink">{market.formatPrice(product.retail_price)} per {product.unit}</p>
-      </div>
-    </article>
-  );
-}
 
 export function FreshToday({
   showShoppingMode = false,
@@ -158,25 +68,11 @@ export function FreshToday({
     products, total: products.length,
   }] : [
     { key: 'fresh', title: 'Fresh today', description: 'Harvested within the last 24 hours.' },
-    { key: 'holisticare', title: 'Holisticare', description: 'Vegetables, fruits, herbs and other garden produce.' },
-    { key: 'grains', title: 'Grains & pulses', description: 'Everyday grains, cereals, beans and pulses.' },
-    { key: 'essentials', title: 'Cooking essentials', description: 'Pantry staples including oils, sauces, spices and more.' },
+    ...PRODUCT_GROUPS,
   ].map((section) => {
-    const matches = products.filter((product) => {
-      const category = product.category.toLocaleLowerCase();
-      const harvested = Date.parse(product.harvested_at);
-      if (section.key === 'fresh') {
-        const age = now - harvested;
-        return /fruit|veget|produce|leaf|herb|flower/.test(category)
-          && now > 0 && Number.isFinite(harvested) && age >= 0 && age < 24 * 60 * 60 * 1000;
-      }
-      const group = /grain|pulse|legume|bean|rice|maize|millet|cereal/.test(category)
-        ? 'grains'
-        : /fruit|veget|produce|leaf|herb|flower/.test(category)
-          ? 'holisticare'
-          : 'essentials';
-      return group === section.key;
-    });
+    const matches = products.filter((product) => (section.key === 'fresh'
+      ? harvestedWithinDay(product, now)
+      : productGroup(product.category) === section.key));
     return {
       ...section,
       products: expandedSections[section.key] ? matches : matches.slice(0, 3),
@@ -298,14 +194,15 @@ export function FreshToday({
                     </button>
                   )}
                 </div>
-                <div id={`section-products-${section.key}`} className={`grid gap-3 sm:gap-4 ${compact ? `grid-cols-2 sm:grid-cols-3 ${section.products.length > 3 ? 'xl:grid-cols-4' : ''}` : 'grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-3'}`}>
+                <div id={`section-products-${section.key}`} className={`grid gap-3 sm:gap-4 ${compact ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4' : 'grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-3'}`}>
                   {section.products.map((product, index) => (
                     <ProductCard
                       key={product.id}
                       product={product}
-                      fresh={section.key === 'fresh'}
-                      compact={compact}
-                      fillRow={index === section.products.length - 1 && section.products.length % 2 === 1}
+                      fresh={section.key === 'fresh' || harvestedWithinDay(product, now)}
+                      priority={index === 0 && section === sections[0]}
+                      sizes={compact ? '(max-width: 639px) 50vw, (max-width: 1279px) 33vw, 25vw' : '(max-width: 399px) 100vw, (max-width: 1023px) 50vw, 33vw'}
+                      onCategory={(value) => { setCategory(value); setFresh(false); }}
                       onAdded={(item) => setBasketNotice({ id: item.id, name: item.name, unit: item.unit })}
                     />
                   ))}
