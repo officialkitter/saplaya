@@ -9,6 +9,9 @@ import { loadAdminData } from '@/lib/admin-data';
 import { GlobalMarketProvider } from '@/lib/global-market';
 import { StorefrontCartProvider } from '@/lib/cart';
 import { withTimeout } from '@/lib/timeout';
+import { CustomerSessionProvider } from '@/lib/customer-session';
+import { NotificationsProvider } from '@/lib/notifications';
+import { AuthModal } from '@/components/account/AuthModal';
 
 function clearAdminData() {
   useDB.setState({
@@ -87,8 +90,13 @@ export function Providers({ children }: { children: ReactNode }) {
     <MotionConfig reducedMotion="user">
       <GlobalMarketProvider>
         <StorefrontCartProvider>
-          {children}
-          <Toaster />
+          <CustomerSessionProvider>
+            <NotificationsProvider>
+              {children}
+              <AuthModal />
+              <Toaster />
+            </NotificationsProvider>
+          </CustomerSessionProvider>
         </StorefrontCartProvider>
       </GlobalMarketProvider>
     </MotionConfig>
