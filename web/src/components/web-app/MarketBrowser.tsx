@@ -274,7 +274,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
 
             {loading && !products.length ? (
               <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3" aria-label="Loading products">
-                {Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-[4/5] animate-pulse rounded-2xl bg-line" />)}
+                {Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-[4/5] animate-pulse rounded-3xl bg-line" />)}
               </div>
             ) : error ? (
               <div className="rounded-3xl border border-line bg-white p-8 text-center">

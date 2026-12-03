@@ -2,8 +2,8 @@
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
-import { Check, Heart, ListPlus, Minus, Plus, ShoppingBasket, Sprout } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { ArrowRight, Check, Heart, ListPlus, Minus, Plus, ShoppingBasket, Sprout } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SmartImage } from '@/components/ui/SmartImage';
 import { useGlobalMarket } from '@/lib/global-market';
 import { useStorefrontCart } from '@/lib/cart';
@@ -32,7 +32,7 @@ function AddToListPopover({ product, onClose }: { product: StorefrontProduct; on
       initial={{ opacity: 0, scale: 0.9, y: -4 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.9, y: -4 }}
-      className="absolute right-0 top-11 z-30 w-56 origin-top-right rounded-2xl border border-line bg-white p-1.5 text-left shadow-lift"
+      className="absolute right-0 top-12 z-30 w-56 origin-top-right rounded-2xl border border-line bg-white p-1.5 text-left shadow-lift"
     >
       {lists.filter((list) => list.role !== 'viewer').map((list) => {
         const inList = listContainsProduct(list, product.id);
@@ -59,16 +59,18 @@ function AddToListPopover({ product, onClose }: { product: StorefrontProduct; on
   );
 }
 
-/** Round photo icons from the card design: frosted white, soft shadow, readable on any photo. */
-const iconButton = 'relative grid h-10 w-10 place-items-center rounded-full shadow-md ring-1 ring-black/5 backdrop-blur-sm transition duration-200 motion-safe:hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf';
+/** Round photo icons: frosted, soft shadow, readable on any photo. */
+const iconButton = 'relative grid h-11 w-11 place-items-center rounded-full shadow-lg ring-1 ring-black/5 backdrop-blur-md transition duration-200 motion-safe:hover:scale-110 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-leaf';
 
 function formatQty(qty: number) {
   return Number.isInteger(qty) ? String(qty) : qty.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
 /**
- * Simple product card: photo, name, a short description, the price and one basket button that
- * stays on the card. After adding, the button turns white and becomes a quantity stepper.
+ * Photo card. At rest it is only the full photo and three icons: the category (top-left),
+ * save to a list (top-right) and add to basket (bottom-right). Hovering (or tapping the photo
+ * on a phone) slides up the name, price and a short description; the icons stay on top and
+ * usable the whole time.
  */
 export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes, priority = false, variants }: {
   product: StorefrontProduct;
@@ -77,7 +79,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
   onAdded?: (product: StorefrontProduct) => void;
   sizes?: string;
   priority?: boolean;
-  /** @deprecated Cards no longer open a panel; kept so older call sites still compile. */
+  /** @deprecated The card no longer opens by default; kept so older call sites still compile. */
   defaultOpen?: boolean;
   /** Other grades of the same product, merged into this card. */
   variants?: StorefrontProduct[];
@@ -88,10 +90,23 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
   const { lists } = useLists();
   const saved = lists.some((list) => listContainsProduct(list, product.id));
   const [listOpen, setListOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [hoverable, setHoverable] = useState(true);
   const [bump, setBump] = useState<{ key: number; delta: number } | null>(null);
+  const cardRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const closeList = useCallback(() => setListOpen(false), []);
+  const closeCard = useCallback(() => setOpen(false), []);
   useDismiss(listRef, listOpen, closeList);
+  useDismiss(cardRef, open, closeCard);
+
+  useEffect(() => {
+    const query = window.matchMedia('(hover: hover) and (pointer: fine)');
+    const sync = () => setHoverable(query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
 
   const href = `/products/${encodeURIComponent(product.id)}`;
   const qty = lines.find((line) => line.product.id === product.id)?.qty ?? 0;
@@ -117,128 +132,135 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
     setQuantity(product.id, Number(Math.max(0, next).toFixed(2)));
   };
 
-  const hoverFacts = [
-    fresh ? 'Harvested today' : null,
-    typeof product.farm_distance_km === 'number' ? `${product.farm_distance_km.toFixed(1)} km away` : null,
-    `Wholesale from ${minimum} ${product.unit}`,
-  ].filter(Boolean).join(' · ');
+  // Phones: the first tap on the photo shows the details, the "View details" link opens the page.
+  // Mouse: details show on hover, so a click on the photo goes straight to the product page.
+  const onPhoto = (event: React.MouseEvent) => {
+    if (hoverable) return;
+    event.preventDefault();
+    setOpen((value) => !value);
+  };
+
+  const shown = open ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0';
 
   return (
-    <article className="group relative flex h-full flex-col overflow-visible rounded-2xl border border-line bg-white shadow-soft transition duration-300 hover:border-leaf hover:shadow-lift motion-safe:hover:-translate-y-1">
-      <div className="relative aspect-[4/3] overflow-hidden rounded-t-2xl bg-milk">
-        <Link href={href} tabIndex={-1} aria-hidden className="absolute inset-0 block">
-          <SmartImage
-            src={product.image_url ?? undefined}
-            alt=""
-            priority={priority}
-            sizes={sizes ?? '(max-width: 639px) 50vw, (max-width: 1279px) 33vw, 25vw'}
-            className="absolute inset-0"
-            imgClassName="motion-safe:transition motion-safe:duration-700 motion-safe:group-hover:scale-105"
-          />
-        </Link>
+    <article
+      ref={cardRef}
+      onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}
+      className="group relative isolate aspect-[4/5] overflow-hidden rounded-3xl bg-milk shadow-soft ring-1 ring-black/5 transition duration-500 hover:shadow-lift motion-safe:hover:-translate-y-1"
+    >
+      {/* The whole card is the photo. */}
+      <Link
+        href={href}
+        onClick={onPhoto}
+        aria-label={`${product.name}${price === null ? '' : `, ${market.formatPrice(price)} per ${product.unit}`}`}
+        aria-expanded={hoverable ? undefined : open}
+        className="absolute inset-0 block focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-leaf"
+      >
+        <SmartImage
+          src={product.image_url ?? undefined}
+          alt=""
+          priority={priority}
+          sizes={sizes ?? '(max-width: 639px) 50vw, (max-width: 1279px) 33vw, 25vw'}
+          className="absolute inset-0 h-full w-full"
+          imgClassName={`!object-cover motion-safe:transition motion-safe:duration-700 motion-safe:group-hover:scale-110 ${soldOut ? 'grayscale' : ''}`}
+        />
+        {/* Soft shade so the white icons read on bright photos. */}
+        <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/25 to-transparent" />
+        <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/30 to-transparent" />
+      </Link>
+
+      {/* Icon 1, top-left: category. */}
+      <button
+        type="button"
+        onClick={() => onCategory?.(product.category)}
+        disabled={!onCategory}
+        aria-label={onCategory ? `Show only ${product.category}` : `Category: ${product.category}`}
+        className="absolute left-3 top-3 z-20 max-w-[60%] truncate rounded-full bg-sun/95 px-3 py-1.5 text-xs font-extrabold text-ink shadow-lg backdrop-blur-md transition motion-safe:hover:scale-105 disabled:cursor-default disabled:hover:scale-100"
+      >
+        {product.category}
+      </button>
+
+      {/* Icon 2, top-right: save to a list or the wishlist. */}
+      <div ref={listRef} className="absolute right-3 top-3 z-30">
         <button
           type="button"
-          onClick={() => onCategory?.(product.category)}
-          disabled={!onCategory}
-          aria-label={onCategory ? `Show only ${product.category}` : `Category: ${product.category}`}
-          className="absolute left-2.5 top-2.5 max-w-[70%] truncate rounded-lg bg-sun px-2.5 py-1 text-xs font-extrabold text-ink shadow-sm disabled:cursor-default"
+          className={`${iconButton} ${saved ? 'bg-leaf text-white hover:bg-leaf-deep' : 'bg-white/85 text-ink hover:text-leaf-deep'}`}
+          aria-label={saved ? `${product.name} is saved. Add to another list` : `Save ${product.name} to a list or wishlist`}
+          aria-haspopup="menu"
+          aria-expanded={listOpen}
+          onClick={() => setListOpen((value) => !value)}
         >
-          {product.category}
+          {saved ? <Check size={19} aria-hidden /> : <Plus size={19} aria-hidden />}
         </button>
-        {/* Top-right: save to a list or the wishlist. */}
-        <div ref={listRef} className="absolute right-2.5 top-2.5 z-20">
-          <button
-            type="button"
-            className={`${iconButton} ${saved ? 'bg-leaf text-white hover:bg-leaf-deep' : 'bg-white/90 text-ink hover:text-leaf-deep'}`}
-            aria-label={saved ? `${product.name} is saved. Add to another list` : `Save ${product.name} to a list or wishlist`}
-            aria-haspopup="menu"
-            aria-expanded={listOpen}
-            onClick={() => setListOpen((value) => !value)}
-          >
-            {saved ? <Check size={18} aria-hidden /> : <Plus size={18} aria-hidden />}
-          </button>
-          <AnimatePresence>{listOpen && <AddToListPopover product={product} onClose={closeList} />}</AnimatePresence>
-        </div>
+        <AnimatePresence>{listOpen && <AddToListPopover product={product} onClose={closeList} />}</AnimatePresence>
+      </div>
 
-        {/* Bottom-right: quick add to basket; shows how much is already in the basket. */}
+      {/* Icon 3, bottom-right: add to basket (replaces the old button). */}
+      <div className="absolute bottom-3 right-3 z-30">
         <button
           type="button"
           onClick={increase}
           disabled={!canAdd}
-          aria-label={qty > 0 ? `Add more ${product.name} (${formatQty(qty)} ${product.unit} in basket)` : `Add ${product.name} to basket`}
-          className={`${iconButton} absolute bottom-2.5 right-2.5 z-10 ${qty > 0 ? 'bg-leaf text-white hover:bg-leaf-deep' : 'bg-white/90 text-leaf-deep hover:bg-leaf hover:text-white'} disabled:cursor-not-allowed disabled:opacity-50`}
+          aria-label={soldOut ? `${product.name} is out of stock` : qty > 0 ? `Add more ${product.name}, ${formatQty(qty)} ${product.unit} in basket` : `Add ${product.name} to basket`}
+          className={`${iconButton} h-12 w-12 ${qty > 0 ? 'bg-white text-leaf-deep ring-2 ring-leaf hover:bg-leaf-soft' : 'bg-leaf text-white hover:bg-leaf-deep'} disabled:cursor-not-allowed disabled:bg-white/80 disabled:text-ink-mute disabled:hover:scale-100`}
         >
-          <ShoppingBasket size={18} aria-hidden />
+          <ShoppingBasket size={21} aria-hidden />
           {qty > 0 && (
             <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-sun px-1 text-[10px] font-extrabold leading-none text-ink ring-2 ring-white">
               {formatQty(qty)}
             </span>
           )}
         </button>
-
-        {/* Hover preview: a slim strip beside the basket icon, never covering it. */}
-        <p className="pointer-events-none absolute bottom-3 left-2.5 right-16 translate-y-2 truncate rounded-lg bg-white/90 px-2.5 py-1.5 text-xs font-bold text-ink-soft opacity-0 shadow-sm backdrop-blur-sm transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 motion-reduce:transition-none">
-          {hoverFacts}
-        </p>
+        <AnimatePresence>
+          {bump && (
+            <motion.span
+              key={bump.key}
+              aria-hidden
+              initial={{ opacity: 1, y: 0 }}
+              animate={{ opacity: 0, y: reduce ? 0 : -36 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.8 }}
+              onAnimationComplete={() => setBump(null)}
+              className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 rounded-full bg-leaf px-2 py-0.5 text-xs font-extrabold text-white shadow"
+            >
+              +{bump.delta}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
 
-      <div className="flex flex-1 flex-col p-3.5 sm:p-4">
-        <h3 className="font-display text-base font-extrabold leading-snug text-ink sm:text-lg">
-          <Link href={href} className="hover:text-leaf-deep hover:underline">{product.name}</Link>
+      {/* Details: slide up on hover / tap / keyboard focus; leave room for the basket icon. */}
+      <div
+        className={`absolute inset-x-2 bottom-2 z-20 rounded-2xl bg-white/95 p-3 pr-16 shadow-lift backdrop-blur-md transition duration-300 ease-out motion-reduce:transition-none ${shown} group-focus-within:translate-y-0 group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100`}
+      >
+        <h3 className="line-clamp-2 font-display text-[15px] font-extrabold leading-snug text-ink sm:text-base">
+          <Link href={href} tabIndex={-1} className="hover:text-leaf-deep">{product.name}</Link>
         </h3>
-        {grades.length > 1 && (
-          <p className="mt-1 text-xs font-bold text-leaf-deep">Grades {grades.sort().join(', ')}</p>
-        )}
-        {fresh && <p className="mt-1 flex items-center gap-1 text-xs font-bold text-leaf-deep"><Sprout size={13} aria-hidden /> Harvested today</p>}
-        <p className="mt-1 line-clamp-2 text-sm text-ink-soft">{cardDescription(product, fresh)}</p>
-
-        <div className="mt-auto pt-3">
-          <p className="flex flex-wrap items-baseline gap-x-1 font-display text-lg font-extrabold" style={{ color: theme.accent }}>
-            {price === null ? 'Price at checkout' : market.formatPrice(price)}
-            <span className="font-sans text-sm font-semibold text-ink-mute">/ {product.unit}</span>
-            {preferredMode === 'wholesale' && price !== null && price < product.retail_price && (
-              <s className="ml-1 font-sans text-sm font-bold text-red-600/80">{market.formatPrice(product.retail_price)}</s>
-            )}
-          </p>
-
-          <div className="relative mt-2.5">
-            {qty === 0 ? (
-              <button
-                type="button"
-                onClick={increase}
-                disabled={!canAdd}
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white transition hover:bg-leaf-deep disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-mute"
-              >
-                <ShoppingBasket size={17} aria-hidden /> {soldOut ? 'Out of stock' : 'Add to basket'}
+        <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 font-display text-base font-extrabold" style={{ color: theme.accent }}>
+          {price === null ? 'Price at checkout' : market.formatPrice(price)}
+          <span className="font-sans text-xs font-semibold text-ink-mute">/ {product.unit}</span>
+          {preferredMode === 'wholesale' && price !== null && price < product.retail_price && (
+            <s className="font-sans text-xs font-bold text-red-600/80">{market.formatPrice(product.retail_price)}</s>
+          )}
+        </p>
+        <p className="mt-1 line-clamp-2 text-xs text-ink-soft">
+          {fresh && <Sprout size={12} aria-hidden className="mr-1 inline text-leaf-deep" />}
+          {grades.length > 1 ? `Grades ${[...grades].sort().join(', ')}. ` : ''}
+          {cardDescription(product, fresh)}
+          {` Wholesale from ${minimum} ${product.unit}.`}
+        </p>
+        <div className="mt-2 flex items-center gap-2">
+          {qty > 0 && (
+            <span className="inline-flex items-center rounded-full border border-leaf/40 bg-leaf-soft text-leaf-deep">
+              <button type="button" onClick={decrease} aria-label={`One less ${product.unit} of ${product.name}`} className="grid h-8 w-8 place-items-center rounded-full hover:bg-white">
+                <Minus size={14} aria-hidden />
               </button>
-            ) : (
-              <div className="flex min-h-11 w-full items-center justify-between rounded-full border-2 border-leaf bg-white px-1 text-sm font-extrabold text-leaf-deep">
-                <button type="button" onClick={decrease} aria-label={`One less ${product.unit} of ${product.name}`} className="grid h-9 w-9 place-items-center rounded-full hover:bg-leaf-soft">
-                  <Minus size={16} aria-hidden />
-                </button>
-                <span aria-live="polite" className="flex items-center gap-1.5"><Check size={15} aria-hidden />{formatQty(qty)} {product.unit} in basket</span>
-                <button type="button" onClick={increase} disabled={!canAdd} aria-label={`One more ${product.unit} of ${product.name}`} className="grid h-9 w-9 place-items-center rounded-full hover:bg-leaf-soft disabled:opacity-40">
-                  <Plus size={16} aria-hidden />
-                </button>
-              </div>
-            )}
-            <AnimatePresence>
-              {bump && (
-                <motion.span
-                  key={bump.key}
-                  aria-hidden
-                  initial={{ opacity: 1, y: 0 }}
-                  animate={{ opacity: 0, y: reduce ? 0 : -30 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.8 }}
-                  onAnimationComplete={() => setBump(null)}
-                  className="pointer-events-none absolute -top-3 right-6 rounded-full bg-leaf px-2 py-0.5 text-xs font-extrabold text-white"
-                >
-                  +{bump.delta}
-                </motion.span>
-              )}
-            </AnimatePresence>
-          </div>
+              <span aria-live="polite" className="min-w-[2.5rem] text-center text-xs font-extrabold">{formatQty(qty)} {product.unit}</span>
+            </span>
+          )}
+          <Link href={href} className="inline-flex items-center gap-1 text-xs font-extrabold text-leaf-deep hover:underline">
+            View details <ArrowRight size={13} aria-hidden />
+          </Link>
         </div>
       </div>
     </article>
