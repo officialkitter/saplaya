@@ -294,7 +294,7 @@ function Orders() {
                 <button onClick={() => setOpenId(o.id)} className="flex min-h-14 -space-x-3 text-left" aria-label={`Open order ${o.code}`}>
                   {o.items.slice(0, 3).map((it) => {
                     const p = byId.get(it.productId);
-                    return <SmartImage key={it.productId} src={p?.image} alt={p?.name ?? 'Item'} emoji={p?.emoji} className="h-14 w-14 rounded-2xl text-xl ring-2 ring-white" />;
+                    return <SmartImage key={it.productId} src={p?.image} alt={p?.name ?? 'Item'} className="h-14 w-14 rounded-2xl text-xl ring-2 ring-white" />;
                   })}
                 </button>
                 <button onClick={() => setOpenId(o.id)} className="min-w-0 text-left">
@@ -350,7 +350,7 @@ function Orders() {
                   const p = byId.get(it.productId);
                   return (
                     <li key={it.productId} className="flex items-center gap-3 py-3">
-                      <SmartImage src={p?.image} alt={p?.name ?? 'Item'} emoji={p?.emoji} className="h-14 w-14 shrink-0 rounded-2xl text-xl" />
+                      <SmartImage src={p?.image} alt={p?.name ?? 'Item'} className="h-14 w-14 shrink-0 rounded-2xl text-xl" />
                       <div className="min-w-0 flex-1">
                         <p className="font-bold">{p?.name ?? 'Item'}</p>
                         <p className="text-sm text-ink-mute">{formatNum(it.qty)} {p?.unit} at {formatPrice(it.unitPrice)}</p>
@@ -408,7 +408,7 @@ function Orders() {
                 const qty = orderItems[product.id] ?? 0;
                 return (
                   <div key={product.id} className={cn('flex items-center gap-3 rounded-xl border p-2 transition', qty > 0 ? 'border-leaf bg-leaf-soft' : 'border-transparent bg-white')}>
-                    <SmartImage src={product.image} alt={product.name} emoji={product.emoji} className="h-12 w-12 shrink-0 rounded-xl" />
+                    <SmartImage src={product.image} alt={product.name} className="h-12 w-12 shrink-0 rounded-xl" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-extrabold">{product.name}</p>
                       <p className="text-sm text-ink-mute">{formatNum(product.stock)} {product.unit} available · {farmName.get(product.supplierId)}</p>

@@ -32,11 +32,11 @@ export function volumeTheme(tier: 'retail' | 'wholesale' | 'bulk' | 'mega_bulk')
 export type OrderStatus = 'pending' | 'packing' | 'en_route' | 'delivered' | 'cancelled';
 
 export const statusColor: Record<OrderStatus, string> = {
-  pending: '#FFB300', // 🟡
-  packing: '#0288D1', // 🔵
-  en_route: '#7B1FA2', // 🟣
-  delivered: '#2E7D32', // 🟢
-  cancelled: '#D32F2F', // 🔴
+  pending: '#FFB300',
+  packing: '#0288D1',
+  en_route: '#7B1FA2',
+  delivered: '#2E7D32',
+  cancelled: '#D32F2F',
 };
 
 export const statusLabel: Record<OrderStatus, string> = {

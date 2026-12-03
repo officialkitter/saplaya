@@ -144,7 +144,6 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
       districtCode: text(supplier.district_code) || null,
       districtName: text(supplier.district_name) || null,
       joinedAt: timestamp(supplier.created_at),
-      emoji: '🌱',
     }));
   }
 
@@ -163,7 +162,6 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
       stock: number(product.stock),
       lowStockAt: number(product.low_stock_at, 10),
       image: text(product.image_url),
-      emoji: '🌿',
       harvestedHoursAgo: Math.max(0, (Date.now() - timestamp(product.harvested_at)) / 3_600_000),
       active: product.active !== false,
       approvalStatus: product.approval_status === 'approved'

@@ -1,14 +1,15 @@
 'use client';
 
 import Image from 'next/image';
+import { Sprout } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/format';
 import { generatedProductPhotoUrl, productPhotoUrl } from '@/lib/images';
 
 /** Tries the uploaded photo, a matching produce photo, then a guaranteed white-background product tile. */
 export function SmartImage({
-  src, alt, emoji = '🥬', className, imgClassName, sizes = '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 320px', priority = false,
-}: { src?: string; alt: string; emoji?: string; className?: string; imgClassName?: string; sizes?: string; priority?: boolean }) {
+  src, alt, className, imgClassName, sizes = '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 320px', priority = false,
+}: { src?: string; alt: string; className?: string; imgClassName?: string; sizes?: string; priority?: boolean }) {
   const [primaryFailed, setPrimaryFailed] = useState(false);
   const [fallbackFailed, setFallbackFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -45,7 +46,7 @@ export function SmartImage({
     <div className={cn(isAbsolutelyPositioned ? 'overflow-hidden bg-white' : 'relative overflow-hidden bg-white', className)}>
       {!loaded && (
         <div aria-hidden className="absolute inset-0 grid place-items-center bg-white">
-          <span className="select-none text-[2.2em] leading-none">{emoji}</span>
+          <Sprout aria-hidden className="h-[40%] max-h-12 w-[40%] max-w-12 text-leaf/40" />
         </div>
       )}
       <Image

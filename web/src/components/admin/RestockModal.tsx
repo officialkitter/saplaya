@@ -85,7 +85,7 @@ export function RestockModal({
                 aria-pressed={selected}
                 className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition ${selected ? 'border-leaf bg-leaf-soft shadow-soft' : 'border-transparent bg-white hover:border-sprout'}`}
               >
-                <SmartImage src={item.image} alt={item.name} emoji={item.emoji} className="h-12 w-12 shrink-0 rounded-xl" />
+                <SmartImage src={item.image} alt={item.name} className="h-12 w-12 shrink-0 rounded-xl" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-extrabold text-ink">{item.name}</p>
                   <p className="truncate text-sm text-ink-mute">{farm ?? 'Farm'} · {formatNum(item.stock)} {item.unit} in stock</p>
@@ -97,7 +97,7 @@ export function RestockModal({
         </div>
         {product && (
           <div className="flex items-center gap-3 rounded-2xl bg-milk p-3">
-            <SmartImage src={product.image} alt={product.name} emoji={product.emoji} className="h-14 w-14 rounded-xl text-xl" />
+            <SmartImage src={product.image} alt={product.name} className="h-14 w-14 rounded-xl text-xl" />
             <p className="min-w-0 break-words text-ink-soft">
               {productFarm && !me?.supplierId ? <>{productFarm}<br /></> : null}
               In stock now: <b className="text-ink">{formatNum(product.stock)} {product.unit}</b>

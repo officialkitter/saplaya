@@ -7,7 +7,7 @@ function farm(id: string, patch: Partial<Supplier> = {}): Supplier {
   return {
     id, name: 'Green Farm', region: 'Arusha', contactName: '', contactEmail: '',
     contactPhone: '', status: 'active', latitude: null, longitude: null,
-    commissionPct: 0, joinedAt: 0, emoji: '', ...patch,
+    commissionPct: 0, joinedAt: 0, ...patch,
   };
 }
 

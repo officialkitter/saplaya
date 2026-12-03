@@ -27,7 +27,7 @@ export default function ScooterBanner({ km }: { km: number }) {
         </MotiView>
       </MotiView>
       <View style={{ flex: 1, marginLeft: 12 }}>
-        <Text style={styles.title}>🎉 Free delivery!</Text>
+        <Text style={styles.title}>Free delivery!</Text>
         <Text style={styles.sub}>You're only {km.toFixed(1)} km from our hub.</Text>
       </View>
     </MotiView>

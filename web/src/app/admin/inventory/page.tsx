@@ -115,7 +115,7 @@ function Inventory() {
             const realFarm = m.farmName || farmName.get(m.supplierId);
             return (
               <motion.li key={m.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: Math.min(i, 10) * 0.02 }}               className="flex items-center gap-x-3 gap-y-1 px-3.5 py-3.5 sm:gap-x-4 sm:p-4">
-                              <SmartImage src={realImage} alt={realName} emoji={p?.emoji ?? '🥬'} className="h-11 w-11 shrink-0 rounded-2xl text-lg sm:h-12 sm:w-12" />
+                              <SmartImage src={realImage} alt={realName} className="h-11 w-11 shrink-0 rounded-2xl text-lg sm:h-12 sm:w-12" />
                 <div className="min-w-0 flex-1">
                                 <p className="truncate font-bold">{realName}</p>
                                 {!farmId && <p className="truncate text-sm font-medium text-ink-mute">{realFarm ?? 'Unknown farm'}</p>}

@@ -84,7 +84,7 @@ function Dashboard() {
               {todo.length === 0 && <LinkButton href="/admin/orders" variant="sun">See all orders</LinkButton>}
             </div>
           </div>
-          <SmartImage src={photoUrl('farm', 700)} alt="A green field" emoji="🌾" className="hidden h-36 w-56 rounded-3xl ring-4 ring-white/30 md:block" />
+          <SmartImage src={photoUrl('farm', 700)} alt="A green field" className="hidden h-36 w-56 rounded-3xl ring-4 ring-white/30 md:block" />
         </div>
       </motion.section>
 
@@ -210,7 +210,7 @@ function Dashboard() {
                 const critical = p.stock <= p.lowStockAt / 2;
                 return (
                   <li key={p.id} className="flex items-center gap-3">
-                    <SmartImage src={p.image} alt={p.name} emoji={p.emoji} className="h-12 w-12 shrink-0 rounded-2xl text-lg" />
+                    <SmartImage src={p.image} alt={p.name} className="h-12 w-12 shrink-0 rounded-2xl text-lg" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                         <p className="truncate font-bold">{p.name}</p>
@@ -307,7 +307,7 @@ function Dashboard() {
               <div className="flex -space-x-3">
                 {o.items.slice(0, 3).map((it) => {
                   const p = photoByProduct.get(it.productId);
-                  return <SmartImage key={it.productId} src={p?.image} alt={p?.name ?? 'Item'} emoji={p?.emoji} className="h-11 w-11 rounded-full text-base ring-2 ring-white" />;
+                  return <SmartImage key={it.productId} src={p?.image} alt={p?.name ?? 'Item'} className="h-11 w-11 rounded-full text-base ring-2 ring-white" />;
                 })}
               </div>
               <div className="min-w-0 flex-1">

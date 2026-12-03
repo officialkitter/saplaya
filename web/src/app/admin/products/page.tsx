@@ -27,7 +27,6 @@ const CATEGORIES = [
 ];
 const UNITS = ['kg', 'g', 'bunch', 'piece', 'head', 'cob', 'litre', 'ml', 'tray', 'dozen', 'bag', 'sack', 'crate'];
 const CUSTOM_OPTION = '__custom__';
-const EMOJI: Record<string, string> = { Vegetables: '🥕', Leafy: '🥬', Fruit: '🍎', Grains: '🌽', 'Herbs & spices': '🌿', 'Tubers & roots': '🥔', Legumes: '🫘', 'Nuts & seeds': '🥜', 'Dairy & eggs': '🥚', 'Meat & fish': '🍗', Beverages: '🧃', 'Other cooking essentials': '🧂' };
 
 interface Form {
   name: string; category: string; unit: string; retail: string; wholesale: string;
@@ -290,7 +289,7 @@ function Products() {
       name: form.name.trim(), category: form.category.trim(), unit: form.unit.trim(),
       retailPrice: Math.round(retail), wholesalePrice: Math.round(wholesale),
       wholesaleMinQty: Math.round(Number(form.min)), lowStockAt: Math.max(0, Number(form.low) || 0),
-      image: form.image.trim(), emoji: EMOJI[form.category] ?? '🥬', active: form.active,
+      image: form.image.trim(), active: form.active,
     };
     try {
       setSavingProduct(true);
@@ -371,7 +370,7 @@ function Products() {
                 const available = stocked && listing?.active === true && item.price_approved;
                 return (
                   <li key={item.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line p-3">
-                    <SmartImage src={item.image_url ?? ''} alt={item.name} emoji={EMOJI[item.category] ?? '🥬'} className="h-14 w-14 shrink-0 rounded-xl text-xl" />
+                    <SmartImage src={item.image_url ?? ''} alt={item.name} className="h-14 w-14 shrink-0 rounded-xl text-xl" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-bold">{item.name}</p>
                       <p className="text-sm text-ink-mute">{item.category} · {formatPrice(item.retail_price)}/{item.unit}</p>
@@ -409,7 +408,7 @@ function Products() {
             {pendingApproval.map((product) => (
               <li key={product.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sun/50 bg-white p-3">
                 <div className="flex min-w-0 items-center gap-3">
-                  <SmartImage src={product.image} alt={product.name} emoji={product.emoji} className="h-14 w-14 shrink-0 rounded-xl text-xl" />
+                  <SmartImage src={product.image} alt={product.name} className="h-14 w-14 shrink-0 rounded-xl text-xl" />
                   <div className="min-w-0">
                     <p className="truncate font-bold">{product.name}</p>
                     <p className="text-sm text-ink-mute">{product.category} · {formatNum(product.stock)} {product.unit}</p>
@@ -447,7 +446,7 @@ function Products() {
             return (
               <motion.article key={p.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 9) * 0.035 }} className={cn('overflow-hidden rounded-[1.75rem] border border-line bg-white shadow-soft', !p.active && 'opacity-75')}>
                 <div className="relative">
-                  <SmartImage src={p.image} alt={p.name} emoji={p.emoji} className="aspect-[16/10] w-full text-5xl" />
+                  <SmartImage src={p.image} alt={p.name} className="aspect-[16/10] w-full text-5xl" />
                   {!p.active && <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-ink/80 px-3 py-1 text-sm font-bold text-white"><EyeOff size={15} /> Hidden from shop</span>}
                   {low && p.active && <span className="absolute left-3 top-3 rounded-full bg-sun px-3 py-1 text-sm font-extrabold text-ink">Running low</span>}
                 </div>

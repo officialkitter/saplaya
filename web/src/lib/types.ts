@@ -68,7 +68,6 @@ export interface Supplier {
   districtCode?: string | null;
   districtName?: string | null;
   joinedAt: number;
-  emoji: string;
 }
 
 export interface Product {
@@ -85,7 +84,6 @@ export interface Product {
   stock: number;
   lowStockAt: number;
   image: string;
-  emoji: string;
   harvestedHoursAgo: number;
   active: boolean;
   approvalStatus?: 'approved' | 'pending' | 'unlinked';

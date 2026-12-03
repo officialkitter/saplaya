@@ -367,7 +367,7 @@ function Farms() {
             return (
               <motion.article id={`farm-${s.id}`} key={s.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}               transition={{ delay: Math.min(i, 8) * 0.05 }} className="min-w-0 rounded-[1.75rem] border border-line bg-white p-4 shadow-soft sm:p-5">
                               <div className="flex items-start gap-3 sm:gap-4">
-                                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-leaf-soft text-2xl sm:h-16 sm:w-16 sm:rounded-3xl sm:text-3xl">{s.emoji}</span>
+                                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-leaf-soft text-leaf-deep sm:h-16 sm:w-16 sm:rounded-3xl"><Sprout aria-hidden className="h-6 w-6 sm:h-8 sm:w-8" /></span>
                   <div className="min-w-0 flex-1">
                                   <h3 className="break-words font-display text-lg font-extrabold leading-snug sm:text-xl">{s.name}</h3>
                                   <p className="flex items-start gap-1.5 text-sm text-ink-mute sm:text-base"><MapPin size={15} className="mt-0.5 shrink-0" /> <span className="min-w-0 break-words">{supplierLocation(s)}</span></p>
