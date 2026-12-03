@@ -43,6 +43,7 @@ import {
 import ordersAgentsRouter from './orders-agents.js';
 import { locationSearchRouter } from './location-search.js';
 import { publicErrorMessage } from './middleware.js';
+import { createMeRouter } from './me.js';
 
 const {
   SUPABASE_URL,
@@ -813,6 +814,13 @@ app.post('/auth/firebase/bootstrap', async (req, res) => {
     return res.status(status).json({ error: message });
   }
 });
+
+app.use(createMeRouter({
+  db,
+  requireUser,
+  firebaseAuth: getFirebaseAdminAuth,
+  webSessionSecret: process.env.WEB_SESSION_SECRET,
+}));
 
 app.get('/health', async (_req, res) => {
   const { error } = await db.from('storefront_products').select('id').limit(0);

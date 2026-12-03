@@ -32,3 +32,17 @@ test('market links use the app origin when configured, else the /m prefix', () =
   assert.equal(MARKET_LABEL.en, 'Market');
   assert.equal(MARKET_LABEL.sw, 'Sokoni');
 });
+
+import { authErrorMessage, toE164 } from '../src/lib/display';
+
+test('phone numbers are combined into E.164', () => {
+  assert.equal(toE164('+255', '0712 345 678'), '+255712345678');
+  assert.equal(toE164('+255', '712345678'), '+255712345678');
+  assert.equal(toE164('+255', '+254 700 000 000'), '+254700000000');
+});
+
+test('auth errors become friendly messages', () => {
+  assert.match(authErrorMessage({ code: 'auth/invalid-verification-code' }), /code is not right/);
+  assert.match(authErrorMessage({ code: 'auth/unknown' }), /continue as guest/);
+  assert.equal(authErrorMessage(new Error('Plain message')), 'Plain message');
+});

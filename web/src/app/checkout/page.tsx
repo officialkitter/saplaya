@@ -10,6 +10,7 @@ import { orderMode, volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
 import { DeliveryAddressSearch } from '@/components/DeliveryAddressSearch';
 import { availableDailyDeliveryWindows, dailyDeliveryDay } from '@/lib/delivery-time';
 import { CountryCodePicker } from '@/components/CountryCodePicker';
+import { CheckoutAccountBanner } from '@/components/account/CheckoutAccountBanner';
 import { SmartImage } from '@/components/ui/SmartImage';
 import { CreditCard, Smartphone, Wallet } from 'lucide-react';
 
@@ -263,6 +264,7 @@ export default function CheckoutPage() {
         <p role="status" className="mt-2 inline-flex rounded-full px-3 py-1 text-sm font-bold" style={{ color: theme.accent, backgroundColor: theme.soft }}>
           {theme.label}
         </p>
+        {lines.length > 0 && <CheckoutAccountBanner />}
         {!lines.length ? (
           <div className="mt-6 rounded-3xl border border-line bg-white p-8 text-center">
             <p className="font-bold">Your basket is empty.</p>

@@ -38,10 +38,53 @@ export async function getStorefrontCustomerToken() {
   return result.data.session.access_token;
 }
 
+/** Returns the guest session's access token if one already exists, without creating one. */
+export async function peekGuestToken(): Promise<string | null> {
+  try {
+    const { data } = await getCustomerClient().auth.getSession();
+    return data.session?.user.is_anonymous ? data.session.access_token : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Forget the local guest session after it was merged into an account. */
+export async function forgetGuestSession() {
+  try {
+    await getCustomerClient().auth.signOut({ scope: 'local' });
+  } catch (error) {
+    console.error('Could not clear the merged guest session:', error);
+  }
+}
+
+type AccountTokenProvider = () => Promise<string | null>;
+let accountTokenProvider: AccountTokenProvider | null = null;
+
+/** Registered by the customer session: yields a signed-in customer's Firebase ID token, or null for guests. */
+export function setAccountTokenProvider(provider: AccountTokenProvider | null) {
+  accountTokenProvider = provider;
+}
+
+/**
+ * Signed-in customers use their account token; everyone else uses the guest session.
+ * Any failure in the account path falls back to guest so ordering never blocks.
+ */
+export async function getCheckoutToken() {
+  if (accountTokenProvider) {
+    try {
+      const token = await accountTokenProvider();
+      if (token) return token;
+    } catch (error) {
+      console.error('Account token unavailable; continuing as guest.', error instanceof Error ? error.message : error);
+    }
+  }
+  return getStorefrontCustomerToken();
+}
+
 export async function storefrontRequest<T>(path: string, input?: unknown): Promise<T> {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '');
   if (!apiUrl) throw new Error('The storefront API is not configured.');
-  const token = await getStorefrontCustomerToken();
+  const token = await getCheckoutToken();
   const response = await fetch(`${apiUrl}${path}`, {
     method: input === undefined ? 'GET' : 'POST',
     headers: {
