@@ -1,4 +1,4 @@
-import { MarketBrowser } from '@/components/market/MarketBrowser';
+import { MarketBrowser } from '@/components/web-app/MarketBrowser';
 import { MARKET_LABEL } from '@/lib/market-brand';
 import { marketPublicMetadata } from '@/lib/market-seo';
 import { fetchStorefrontPage } from '@/lib/storefront-server';

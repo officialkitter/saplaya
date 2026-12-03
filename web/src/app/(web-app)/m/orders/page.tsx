@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
-import { OrdersView } from '@/components/market/OrdersView';
+import { OrdersView } from '@/components/web-app/OrdersView';
 
 export const metadata: Metadata = { title: 'Orders' };
 

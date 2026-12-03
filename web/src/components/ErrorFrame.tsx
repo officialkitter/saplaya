@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react';
 import ErrorPageLayout from '@/components/error-layout';
 import { Footer } from '@/components/landing/Footer';
 import { Nav } from '@/components/landing/Nav';
-import { MarketShell } from '@/components/market/MarketShell';
+import { MarketShell } from '@/components/web-app/MarketShell';
 import { APP_HOST } from '@/lib/market-brand';
 
 type Props = Omit<ComponentProps<typeof ErrorPageLayout>, 'variant' | 'onPrimaryAction'>;

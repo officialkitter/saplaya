@@ -1,6 +1,6 @@
 import { Clock, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { ContactForm } from '@/components/market/ContactForm';
+import { ContactForm } from '@/components/web-app/ContactForm';
 import { CONTACT, telHref, whatsappHref } from '@/lib/contact-config';
 import { marketPublicMetadata } from '@/lib/market-seo';
 import { siteHref } from '@/lib/market-brand';

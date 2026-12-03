@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
-import { MarketShell } from '@/components/market/MarketShell';
+import { MarketShell } from '@/components/web-app/MarketShell';
 import { MARKET_LABEL } from '@/lib/market-brand';
 
 export const metadata: Metadata = {

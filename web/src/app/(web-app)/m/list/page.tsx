@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { ListsView } from '@/components/market/ListsView';
+import { ListsView } from '@/components/web-app/ListsView';
 
 export const metadata: Metadata = { title: 'My List' };
 

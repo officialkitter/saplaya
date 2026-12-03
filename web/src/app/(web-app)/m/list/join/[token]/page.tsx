@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { JoinList } from '@/components/market/JoinList';
+import { JoinList } from '@/components/web-app/JoinList';
 
 export const metadata: Metadata = { title: 'Shared list', robots: { index: false, follow: false } };
 
