@@ -1,17 +1,17 @@
 import type { Metadata } from 'next';
-import { KeyRound } from 'lucide-react';
-import ErrorPageLayout from '@/components/error-layout';
+import { ErrorFrame } from '@/components/ErrorFrame';
 
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: 'Please log in | Saplaya', robots: { index: false, follow: false } };
 
 export default function SignInRequiredPage() {
   return (
-    <ErrorPageLayout
-      title="Please sign in to continue"
-      description="Sign in to your Saplaya account to continue. If you already signed in, try opening the page again."
-      icon={<KeyRound size={32} aria-hidden="true" />}
+    <ErrorFrame
+      kind="unauthorized"
+      statusCode={401}
+      title="Please log in to continue"
+      description="This page needs you to be logged in. Customers can log in from the top of the page; farmers and staff use their own doors."
       primaryHref="/login"
-      primaryLabel="Sign in"
+      primaryLabel="Choose how to log in"
     />
   );
 }

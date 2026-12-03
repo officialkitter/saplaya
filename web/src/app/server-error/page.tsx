@@ -1,17 +1,15 @@
 import type { Metadata } from 'next';
-import { CircleAlert } from 'lucide-react';
-import ErrorPageLayout from '@/components/error-layout';
+import { ErrorFrame } from '@/components/ErrorFrame';
 
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: 'Something went wrong | Saplaya', robots: { index: false, follow: false } };
 
 export default function ServiceUnavailablePage() {
   return (
-    <ErrorPageLayout
-      title="Something went wrong"
-      description="We couldn’t complete that request. Please try again in a moment."
-      icon={<CircleAlert size={32} aria-hidden="true" />}
-      primaryHref="/"
-      primaryLabel="Return to Saplaya"
+    <ErrorFrame
+      kind="server"
+      statusCode={500}
+      title="Something spilled on our side"
+      description="We couldn’t complete that request. It’s not you; please try again in a moment. Your basket is safe."
     />
   );
 }

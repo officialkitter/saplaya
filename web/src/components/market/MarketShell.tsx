@@ -79,7 +79,7 @@ function MoreMenu({ placement }: { placement: 'top' | 'bottom' }) {
 }
 
 function ShellChrome({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? '';
   const relative = useMarketRelativePath(pathname);
   const marketPath = useMarketPath();
   const reduce = useReducedMotion();

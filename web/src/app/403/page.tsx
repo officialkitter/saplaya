@@ -1,17 +1,15 @@
 import type { Metadata } from 'next';
-import { ShieldAlert } from 'lucide-react';
-import ErrorPageLayout from '@/components/error-layout';
+import { ErrorFrame } from '@/components/ErrorFrame';
 
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: 'No access | Saplaya', robots: { index: false, follow: false } };
 
 export default function AccessUnavailablePage() {
   return (
-    <ErrorPageLayout
-      title="This page isn’t available to your account"
-      description="Your current account may not have access here. Contact your Saplaya administrator if you think you should."
-      icon={<ShieldAlert size={32} aria-hidden="true" />}
-      primaryHref="/"
-      primaryLabel="Back to Saplaya"
+    <ErrorFrame
+      kind="forbidden"
+      statusCode={403}
+      title="This page isn’t open to your account"
+      description="You’re logged in, but this account can’t open this page. If you think it should, ask your Saplaya administrator."
     />
   );
 }

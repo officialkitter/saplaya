@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { errorPageStatus } from '@/lib/error-status';
 import { marketRedirectPath, marketRewritePath } from '@/lib/market-routing';
 
 const CANONICAL_HOST = 'www.saplaya.org';
@@ -30,7 +31,7 @@ function marketHost(request: NextRequest, protocol: string) {
   return withSecurityHeaders(NextResponse.rewrite(url));
 }
 
-export function middleware(request: NextRequest) {
+function route(request: NextRequest) {
   const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0].trim();
   const host = (forwardedHost ?? request.nextUrl.host).replace(/:\d+$/, '').toLowerCase();
   const forwardedProtocol = request.headers.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase();
@@ -59,6 +60,19 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(canonicalUrl, 301);
   }
   return NextResponse.next();
+}
+
+/** Runs the host routing, then gives error pages their real status code. */
+export function middleware(request: NextRequest) {
+  const response = route(request);
+  const status = errorPageStatus(request.nextUrl.pathname);
+  if (!status || response.headers.get('x-middleware-next') !== '1') return response;
+  const withStatus = NextResponse.rewrite(request.nextUrl, { status });
+  response.headers.forEach((value, key) => {
+    if (!key.startsWith('x-middleware-')) withStatus.headers.set(key, value);
+  });
+  withStatus.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return withStatus;
 }
 
 export const config = {
