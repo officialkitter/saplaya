@@ -48,6 +48,7 @@ import { createListsRouter } from './lists.js';
 import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
 import { createNotificationsRouter, createNotifier, firebasePushSender, runProductWatch } from './notify.js';
+import { createPublicFormsRouter } from './public-forms.js';
 
 const {
   SUPABASE_URL,
@@ -893,6 +894,7 @@ app.use(createListsRouter({
   },
 }));
 app.use(createNotificationsRouter({ db, requireUser }));
+app.use(createPublicFormsRouter({ db, ipSalt: process.env.IP_HASH_SALT ?? SUPABASE_SECRET_KEY }));
 app.use(createPlansRouter({
   db,
   requireUser,
