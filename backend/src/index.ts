@@ -44,6 +44,7 @@ import ordersAgentsRouter from './orders-agents.js';
 import { locationSearchRouter } from './location-search.js';
 import { publicErrorMessage } from './middleware.js';
 import { createMeRouter } from './me.js';
+import { createListsRouter } from './lists.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
 
 const {
@@ -828,6 +829,7 @@ app.use(createMeRouter({
   firebaseAuth: getFirebaseAdminAuth,
   webSessionSecret: process.env.WEB_SESSION_SECRET,
 }));
+app.use(createListsRouter({ db, requireUser }));
 
 app.get('/health', async (_req, res) => {
   const { error } = await db.from('storefront_products').select('id').limit(0);

@@ -89,3 +89,45 @@ export function convertListToBasket<P extends { id: string; stock: number; whole
   }
   return result;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const isUuid = (value: string) => UUID.test(value);
+
+/** Body for PUT /me/lists/:id. */
+export function listPayload(list: ShoppingList) {
+  return {
+    name: list.name,
+    kind: list.kind,
+    items: list.items.map((item) => ({
+      ...(isUuid(item.id) ? { id: item.id } : {}),
+      product_id: item.product_id && isUuid(item.product_id) ? item.product_id : null,
+      name: item.name.slice(0, 120) || 'Item',
+      qty: Math.min(10000, Math.max(0.01, item.qty)),
+      unit: item.unit.slice(0, 20),
+      note: item.note.slice(0, 300),
+      checked: item.checked,
+    })),
+  };
+}
+
+/** Local lists not yet on the account are uploaded at sign-in; the local wishlist merges into the account one. */
+export function mergeLocalIntoAccount(local: ShoppingList[], account: ShoppingList[]) {
+  const accountWishlist = account.find((list) => list.kind === 'wishlist');
+  const localWishlist = local.find((list) => list.kind === 'wishlist');
+  const uploads: ShoppingList[] = [];
+  if (localWishlist?.items.length) {
+    let merged = accountWishlist ?? { ...localWishlist, items: [] };
+    for (const item of localWishlist.items) {
+      merged = item.product_id
+        ? addProductToList(merged, { id: item.product_id, name: item.name, unit: item.unit }, 0)
+        : merged;
+    }
+    // addProductToList with qty 0 only adds missing products; keep account quantities.
+    merged = { ...merged, items: merged.items.map((item) => ({ ...item, qty: item.qty || 1 })) };
+    if (!accountWishlist || merged.items.length !== accountWishlist.items.length) uploads.push(merged);
+  }
+  for (const list of local) {
+    if (list.kind === 'list' && !list.synced && list.items.length) uploads.push(list);
+  }
+  return uploads;
+}

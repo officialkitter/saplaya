@@ -14,6 +14,8 @@ type StorefrontCartValue = {
   preferredMode: 'retail' | 'wholesale';
   setPreferredMode: (mode: 'retail' | 'wholesale') => void;
   add: (product: StorefrontProduct) => void;
+  /** Add several products at once (e.g. a list or a reorder); quantities add to what is already in the basket. */
+  addLines: (lines: StorefrontCartLine[]) => void;
   setQuantity: (productId: string, qty: number) => void;
   clear: () => void;
 };
@@ -116,6 +118,23 @@ export function StorefrontCartProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const addLines = useCallback((incoming: StorefrontCartLine[]) => {
+    setLines((current) => {
+      let next = current;
+      for (const { product: raw, qty } of incoming) {
+        if (!Number.isFinite(qty) || qty <= 0) continue;
+        const product = withoutProtectedPrices(raw);
+        const cap = Math.min(product.stock, 10000);
+        if (cap <= 0) continue;
+        const existing = next.find((line) => line.product.id === product.id);
+        next = existing
+          ? next.map((line) => (line.product.id === product.id ? { product, qty: Math.min(cap, line.qty + qty) } : line))
+          : [...next, { product, qty: Math.min(cap, qty) }];
+      }
+      return next;
+    });
+  }, []);
+
   const setQuantity = useCallback((productId: string, qty: number) => {
     if (!Number.isFinite(qty)) return;
     setLines((current) => qty <= 0
@@ -133,9 +152,10 @@ export function StorefrontCartProvider({ children }: { children: ReactNode }) {
     preferredMode,
     setPreferredMode,
     add,
+    addLines,
     setQuantity,
     clear,
-  }), [lines, preferredMode, add, setQuantity, clear]);
+  }), [lines, preferredMode, add, addLines, setQuantity, clear]);
 
   return <StorefrontCartContext.Provider value={value}>{children}</StorefrontCartContext.Provider>;
 }

@@ -58,3 +58,34 @@ test('converting a list to the basket flags unavailable, free-text and minimum p
   assert.deepEqual(result.add.map((line) => [line.product.id, line.qty]), [['p1', 5]]);
   assert.deepEqual(result.problems.map((problem) => `${problem.name}:${problem.reason}`), ['Tomato:stock_limited', 'Tomato:below_minimum', 'Onion:unavailable', 'Bread:free_text']);
 });
+
+import { isUuid, listPayload, mergeLocalIntoAccount } from '../src/lib/lists-model';
+
+test('list payloads drop non-UUID ids and clamp values for the API', () => {
+  const payload = listPayload({ id: 'x', name: 'Week', kind: 'list', role: 'owner', updated_at: '', items: [
+    { id: 'local-1', product_id: 'not-a-uuid', name: 'Bread', qty: 0, unit: 'loaf', note: '', checked: false },
+  ] });
+  assert.equal('id' in payload.items[0], false);
+  assert.equal(payload.items[0].product_id, null);
+  assert.equal(payload.items[0].qty, 0.01);
+  assert.equal(isUuid('7d3f8b8e-4a5f-4c71-9a59-3a2b9c0e1f11'), true);
+});
+
+test('signing in uploads local lists and merges the local wishlist into the account', () => {
+  const p1 = '11111111-1111-4111-8111-111111111111';
+  const p2 = '22222222-2222-4222-8222-222222222222';
+  const local = [
+    { id: 'wishlist', name: 'Wishlist', kind: 'wishlist' as const, role: 'owner' as const, updated_at: '', items: [
+      { id: 'a', product_id: p1, name: 'Mango', qty: 1, unit: 'kg', note: '', checked: false },
+      { id: 'b', product_id: p2, name: 'Avocado', qty: 1, unit: 'pc', note: '', checked: false },
+    ] },
+    { id: 'l1', name: 'Week', kind: 'list' as const, role: 'owner' as const, updated_at: '', items: [{ id: 'c', product_id: null, name: 'Bread', qty: 1, unit: '', note: '', checked: false }] },
+    { id: 'l2', name: 'Empty', kind: 'list' as const, role: 'owner' as const, updated_at: '', items: [] },
+  ];
+  const account = [{ id: 'w', name: 'Wishlist', kind: 'wishlist' as const, role: 'owner' as const, updated_at: '', synced: true, items: [
+    { id: 'z', product_id: p1, name: 'Mango', qty: 3, unit: 'kg', note: '', checked: false },
+  ] }];
+  const uploads = mergeLocalIntoAccount(local, account);
+  assert.deepEqual(uploads.map((list) => list.name), ['Wishlist', 'Week']);
+  assert.deepEqual(uploads[0].items.map((item) => [item.name, item.qty]), [['Mango', 3], ['Avocado', 1]]);
+});
