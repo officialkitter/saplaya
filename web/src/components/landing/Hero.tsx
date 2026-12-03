@@ -121,10 +121,10 @@ export function Hero({ initialData, initialError = false }: { initialData?: Stor
       <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 pb-20 pt-12 lg:grid-cols-[1.1fr_0.9fr] lg:pb-28 lg:pt-20">
         <div>
           <h1 className="font-display text-[2.9rem] font-extrabold leading-[0.96] tracking-tight text-ink sm:text-6xl lg:text-[5.2rem]">
-            Saplaya Organization
+            A Digital Platform for Global Fresh Produce
           </h1>
           <p className="mt-6 max-w-xl text-xl leading-relaxed text-ink-soft">
-            Fresh produce delivery and wholesale from local farms.{' '}
+            Fresh produce supplies and deliveries from different farms in various quantities.{' '}
             {market.location
               ? market.placeNameStatus === 'ready'
                 ? `Discover stocked farms near ${market.placeName}. Buy a little for your kitchen or a lot for your shop.`
