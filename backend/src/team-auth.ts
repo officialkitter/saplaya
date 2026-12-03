@@ -33,7 +33,7 @@ export async function claimPendingTeamInvitation(db: SupabaseClient, user: User)
   const exactMatches = (candidates ?? []).filter((candidate) =>
     candidate.email.trim().toLowerCase() === email.toLowerCase()
   );
-  if (!exactMatches.length) return null;
+  if (exactMatches.length !== 1) return null;
 
   for (const candidate of exactMatches) {
     if (candidate.user_id === user.id) continue;

@@ -28,6 +28,10 @@ function fakeDb(rows: Row[]): SupabaseClient {
           filters.push((row) => row[key] === value);
           return query;
         },
+        in(key: keyof Row, values: string[]) {
+          filters.push((row) => values.includes(String(row[key])));
+          return query;
+        },
         is(key: keyof Row, value: null) {
           filters.push((row) => row[key] === value);
           return query;
@@ -46,6 +50,11 @@ function fakeDb(rows: Row[]): SupabaseClient {
           if (matches.length > 1) return { data: null, error: new Error('multiple rows') };
           if (matches[0] && changes) Object.assign(matches[0], changes);
           return { data: matches[0] ? { ...matches[0] } : null, error: null };
+        },
+        then(resolve: (value: { data: Row[]; error: null }) => unknown, reject: (reason: unknown) => unknown) {
+          const matches = rows.filter((row) => filters.every((filter) => filter(row)));
+          if (changes) matches.forEach((row) => Object.assign(row, changes));
+          return Promise.resolve({ data: matches.map((row) => ({ ...row })), error: null }).then(resolve, reject);
         },
       };
       return query;
