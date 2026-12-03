@@ -187,5 +187,7 @@ export interface Settings {
   commissionPct: number;
   wholesaleMinDefault: number;
   tierPricePercentages: { wholesale: number; bulk: number; mega_bulk: number };
+  /** Add-on to the unit price for the Classic and Premium packages. Essential is always the normal price. */
+  packagePercentages: { classic: number; premium: number };
   deliveryOptionFees: Record<DeliveryEta, number | null>;
 }

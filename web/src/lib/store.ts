@@ -136,6 +136,7 @@ const createAdminStore: StateCreator<DB> = (set) => {
       commissionPct: 8,
       wholesaleMinDefault: 10,
       tierPricePercentages: { wholesale: 70, bulk: 65, mega_bulk: 55 },
+      packagePercentages: { classic: 5, premium: 12 },
       deliveryOptionFees: {
         morning: 0, evening: 0,
         '12h': null, '24h': null, '48h': null, '72h': null, '7d': null, '10d': null, '14d': null,
@@ -420,6 +421,7 @@ const createAdminStore: StateCreator<DB> = (set) => {
           commission_pct: settings.commissionPct,
           wholesale_min_default: settings.wholesaleMinDefault,
           tier_price_percentages: settings.tierPricePercentages,
+          package_percentages: settings.packagePercentages,
           delivery_option_fees: settings.deliveryOptionFees,
         }),
       });

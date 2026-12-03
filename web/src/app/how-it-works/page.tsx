@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Pipeline } from '@/components/landing/Pipeline';
 import { PublicPage } from '@/components/landing/PublicPage';
+import { marketHref } from '@/lib/market-brand';
 import { publicMetadata } from '@/lib/seo';
 
 export const metadata = publicMetadata({
@@ -19,7 +20,7 @@ export default function HowItWorksPage() {
           Daily delivery windows are 07:00-10:00 and 15:00-18:00 local time. Available options depend on the farms serving your address.
           Review your delivery timeframe, distance-based fee and any extra charge before confirming your order.
         </p>
-        <Link href="/fresh-today" className="mt-6 inline-block font-bold text-leaf-deep underline">Explore fresh produce</Link>
+        <Link href={marketHref('/market')} className="mt-6 inline-block font-bold text-leaf-deep underline">Explore the Market</Link>
       </section>
     </PublicPage>
   );

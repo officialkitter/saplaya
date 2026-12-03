@@ -1,18 +1,45 @@
 'use client';
 
-import Link from 'next/link';
-import { Search, Sprout, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Apple, Search, SlidersHorizontal, Sprout, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { FeaturedProducts, pickFeatured } from '@/components/product/FeaturedProducts';
 import { ProductCard } from '@/components/product/ProductCard';
+import { PromoBanner } from '@/components/product/PromoBanner';
 import { ModeSlide } from '@/components/landing/ModeSlide';
+import { PageHero } from '@/components/ui/PageHero';
 import { useStorefrontCart } from '@/lib/cart';
+import { cn } from '@/lib/format';
 import { useGlobalMarket } from '@/lib/global-market';
-import { MARKET_LABEL } from '@/lib/market-brand';
-import { harvestedWithinDay, PRODUCT_GROUPS, productGroup, type ProductGroup } from '@/lib/product-card';
-import { isStorefrontProduct, useStorefrontProducts, withoutProtectedPrices, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront';
-import { volumeTheme } from '@/lib/volume';
+import { MARKET_LABEL, siteHref } from '@/lib/market-brand';
+import { harvestedWithinDay } from '@/lib/product-card';
+import { gradeLabel, groupProductFamilies } from '@/lib/product-variants';
+import { isStorefrontProduct, useStorefrontProducts, withoutProtectedPrices, type StorefrontFilters, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront';
+import { ReviewsTicker } from './ReviewsTicker';
 
-const chip = 'shrink-0 min-h-11 rounded-full border px-3.5 text-sm font-bold transition';
+type Sort = NonNullable<StorefrontFilters['sort']>;
+type Extra = 'fresh' | 'graded' | 'savings';
+
+const SORTS: { value: Sort; label: string }[] = [
+  { value: 'default', label: 'Recommended' },
+  { value: 'price_asc', label: 'Price: low to high' },
+  { value: 'price_desc', label: 'Price: high to low' },
+  { value: 'nearby', label: 'Nearest farms first' },
+];
+
+const EXTRAS: { key: Extra; label: string }[] = [
+  { key: 'fresh', label: 'Harvested today' },
+  { key: 'graded', label: 'Graded produce (A to C)' },
+  { key: 'savings', label: 'Wholesale savings' },
+];
+
+function SideBlock({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="font-display text-xl font-extrabold text-ink">{title}</h2>
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
 
 export function MarketBrowser({ initialData, initialError, initialQuery, initialCategory, initialMode, focusProductId }: {
   initialData?: StorefrontPageData;
@@ -23,20 +50,21 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
   focusProductId: string | null;
 }) {
   const market = useGlobalMarket();
-  const { preferredMode, setPreferredMode, mode } = useStorefrontCart();
-  const theme = volumeTheme(mode);
+  const { preferredMode, setPreferredMode } = useStorefrontCart();
   const [query, setQuery] = useState(initialQuery);
   const [category, setCategory] = useState(initialCategory);
-  const [group, setGroup] = useState<ProductGroup | ''>('');
-  const [fresh, setFresh] = useState(false);
-  const [filters, setFilters] = useState({ query: initialQuery, category: initialCategory, fresh: false });
+  const [sort, setSort] = useState<Sort>('default');
+  const [maxPrice, setMaxPrice] = useState<number | null>(null);
+  const [extras, setExtras] = useState<Set<Extra>>(new Set());
+  const [filters, setFilters] = useState<StorefrontFilters>({ query: initialQuery, category: initialCategory, fresh: false, sort: 'default' });
   const [now, setNow] = useState(0);
   const [focus, setFocus] = useState<StorefrontProduct | null>(null);
-  const { products, loading, error, retry, hasMore, categories, loadMore } = useStorefrontProducts(40, market.location, filters, initialData, initialError);
+  const { products, loading, error, retry, hasMore, categories, loadMore, facts } = useStorefrontProducts(40, market.location, filters, initialData, initialError);
 
-  useEffect(() => {
-    if (initialMode) setPreferredMode(initialMode);
-  }, [initialMode, setPreferredMode]);
+  useEffect(() => { if (initialMode) setPreferredMode(initialMode); }, [initialMode, setPreferredMode]);
+  // Links such as the promo banner change ?category= without remounting the page.
+  useEffect(() => { setCategory(initialCategory); }, [initialCategory]);
+  useEffect(() => { setQuery(initialQuery); }, [initialQuery]);
 
   useEffect(() => {
     setNow(Date.now());
@@ -45,11 +73,17 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setFilters({ query, category, fresh }), 300);
+    const timer = window.setTimeout(() => setFilters({
+      query,
+      category,
+      fresh: extras.has('fresh'),
+      sort: sort === 'nearby' && !market.location ? 'default' : sort,
+      maxPrice: maxPrice === null ? undefined : String(maxPrice),
+    }), 300);
     return () => window.clearTimeout(timer);
-  }, [query, category, fresh]);
+  }, [query, category, extras, sort, maxPrice, market.location]);
 
-  // Deep link from a product card: app.saplaya.org/market?product=<id>
+  // Deep link from elsewhere: /market?product=<id> shows that product first.
   useEffect(() => {
     if (!focusProductId) return;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '');
@@ -71,101 +105,217 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
     window.history.replaceState(window.history.state, '', url);
   }, [filters.query, filters.category]);
 
-  const visible = useMemo(() => products.filter((product) => !group || productGroup(product.category) === group), [products, group]);
-  const freshCount = useMemo(() => products.filter((product) => harvestedWithinDay(product, now)).length, [products, now]);
+  const visible = useMemo(() => products.filter((product) =>
+    (!extras.has('graded') || gradeLabel(product.name) !== null)
+    && (!extras.has('savings') || product.wholesale_price < product.retail_price)), [products, extras]);
+  const families = useMemo(() => groupProductFamilies(visible), [visible]);
+  const featured = useMemo(() => pickFeatured(products, 5), [products]);
+  const heroImage = useMemo(() => (products.find((product) => /fruit/i.test(product.category) && product.image_url) ?? products.find((product) => product.image_url))?.image_url ?? null, [products]);
+  const promo = useMemo(() => {
+    const fruit = products.find((product) => /fruit/i.test(product.category) && product.image_url);
+    const pick = fruit ?? products.find((product) => product.image_url);
+    return pick ? { image: pick.image_url, category: pick.category } : null;
+  }, [products]);
+  const categoryList = useMemo(() => {
+    const names = Object.keys(facts.counts).length ? Object.keys(facts.counts).sort((a, b) => a.localeCompare(b)) : categories;
+    return names.map((name) => ({ name, count: facts.counts[name] }));
+  }, [facts.counts, categories]);
+  const allCount = facts.total ?? Object.values(facts.counts).reduce((sum, value) => sum + value, 0);
+  const priceCeiling = facts.priceRange ? Math.ceil(facts.priceRange.max / 100) * 100 : null;
+
+  const toggleExtra = (key: Extra) => setExtras((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const clearAll = () => { setQuery(''); setCategory(''); setExtras(new Set()); setMaxPrice(null); setSort('default'); };
+  const filtered = Boolean(query || category || extras.size || maxPrice !== null);
+
+  const filterBlocks = (
+    <div className="space-y-8">
+      <SideBlock title="Categories">
+        <ul className="space-y-1">
+          {[{ name: '', count: allCount || undefined }, ...categoryList].map(({ name, count }) => (
+            <li key={name || 'all'}>
+              <button
+                type="button"
+                aria-pressed={category === name}
+                onClick={() => setCategory(name)}
+                className={cn('flex min-h-10 w-full items-center gap-2 rounded-xl px-2 text-left font-semibold transition', category === name ? 'bg-leaf-soft text-leaf-deep' : 'text-leaf hover:bg-leaf-soft/60')}
+              >
+                <Apple size={16} aria-hidden className="shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{name || 'All products'}</span>
+                {typeof count === 'number' && <span className="text-sm text-ink-mute">({count})</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </SideBlock>
+
+      {priceCeiling !== null && (
+        <SideBlock title="Price">
+          <label htmlFor="market-max-price" className="sr-only">Highest price per unit</label>
+          <input
+            id="market-max-price"
+            type="range"
+            min={0}
+            max={priceCeiling}
+            step={100}
+            value={maxPrice ?? priceCeiling}
+            onChange={(event) => { const value = Number(event.target.value); setMaxPrice(value >= priceCeiling ? null : value); }}
+            className="w-full accent-[#2E7D32]"
+          />
+          <p className="mt-1 flex justify-between text-sm font-semibold text-ink-soft">
+            <span>{market.formatPrice(0)}</span>
+            <span>{maxPrice === null ? 'Any price' : `Up to ${market.formatPrice(maxPrice)}`}</span>
+          </p>
+        </SideBlock>
+      )}
+
+      <SideBlock title="Additional">
+        <ul className="space-y-1">
+          {EXTRAS.map(({ key, label }) => (
+            <li key={key}>
+              <label className="flex min-h-10 cursor-pointer items-center gap-2.5 rounded-xl px-2 text-ink-soft hover:bg-leaf-soft/60">
+                <input type="checkbox" checked={extras.has(key)} onChange={() => toggleExtra(key)} className="h-4 w-4 accent-[#2E7D32]" />
+                {key === 'fresh' && <Sprout size={15} aria-hidden className="text-leaf" />}
+                {label}
+              </label>
+            </li>
+          ))}
+        </ul>
+      </SideBlock>
+    </div>
+  );
+
+  const sideExtras = (
+    <div className="space-y-8">
+      <FeaturedProducts products={featured} />
+      {promo && (
+        <PromoBanner
+          image={promo.image}
+          title={`Fresh ${promo.category}`}
+          subtitle="Picked by Saplaya farmers"
+          href={`?category=${encodeURIComponent(promo.category)}`}
+        />
+      )}
+    </div>
+  );
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 pb-16 sm:px-6">
-      <div className="pt-6">
-        <h1 className="font-display text-3xl font-extrabold tracking-tight sm:text-4xl">{MARKET_LABEL.en} <span lang="sw" className="text-ink-mute">· {MARKET_LABEL.sw}</span></h1>
-        <p className="mt-1 text-ink-soft">Everything in stock from Saplaya farms, at {preferredMode === 'wholesale' ? 'wholesale' : 'retail'} prices.</p>
-      </div>
+    <div className="pb-16">
+      <PageHero title={MARKET_LABEL.en} image={heroImage} crumbs={[{ href: siteHref('/'), label: 'Home' }, { label: MARKET_LABEL.en }]} />
+      <ReviewsTicker />
 
-      <div className="sticky top-[72px] z-30 -mx-4 mt-4 border-b border-line/70 bg-milk/95 px-4 pb-3 pt-3 backdrop-blur-md sm:-mx-6 sm:px-6">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-          <label className="relative block flex-1">
+      <div className="mx-auto max-w-[1400px] px-4 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-3 pt-8">
+          <div>
+            <h2 className="font-display text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Fresh Produce Market</h2>
+            <p className="mt-1 text-ink-soft">Everything in stock from Saplaya farms, at {preferredMode === 'wholesale' ? 'wholesale' : 'retail'} prices.</p>
+          </div>
+          <div className="w-full sm:w-80"><ModeSlide wholesale={preferredMode === 'wholesale'} onChange={(wholesale) => setPreferredMode(wholesale ? 'wholesale' : 'retail')} /></div>
+        </div>
+
+        <div className="mt-6 grid gap-4 lg:grid-cols-[290px_minmax(0,1fr)] lg:gap-8">
+          <label className="relative block">
             <span className="sr-only">Search the {MARKET_LABEL.en}</span>
-            <Search size={19} aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-mute" />
             <input
               type="search"
               maxLength={100}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search products or categories"
-              className="h-12 w-full rounded-2xl border bg-white pl-11 pr-4 text-base placeholder:text-ink-mute"
-              style={{ borderColor: theme.button }}
+              placeholder="Keywords"
+              className="h-14 w-full rounded-xl border border-line bg-white pl-4 pr-14 text-base placeholder:text-ink-mute focus:border-leaf"
             />
+            <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 grid w-14 place-items-center rounded-r-xl border-l border-line bg-milk text-ink-soft"><Search size={18} /></span>
           </label>
-          <div className="w-full lg:w-80"><ModeSlide wholesale={preferredMode === 'wholesale'} onChange={(wholesale) => setPreferredMode(wholesale ? 'wholesale' : 'retail')} /></div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-ink-soft" aria-live="polite">
+              {loading && !products.length ? 'Loading products…' : `${facts.total ?? visible.length} product${(facts.total ?? visible.length) === 1 ? '' : 's'}`}
+              {filtered && <button type="button" onClick={clearAll} className="ml-2 inline-flex items-center gap-1 font-bold text-leaf-deep underline"><X size={14} aria-hidden /> Clear filters</button>}
+            </p>
+            <label className="flex h-14 items-center gap-3 rounded-xl bg-white px-4 shadow-soft">
+              <span className="text-sm font-semibold text-ink-soft">Sort by:</span>
+              <select value={sort} onChange={(event) => setSort(event.target.value as Sort)} className="bg-transparent font-bold text-ink outline-none">
+                {SORTS.map((option) => (
+                  <option key={option.value} value={option.value} disabled={option.value === 'nearby' && !market.location}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
-        <div className="mt-3 flex gap-2 overflow-x-auto pb-1" aria-label="Filters">
-          <button type="button" aria-pressed={fresh} onClick={() => setFresh(!fresh)} className={chip} style={fresh ? { color: theme.accent, backgroundColor: theme.soft, borderColor: theme.accent } : { borderColor: '#E3EBE0' }}>
-            <Sprout size={15} aria-hidden className="mr-1 inline" />Harvested today{freshCount ? ` · ${freshCount}` : ''}
-          </button>
-          {PRODUCT_GROUPS.map((item) => (
-            <button key={item.key} type="button" aria-pressed={group === item.key} onClick={() => setGroup(group === item.key ? '' : item.key)} className={chip} style={group === item.key ? { color: theme.accent, backgroundColor: theme.soft, borderColor: theme.accent } : { borderColor: '#E3EBE0' }}>
-              {item.title}
-            </button>
-          ))}
-          <span aria-hidden className="mx-1 w-px shrink-0 bg-line" />
-          {['', ...categories].map((value) => (
-            <button key={value || 'all'} type="button" aria-pressed={category === value} onClick={() => setCategory(value)} className={chip} style={category === value ? { color: theme.accent, backgroundColor: theme.soft, borderColor: theme.accent } : { borderColor: '#E3EBE0' }}>
-              {value || 'All categories'}
-            </button>
-          ))}
+
+        <div className="mt-6 grid gap-8 lg:grid-cols-[290px_minmax(0,1fr)]">
+          <aside className="hidden space-y-8 lg:block" aria-label="Filters">
+            {filterBlocks}
+            {sideExtras}
+          </aside>
+
+          <div>
+            <details className="mb-4 rounded-2xl border border-line bg-white lg:hidden">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 font-bold text-ink">
+                <SlidersHorizontal size={18} aria-hidden /> Filters and categories
+                {filtered && <span className="ml-auto rounded-full bg-leaf px-2 py-0.5 text-xs text-white">On</span>}
+              </summary>
+              <div className="border-t border-line p-4">{filterBlocks}</div>
+            </details>
+
+            {focus && (
+              <section aria-label="Selected product" className="mb-6">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-xl font-extrabold">You were looking at</h2>
+                  <button type="button" onClick={() => setFocus(null)} className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-bold text-ink-soft"><X size={16} aria-hidden /> Dismiss</button>
+                </div>
+                <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  <ProductCard product={focus} fresh={harvestedWithinDay(focus, now)} priority onCategory={(value) => { setCategory(value); setFocus(null); }} />
+                </div>
+              </section>
+            )}
+
+            {loading && !products.length ? (
+              <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3" aria-label="Loading products">
+                {Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-[4/5] animate-pulse rounded-2xl bg-line" />)}
+              </div>
+            ) : error ? (
+              <div className="rounded-3xl border border-line bg-white p-8 text-center">
+                <p className="font-bold text-ink">Products are temporarily unavailable.</p>
+                <button type="button" onClick={retry} className="mt-3 min-h-11 font-bold text-leaf-deep underline">Try again</button>
+              </div>
+            ) : families.length === 0 ? (
+              <div className="rounded-3xl border border-line bg-white p-8 text-center text-ink-soft">
+                <p className="font-bold text-ink">No matching products.</p>
+                <p className="mt-1">Try another search, or <button type="button" onClick={clearAll} className="font-bold text-leaf-deep underline">clear filters</button>.</p>
+              </div>
+            ) : (
+              <>
+                <ul className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3" aria-label="Products">
+                  {families.map(({ lead, variants }, index) => (
+                    <li key={lead.id}>
+                      <ProductCard
+                        product={lead}
+                        variants={variants}
+                        fresh={harvestedWithinDay(lead, now)}
+                        priority={index < 3}
+                        sizes="(max-width: 1279px) 50vw, 30vw"
+                        onCategory={(value) => setCategory(value)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+                {hasMore && (
+                  <div className="mt-8 text-center">
+                    <button type="button" onClick={() => void loadMore()} disabled={loading} className="min-h-12 rounded-full border-2 border-sun bg-white px-8 font-bold text-leaf-deep transition hover:bg-sun disabled:opacity-60">
+                      {loading ? 'Loading…' : 'Load more products'}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
+            <div className="mt-10 lg:hidden">{sideExtras}</div>
+          </div>
         </div>
       </div>
-
-      {focus && (
-        <section aria-label="Selected product" className="mt-6">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl font-extrabold">You were looking at</h2>
-            <button type="button" onClick={() => setFocus(null)} className="inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-bold text-ink-soft"><X size={16} aria-hidden /> Dismiss</button>
-          </div>
-          <div className="mt-3 grid grid-cols-1 gap-4 min-[400px]:grid-cols-2 lg:grid-cols-4">
-            <ProductCard product={focus} fresh={harvestedWithinDay(focus, now)} defaultOpen priority onCategory={(value) => { setCategory(value); setFocus(null); }} />
-          </div>
-        </section>
-      )}
-
-      {loading && !products.length ? (
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4" aria-label="Loading products">
-          {Array.from({ length: 8 }, (_, index) => <div key={index} className="aspect-[4/5] animate-pulse rounded-[1.5rem] bg-line" />)}
-        </div>
-      ) : error ? (
-        <div className="mt-8 rounded-3xl border border-line bg-white p-8 text-center">
-          <p className="font-bold text-ink">Products are temporarily unavailable.</p>
-          <button type="button" onClick={retry} className="mt-3 min-h-11 font-bold text-leaf-deep underline">Try again</button>
-        </div>
-      ) : visible.length === 0 ? (
-        <div className="mt-8 rounded-3xl border border-line bg-white p-8 text-center text-ink-soft">
-          <p className="font-bold text-ink">No matching products.</p>
-          <p className="mt-1">Try another search, or <Link href="?" onClick={() => { setQuery(''); setCategory(''); setGroup(''); setFresh(false); }} className="font-bold text-leaf-deep underline">clear filters</Link>.</p>
-        </div>
-      ) : (
-        <>
-          <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4" aria-label="Products">
-            {visible.map((product, index) => (
-              <li key={product.id}>
-                <ProductCard
-                  product={product}
-                  fresh={harvestedWithinDay(product, now)}
-                  priority={index < 2}
-                  sizes="(max-width: 639px) 50vw, (max-width: 1279px) 33vw, 25vw"
-                  onCategory={(value) => setCategory(value)}
-                />
-              </li>
-            ))}
-          </ul>
-          {hasMore && (
-            <div className="mt-8 text-center">
-              <button type="button" onClick={() => void loadMore()} disabled={loading} className="min-h-11 rounded-2xl border border-line bg-white px-5 font-bold text-leaf-deep hover:bg-leaf-soft disabled:opacity-60">
-                {loading ? 'Loading…' : 'Load more products'}
-              </button>
-            </div>
-          )}
-        </>
-      )}
     </div>
   );
 }

@@ -106,16 +106,18 @@ export const guestSessionStorage = {
   },
 };
 
-/** Compact basket mirror: product ids and quantities only. */
-export type BasketMirror = { v: 1; at: number; mode: 'retail' | 'wholesale'; lines: [string, number][] };
+/** Compact basket mirror: product ids, quantities and (optionally) the chosen package. */
+export type BasketMirrorLine = [string, number] | [string, number, string];
+export type BasketMirror = { v: 1; at: number; mode: 'retail' | 'wholesale'; lines: BasketMirrorLine[] };
 
 export function parseBasketMirror(raw: string | null): BasketMirror | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as Partial<BasketMirror>;
     if (value.v !== 1 || typeof value.at !== 'number' || !Array.isArray(value.lines)) return null;
-    const lines = value.lines.filter((line): line is [string, number] => Array.isArray(line) && typeof line[0] === 'string'
-      && typeof line[1] === 'number' && Number.isFinite(line[1]) && line[1] > 0 && line[1] <= 10000);
+    const lines = value.lines.filter((line): line is BasketMirrorLine => Array.isArray(line) && typeof line[0] === 'string'
+      && typeof line[1] === 'number' && Number.isFinite(line[1]) && line[1] > 0 && line[1] <= 10000
+      && (line.length === 2 || (line.length === 3 && typeof line[2] === 'string')));
     return { v: 1, at: value.at, mode: value.mode === 'wholesale' ? 'wholesale' : 'retail', lines: lines.slice(0, 60) };
   } catch {
     return null;

@@ -30,7 +30,7 @@ test('market links use the app origin when configured, else the /m prefix', () =
   assert.equal(marketHref('/'), 'https://app.saplaya.org');
   if (previous === undefined) delete process.env.NEXT_PUBLIC_MARKET_ORIGIN; else process.env.NEXT_PUBLIC_MARKET_ORIGIN = previous;
   assert.equal(MARKET_LABEL.en, 'Market');
-  assert.equal(MARKET_LABEL.sw, 'Sokoni');
+  assert.equal('sw' in MARKET_LABEL, false);
 });
 
 import { authErrorMessage, toE164 } from '../src/lib/display';

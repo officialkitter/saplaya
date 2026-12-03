@@ -4,7 +4,7 @@ import { userFacingMessage } from '@/lib/user-facing-error';
 import { motion } from 'framer-motion';
 import {
   ClipboardList, LayoutDashboard, LogOut, Menu, Package, Settings as SettingsIcon, UserRound,
-  Tractor, Users, Warehouse, X, Tags, BriefcaseBusiness, HandCoins,
+  Tractor, Users, Warehouse, X, Tags, BriefcaseBusiness, HandCoins, MessagesSquare,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -28,6 +28,7 @@ function navFor(farm: boolean): NavItem[] {
     { href: '/admin/claims', label: 'Claims', icon: HandCoins, perm: 'claims.view' },
     { href: '/admin/products', label: farm ? 'My products' : 'Products', icon: Package, perm: 'products.view' },
     { href: '/admin/catalog', label: 'Shared catalog', icon: Tags, perm: 'catalog.manage' },
+    { href: '/admin/feedback', label: 'Reviews and questions', icon: MessagesSquare, perm: 'catalog.manage' },
     { href: '/admin/inventory', label: 'Stock history', icon: Warehouse, perm: 'inventory.view' },
     { href: '/admin/suppliers', label: 'Farms', icon: Tractor, perm: 'suppliers.view_all' },
     { href: '/admin/team', label: 'Team and roles', icon: Users, perm: 'team.view' },

@@ -5,8 +5,10 @@
 export const CONTACT = {
   /** Shown on the site today (Help and Privacy pages). */
   email: 'info@saplaya.org',
-  /** TODO: support phone number in international format, e.g. '+2557XXXXXXXX'. */
-  phone: '',
+  /** Support phone number, international format. */
+  phone: '+255752444010',
+  /** How the phone number is written on the site. */
+  phoneDisplay: '+255 752 444 010',
   /** TODO: WhatsApp Business number in international format (digits only after +). */
   whatsapp: '',
   /** TODO: confirm the public office or hub address. */

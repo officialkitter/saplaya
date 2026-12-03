@@ -34,8 +34,12 @@ const config: Config = {
           '0%,100%': { transform: 'translateY(0)' },
           '50%': { transform: 'translateY(-10px)' },
         },
+        marquee: {
+          from: { transform: 'translateX(0)' },
+          to: { transform: 'translateX(-50%)' },
+        },
       },
-      animation: { floaty: 'floaty 5s ease-in-out infinite' },
+      animation: { floaty: 'floaty 5s ease-in-out infinite', marquee: 'marquee 60s linear infinite' },
     },
   },
   plugins: [],

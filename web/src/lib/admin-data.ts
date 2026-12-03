@@ -291,6 +291,10 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
         bulk: number((settings.tier_price_percentages as Row | null)?.bulk, 65),
         mega_bulk: number((settings.tier_price_percentages as Row | null)?.mega_bulk, 55),
       },
+      packagePercentages: {
+        classic: number((settings.package_percentages as Row | null)?.classic, 5),
+        premium: number((settings.package_percentages as Row | null)?.premium, 12),
+      },
       deliveryOptionFees: {
         morning: 0,
         evening: 0,

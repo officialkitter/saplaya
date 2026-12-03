@@ -158,7 +158,6 @@ export function SiteFooter({ variant = 'site' }: { variant?: 'site' | 'app' }) {
       title: 'Shop',
       links: [
         { label: MARKET_LABEL.en, href: market('/market') },
-        siteLink('Fresh today', '/fresh-today'),
         { label: 'Wholesale prices', href: inApp ? marketPath('/market?mode=wholesale') : marketHref('/market', { mode: 'wholesale' }) },
         { label: 'Basket', href: '/checkout' },
       ],

@@ -41,7 +41,7 @@ export default function ContactPage() {
                 <a href={`mailto:${CONTACT.email}`} className="text-leaf-deep underline">{CONTACT.email}</a>
               </Detail>
             )}
-            {tel && <Detail icon={<Phone size={18} aria-hidden />} label="Phone"><a href={tel} className="text-leaf-deep underline">{CONTACT.phone}</a></Detail>}
+            {tel && <Detail icon={<Phone size={18} aria-hidden />} label="Phone"><a href={tel} className="text-leaf-deep underline">{CONTACT.phoneDisplay}</a></Detail>}
             {whatsapp && (
               <Detail icon={<MessageCircle size={18} aria-hidden />} label="WhatsApp">
                 <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="text-leaf-deep underline">Chat with us</a>

@@ -1,5 +1,5 @@
 /** One place to rename the Market section later. */
-export const MARKET_LABEL = { en: 'Market', sw: 'Sokoni' } as const;
+export const MARKET_LABEL = { en: 'Market' } as const;
 
 export const APP_HOST = 'app.saplaya.org';
 export const WWW_ORIGIN = 'https://www.saplaya.org';

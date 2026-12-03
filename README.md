@@ -61,7 +61,7 @@ Connecting customers with farmers, for your home or your business.
 
 ## Saplaya Market (app.saplaya.org)
 
-The Market (*Sokoni*) is Saplaya's shopping app in the browser, at [app.saplaya.org](https://app.saplaya.org). It shares your basket and sign-in with www.saplaya.org.
+The Market is Saplaya's shopping app in the browser, at [app.saplaya.org](https://app.saplaya.org). It shares your basket and sign-in with www.saplaya.org.
 
 - <img src="https://api.iconify.design/lucide/store.svg?color=%232e7d32" height="18" align="top" alt="" /> **Market**: search and filter everything in stock, at retail or wholesale prices.
 - <img src="https://api.iconify.design/lucide/list-checks.svg?color=%232e7d32" height="18" align="top" alt="" /> **My List**: shopping lists and a wishlist that you can share with family or staff, reorder by dragging, and turn into a basket in one tap.

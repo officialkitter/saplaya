@@ -12,6 +12,8 @@ import { availableDailyDeliveryWindows, dailyDeliveryDay } from '@/lib/delivery-
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { CheckoutAccountBanner } from '@/components/account/CheckoutAccountBanner';
 import { SmartImage } from '@/components/ui/SmartImage';
+import { PACKAGES, PACKAGE_IDS, isPackageId, packagedUnitPrice, type PackageId } from '@/lib/product-variants';
+import { usePackagePercentages } from '@/lib/packages';
 import { PaymentPanel } from '@/components/checkout/PaymentPanel';
 import { PushWaiting, type PushPayment } from '@/components/checkout/PushWaiting';
 import { buildPayOptions, maskPhone, tanzanianLocal, type PayOption, type PaymentProviderOption } from '@/lib/payment-options';
@@ -22,7 +24,7 @@ type DeliveryOption = { value: DeliveryEta; title: string; fee: number };
 type CheckoutQuote = {
   /** Order mode worked out by the server from the farms that will supply each line. */
   mode?: 'retail' | 'wholesale' | 'bulk' | 'mega_bulk';
-  items: { requested_product_id: string; product_id: string; qty: number; unit_price: number; distance_km: number }[];
+  items: { requested_product_id: string; product_id: string; qty: number; unit_price: number; distance_km: number; package?: PackageId }[];
   subtotal: number;
   distance_km: number;
   delivery_fee: number;
@@ -42,7 +44,8 @@ type PaymentSession = { payment_url: string; tx_ref?: string; order_tracking_id?
 type OrderResult = { order_id: string; amount: number };
 
 export default function CheckoutPage() {
-  const { lines, setQuantity, clear, mode, preferredMode, setPreferredMode } = useStorefrontCart();
+  const { lines, setQuantity, setPackage, clear, mode, preferredMode, setPreferredMode } = useStorefrontCart();
+  const packagePercentages = usePackagePercentages();
   const market = useGlobalMarket();
   const formatTZS = market.formatPrice;
   const [deliveryOptions, setDeliveryOptions] = useState<DeliveryOption[]>([]);
@@ -98,7 +101,7 @@ export default function CheckoutPage() {
   const paymentMethod: 'cash_on_delivery' | 'online' = !selectedPay || selectedPay.kind === 'cash' ? 'cash_on_delivery' : 'online';
   const selectedProviderId: PaymentProviderOption['id'] | undefined = selectedPay && selectedPay.kind !== 'cash' ? selectedPay.providerId : undefined;
   const providerNeedsPhone = selectedPay?.kind === 'mobile_hosted';
-  const items = useMemo(() => lines.map(({ product, qty }) => ({ product_id: product.id, qty })), [lines]);
+  const items = useMemo(() => lines.map(({ product, qty, pkg }) => ({ product_id: product.id, qty, ...(pkg ? { package: pkg } : {}) })), [lines]);
   const quoteKey = JSON.stringify({
     mode: effectiveMode, deliveryWindow, items, lat: market.location?.lat, lng: market.location?.lng,
     currency: paymentMethod === 'online' ? market.currency : 'TZS',
@@ -180,7 +183,7 @@ export default function CheckoutPage() {
         delivery_fee_accepted: acceptedFee,
         quoted_delivery_fee: quote.delivery_fee,
         quoted_subtotal: quote.subtotal,
-        items: quote.items.map((item) => ({ product_id: item.product_id, qty: item.qty })),
+        items: quote.items.map((item) => ({ product_id: item.product_id, qty: item.qty, ...(item.package ? { package: item.package } : {}) })),
         ...(market.location ? { lat: market.location.lat, lng: market.location.lng } : {}),
         customer: { name: contact.name.trim(), email: contact.email.trim(), phone },
         delivery_address: market.placeName || (market.location ? `${market.location.lat}, ${market.location.lng}` : 'Delivery location not provided'),
@@ -280,9 +283,10 @@ export default function CheckoutPage() {
         ) : (
           <>
             <ul className="mt-6 space-y-3">
-              {lines.map(({ product, qty }) => {
+              {lines.map(({ product, qty, pkg }) => {
                 const quotedLine = quote?.items.find((item) => item.requested_product_id === product.id);
-                const unitPrice = quotedLine?.unit_price ?? volumePrice(product, qty, preferredMode);
+                const basePrice = volumePrice(product, qty, preferredMode);
+                const unitPrice = quotedLine?.unit_price ?? (basePrice === null ? null : packagedUnitPrice(basePrice, pkg ?? 'essential', packagePercentages));
                 const lineTier = volumeTier(product, qty, preferredMode);
                 const lineTheme = volumeTheme(lineTier);
                 return (
@@ -294,6 +298,20 @@ export default function CheckoutPage() {
                       <span className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-extrabold" style={{ color: lineTheme.accent, backgroundColor: lineTheme.soft }}>
                         {lineTheme.label} price
                       </span>
+                      <label className="ml-2 inline-flex items-center gap-1 text-xs font-bold text-ink-soft">
+                        <span className="sr-only">Package for {product.name}</span>
+                        <select
+                          value={pkg ?? 'essential'}
+                          onChange={(event) => { if (isPackageId(event.target.value)) setPackage(product.id, event.target.value); }}
+                          className="rounded-full border border-line bg-white px-2 py-0.5 text-xs font-extrabold"
+                        >
+                          {PACKAGE_IDS.map((id: PackageId) => (
+                            <option key={id} value={id}>
+                              {PACKAGES[id].label}{packagePercentages[id] ? ` (+${packagePercentages[id]}%)` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
                       {quotedLine && (
                         <p className="mt-1 text-sm font-bold text-leaf-deep">
                           Quoted {formatTZS(quotedLine.unit_price)} per {product.unit}
@@ -329,7 +347,7 @@ export default function CheckoutPage() {
               <strong className="text-xl" style={{ color: theme.accent }}>
                 {quote ? formatTZS(quote.subtotal) : formatTZS(lines.reduce((total, line) => {
                   const unit = volumePrice(line.product, line.qty, preferredMode);
-                  return unit === null ? total : total + unit * line.qty;
+                  return unit === null ? total : total + packagedUnitPrice(unit, line.pkg ?? 'essential', packagePercentages) * line.qty;
                 }, 0))}
               </strong>
             </div>

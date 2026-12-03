@@ -52,7 +52,6 @@ export default function ErrorPageLayout({
   const primaryText = primaryLabel ?? (inApp ? `${MARKET_LABEL.en} home` : 'Back to Saplaya');
   const links = [
     { label: MARKET_LABEL.en, href: market('/market') },
-    { label: 'Fresh today', href: site('/fresh-today') },
     { label: 'Orders', href: market('/orders') },
     { label: 'Questions (FAQ)', href: site('/faq') },
     { label: 'Contact us', href: market('/contact') },

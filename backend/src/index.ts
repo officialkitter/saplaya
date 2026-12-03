@@ -9,7 +9,7 @@ import { City, Country, State } from 'country-state-city';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { deriveOrderMode, haversineKm, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode } from './storefront.js';
+import { DEFAULT_PACKAGE_PERCENTAGES, PACKAGE_IDS, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
 import { customerOrders } from './customer-orders.js';
 import { orderDeliveryDetails } from './order-delivery.js';
 import {
@@ -46,6 +46,7 @@ import ordersAgentsRouter from './orders-agents.js';
 import { locationSearchRouter } from './location-search.js';
 import { publicErrorMessage } from './middleware.js';
 import { createMeRouter } from './me.js';
+import { createProductFeedbackRouter } from './product-feedback.js';
 import { createListsRouter } from './lists.js';
 import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
@@ -908,6 +909,30 @@ app.use(createListsRouter({
 }));
 app.use(createNotificationsRouter({ db, requireUser }));
 app.use(createPublicFormsRouter({ db, ipSalt: process.env.IP_HASH_SALT ?? SUPABASE_SECRET_KEY }));
+
+/** Attaches the caller when a valid Supabase token is sent; anonymous requests continue unchanged. */
+async function optionalSupabaseUser(req: AuthedRequest, _res: Response, next: NextFunction) {
+  const token = req.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (token) {
+    try {
+      const { data } = await db.auth.getUser(token);
+      if (data.user) {
+        req.userId = data.user.id;
+        req.isAnonymous = data.user.is_anonymous === true;
+      }
+    } catch {
+      // Posting still works without an identity.
+    }
+  }
+  next();
+}
+
+app.use(createProductFeedbackRouter({
+  db,
+  optionalUser: optionalSupabaseUser,
+  requireModerator: requirePerm('catalog.manage'),
+  ipSalt: process.env.IP_HASH_SALT ?? SUPABASE_SECRET_KEY,
+}));
 app.use(createPlansRouter({
   db,
   requireUser,
@@ -1105,7 +1130,28 @@ app.get('/products', async (req, res) => {
     updated_at: product.updated_at,
     farm_distance_km: distance === null ? null : Number(distance.toFixed(2)),
   }));
-  res.json({ items, hasMore: results.length > (page + 1) * size, categories });
+  // Sidebar facts for the Market page: counts per category and the retail price range, across
+  // every listed product (not only this page), so the filters describe the whole catalog.
+  const categoryCounts: Record<string, number> = {};
+  let lowestPrice = Infinity;
+  let highestPrice = 0;
+  for (const { product } of selectedProducts) {
+    const category = typeof product.category === 'string' ? product.category.trim() : '';
+    if (category) categoryCounts[category] = (categoryCounts[category] ?? 0) + 1;
+    const price = Number(product.retail_price);
+    if (Number.isFinite(price) && price > 0) {
+      lowestPrice = Math.min(lowestPrice, price);
+      highestPrice = Math.max(highestPrice, price);
+    }
+  }
+  res.json({
+    items,
+    hasMore: results.length > (page + 1) * size,
+    categories,
+    category_counts: categoryCounts,
+    price_range: highestPrice > 0 ? { min: lowestPrice, max: highestPrice } : null,
+    total: results.length,
+  });
 });
 
 app.get('/products/:id', async (req, res) => {
@@ -1282,6 +1328,30 @@ app.get('/delivery-options', async (_req, res) => {
   return res.json([...DELIVERY_WINDOWS, ...options]);
 });
 
+/** Package add-on percentages. Only queried when a basket line asks for Classic or Premium. */
+async function packagePercentagesFor(items: { package?: string }[]): Promise<PackagePercentages | null> {
+  if (!items.some((item) => item.package === 'classic' || item.package === 'premium')) return DEFAULT_PACKAGE_PERCENTAGES;
+  const { data, error } = await db.from('platform_settings')
+    .select('package_percentages')
+    .eq('id', 'primary')
+    .maybeSingle();
+  if (error || !data) {
+    console.error('Could not load package pricing:', error?.message ?? 'Settings are not initialized.');
+    return null;
+  }
+  return packagePercentagesFrom(data.package_percentages);
+}
+
+app.get('/packages', async (_req, res) => {
+  const { data, error } = await db.from('platform_settings')
+    .select('package_percentages')
+    .eq('id', 'primary')
+    .maybeSingle();
+  if (error) console.error('Could not load package pricing:', error.message);
+  res.set('Cache-Control', 'public, max-age=300');
+  return res.json({ essential: 0, ...packagePercentagesFrom(data?.package_percentages) });
+});
+
 app.get('/admin/pricing-policy', requirePerm('products.view'), async (_req: AuthedRequest, res) => {
   const { data, error } = await db.from('platform_settings')
     .select('tier_price_percentages')
@@ -1342,6 +1412,7 @@ const checkoutFields = z.object({
   items: z.array(z.object({
     product_id: z.string().uuid(),
     qty: z.number().positive().max(10000),
+    package: z.enum(PACKAGE_IDS).optional(),
   })).min(1).max(100).superRefine((items, ctx) => {
     const ids = new Set<string>();
     for (const [index, item] of items.entries()) {
@@ -1453,6 +1524,10 @@ app.post('/checkout/quote', requireUser, async (req, res) => {
     unit_price: number;
     distance_km: number;
   }[] = [];
+  const packagePercentages = await packagePercentagesFor(items);
+  if (!packagePercentages) {
+    return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
+  }
   const selectedProductsForMode: { wholesale_min_qty: number }[] = [];
   const selectedProductIds = new Set<string>();
 
@@ -1490,7 +1565,8 @@ app.post('/checkout/quote', requireUser, async (req, res) => {
     }
     selectedProductIds.add(selected.product.id);
     selectedProductsForMode.push({ wholesale_min_qty: Number(selected.product.wholesale_min_qty) });
-    const unitPrice = priceForQuantity(selected.product, item.qty);
+    const basePrice = priceForQuantity(selected.product, item.qty);
+    const unitPrice = basePrice === null ? null : packageUnitPrice(basePrice, item.package, packagePercentages);
     if (unitPrice === null) {
       return res.status(409).json({ error: `A price is not configured for ${requested.name}. Remove it from your basket or contact Saplaya.` });
     }
@@ -1499,6 +1575,7 @@ app.post('/checkout/quote', requireUser, async (req, res) => {
       product_id: selected.product.id,
       qty: item.qty,
       unit_price: unitPrice,
+      ...(item.package ? { package: item.package } : {}),
       distance_km: Number(selected.distance.toFixed(2)),
     });
     subtotal += Math.round(unitPrice * item.qty);
@@ -1651,7 +1728,11 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
 
   let subtotal = 0;
   let distance = 0;
-  const pricedItems: { product_id: string; qty: number; unit_price: number }[] = [];
+  const packagePercentages = await packagePercentagesFor(items);
+  if (!packagePercentages) {
+    return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
+  }
+  const pricedItems: { product_id: string; qty: number; unit_price: number; package?: string }[] = [];
   for (const item of items) {
     const product = products.find((candidate) => candidate.id === item.product_id);
     if (!product || !product.active) {
@@ -1660,7 +1741,8 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
     if (Number(product.stock) < item.qty) {
       return res.status(400).json({ error: `${product.name} no longer has enough stock.` });
     }
-    const price = priceForQuantity(product, item.qty);
+    const basePrice = priceForQuantity(product, item.qty);
+    const price = basePrice === null ? null : packageUnitPrice(basePrice, item.package, packagePercentages);
     if (price === null) {
       return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
@@ -1671,7 +1753,7 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
       return res.status(409).json({ error: `Accurate delivery coordinates are not available for ${product.name}.` });
     }
     distance = Math.max(distance, supplierDistance);
-    pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price });
+    pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price, ...(item.package ? { package: item.package } : {}) });
     subtotal += Math.round(price * item.qty);
   }
 
@@ -1846,7 +1928,11 @@ app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
 
   let subtotal = 0;
   let distance = 0;
-  const pricedItems: { product_id: string; qty: number; unit_price: number }[] = [];
+  const packagePercentages = await packagePercentagesFor(items);
+  if (!packagePercentages) {
+    return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
+  }
+  const pricedItems: { product_id: string; qty: number; unit_price: number; package?: string }[] = [];
   for (const item of items) {
     const product = products.find((candidate) => candidate.id === item.product_id);
     if (!product || !product.active) {
@@ -1855,7 +1941,8 @@ app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
     if (Number(product.stock) < item.qty) {
       return res.status(400).json({ error: `${product.name} no longer has enough stock.` });
     }
-    const price = priceForQuantity(product, item.qty);
+    const basePrice = priceForQuantity(product, item.qty);
+    const price = basePrice === null ? null : packageUnitPrice(basePrice, item.package, packagePercentages);
     if (price === null) {
       return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
@@ -1866,7 +1953,7 @@ app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
       return res.status(409).json({ error: `Accurate delivery coordinates are not available for ${product.name}.` });
     }
     distance = Math.max(distance, supplierDistance);
-    pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price });
+    pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price, ...(item.package ? { package: item.package } : {}) });
     subtotal += Math.round(price * item.qty);
   }
 
@@ -4863,6 +4950,11 @@ const settingsSchema = z.object({
     '10d': z.number().int().nonnegative().nullable(),
     '14d': z.number().int().nonnegative().nullable(),
   }),
+  /** Optional so older admin builds that do not send it keep working. */
+  package_percentages: z.object({
+    classic: z.number().int().min(0).max(100),
+    premium: z.number().int().min(0).max(100),
+  }).optional(),
 }).refine((settings) => settings.mid_radius_km > settings.free_radius_km, {
   message: 'The standard delivery distance must exceed the free distance.',
   path: ['mid_radius_km'],
@@ -4892,6 +4984,9 @@ app.put('/admin/settings', requirePerm('settings.manage'), async (req: AuthedReq
     wholesale_min_default: parsed.data.wholesale_min_default,
     tier_price_percentages: parsed.data.tier_price_percentages,
     delivery_option_fees: parsed.data.delivery_option_fees,
+    ...(parsed.data.package_percentages
+      ? { package_percentages: { essential: 0, ...parsed.data.package_percentages } }
+      : {}),
     updated_at: new Date().toISOString(),
   }, { onConflict: 'id' }).select().single();
   if (error) return res.status(500).json({ error: 'Could not save platform settings.' });

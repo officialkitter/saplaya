@@ -125,11 +125,18 @@ function SettingsPage() {
       tierPricePercentages: { ...previous.tierPricePercentages, [tier]: Number(value) },
     }));
   };
+  const setPackagePercentage = (pkg: keyof typeof f.packagePercentages, value: string) => {
+    setF((previous) => ({
+      ...previous,
+      packagePercentages: { ...previous.packagePercentages, [pkg]: Number(value) },
+    }));
+  };
   const fee = deliveryFee(km, f);
   const valid = f.freeRadiusKm >= 0 && f.midRadiusKm > f.freeRadiusKm && f.midFee >= 0 && f.farFee >= f.midFee && f.commissionPct >= 0 && f.commissionPct <= 40
     && f.tierPricePercentages.wholesale > f.tierPricePercentages.bulk
     && f.tierPricePercentages.bulk > f.tierPricePercentages.mega_bulk
     && Object.values(f.tierPricePercentages).every((percent) => Number.isFinite(percent) && percent >= 1 && percent <= 99)
+    && Object.values(f.packagePercentages).every((percent) => Number.isInteger(percent) && percent >= 0 && percent <= 100)
     && Object.values(f.deliveryOptionFees).every((price) => price === null || (Number.isSafeInteger(price) && price >= 0));
 
   async function save() {
@@ -178,6 +185,29 @@ function SettingsPage() {
           <p className="mt-4 rounded-xl bg-leaf-soft p-3 text-sm text-leaf-deep">
             At the default rates, wholesale is 70% of retail, bulk is 65%, and mega-bulk is 55%.
           </p>
+          <h3 className="mt-6 text-sm font-extrabold text-ink">Packages</h3>
+          <p className="mt-1 text-sm text-ink-soft">Essential is the normal price. Classic and Premium add this percentage to the unit price; the server applies it at checkout.</p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {([
+              ['classic', 'Classic'],
+              ['premium', 'Premium'],
+            ] as const).map(([pkg, label]) => (
+              <Field
+                key={pkg}
+                label={`${label} · +${f.packagePercentages[pkg]}%`}
+                error={Number.isInteger(f.packagePercentages[pkg]) && f.packagePercentages[pkg] >= 0 && f.packagePercentages[pkg] <= 100 ? undefined : 'Use a whole number from 0 to 100.'}
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="1"
+                  value={f.packagePercentages[pkg]}
+                  onChange={(event) => setPackagePercentage(pkg, event.target.value)}
+                />
+              </Field>
+            ))}
+          </div>
         </Panel>
         <Panel title="Delivery prices" subtitle="The app and the server use these tiers to price every order.">
           <div className="grid gap-4 sm:grid-cols-2">

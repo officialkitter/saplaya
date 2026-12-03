@@ -19,7 +19,25 @@ export type StorefrontPageData = {
   items: StorefrontProduct[];
   hasMore: boolean;
   categories?: string[];
+  /** Listings per category across the whole catalog (newer APIs). */
+  category_counts?: Record<string, number>;
+  /** Lowest and highest retail price across the catalog (newer APIs). */
+  price_range?: { min: number; max: number } | null;
+  /** Number of products matching the filters (newer APIs). */
+  total?: number;
 };
+
+/** Keeps only well-formed sidebar facts from an API response. */
+export function catalogFacts(data: Partial<StorefrontPageData> | undefined) {
+  const counts: Record<string, number> = {};
+  for (const [key, value] of Object.entries(data?.category_counts ?? {})) {
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) counts[key] = value;
+  }
+  const range = data?.price_range;
+  const priceRange = range && Number.isFinite(range.min) && Number.isFinite(range.max) && range.max >= range.min ? { min: range.min, max: range.max } : null;
+  const total = typeof data?.total === 'number' && Number.isFinite(data.total) ? data.total : null;
+  return { counts, priceRange, total };
+}
 
 export type StorefrontFilters = {
   query?: string;

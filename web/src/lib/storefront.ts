@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  catalogFacts,
   isStorefrontPageData,
   withoutProtectedPrices,
   type StorefrontFilters,
@@ -12,7 +13,7 @@ import {
 export type { StorefrontFilters, StorefrontPageData, StorefrontProduct } from './storefront-contract';
 
 export { isStorefrontProduct } from './storefront-contract';
-export { withoutProtectedPrices } from './storefront-contract';
+export { catalogFacts, withoutProtectedPrices } from './storefront-contract';
 
 async function fetchStorefrontProducts(limit: number, page: number, filters: StorefrontFilters, location?: { lat: number; lng: number }): Promise<StorefrontPageData> {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '');
@@ -52,6 +53,7 @@ export function useStorefrontProducts(
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(initialData?.hasMore ?? false);
   const [categories, setCategories] = useState<string[]>(initialData?.categories ?? []);
+  const [facts, setFacts] = useState(() => catalogFacts(initialData));
   const generation = useRef(0);
   const skipInitialRequest = useRef(Boolean(initialData));
 
@@ -81,6 +83,7 @@ export function useStorefrontProducts(
           setProducts(result.items);
           setHasMore(result.hasMore);
           setCategories(result.categories ?? []);
+          setFacts(catalogFacts(result));
         }
       })
       .catch((cause: unknown) => {
@@ -118,5 +121,5 @@ export function useStorefrontProducts(
     }
   }, [loading, hasMore, limit, page, location?.lat, location?.lng, filters.query, filters.category, filters.minPrice, filters.maxPrice, filters.fresh, filters.sort]);
 
-  return { products, loading, error, retry, hasMore, categories, loadMore };
+  return { products, loading, error, retry, hasMore, categories, loadMore, facts };
 }

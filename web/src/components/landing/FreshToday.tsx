@@ -104,7 +104,6 @@ export function FreshToday({
           className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-2xl bg-leaf px-5 text-base font-extrabold text-white shadow-soft transition hover:bg-leaf-deep"
         >
           <Store size={20} aria-hidden /> Go to {MARKET_LABEL.en}
-          <span lang="sw" className="rounded-full bg-white/20 px-2 py-0.5 text-xs font-bold">{MARKET_LABEL.sw}</span>
         </a>
         {showShoppingMode && (
           <div className="mt-6">

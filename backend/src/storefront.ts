@@ -30,6 +30,27 @@ export function priceForQuantity(product: {
   return retail;
 }
 
+export const PACKAGE_IDS = ['essential', 'classic', 'premium'] as const;
+export type PackageId = (typeof PACKAGE_IDS)[number];
+export type PackagePercentages = { classic: number; premium: number };
+export const DEFAULT_PACKAGE_PERCENTAGES: PackagePercentages = { classic: 5, premium: 12 };
+
+/** Reads platform_settings.package_percentages, falling back to the defaults for missing or invalid values. */
+export function packagePercentagesFrom(raw: unknown): PackagePercentages {
+  const source = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const pick = (key: keyof PackagePercentages) => {
+    const value = Number(source[key]);
+    return Number.isInteger(value) && value >= 0 && value <= 100 ? value : DEFAULT_PACKAGE_PERCENTAGES[key];
+  };
+  return { classic: pick('classic'), premium: pick('premium') };
+}
+
+/** Same rounding as public.package_unit_price in the database: Essential is the base price. */
+export function packageUnitPrice(base: number, pkg: PackageId | undefined | null, percentages: PackagePercentages) {
+  if (!pkg || pkg === 'essential') return base;
+  return Math.round((base * (100 + percentages[pkg])) / 100);
+}
+
 export type PricingPercentages = {
   wholesale: number;
   bulk: number;

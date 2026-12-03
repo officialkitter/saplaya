@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Logo } from '@/components/ui/Logo';
 import { SiteFooter } from '@/components/landing/SiteFooter';
 import { AccountControl, BasketButton, CurrencySelect, LocationPin, NotificationBell } from '@/components/nav/NavActions';
+import { TopInfoBar } from '@/components/nav/TopInfoBar';
 import { cn } from '@/lib/format';
 import { useCustomerSession } from '@/lib/customer-session';
 import { MARKET_LABEL, siteHref } from '@/lib/market-brand';
@@ -105,10 +106,11 @@ function ShellChrome({ children }: { children: ReactNode }) {
         transition={{ type: 'spring', stiffness: 260, damping: 28 }}
         className="sticky top-0 z-40 border-b border-line/70 bg-milk/95 shadow-sm backdrop-blur-md"
       >
+        <TopInfoBar siteOrigin={siteHref('')} />
         <div className="mx-auto flex min-h-[72px] max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6">
           <Link href={marketPath('/')} aria-label={`Saplaya ${MARKET_LABEL.en} home`} className="flex shrink-0 items-center gap-2">
             <Logo />
-            <span className="hidden rounded-full bg-sun px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-ink sm:inline" lang="sw" title={MARKET_LABEL.en}>{MARKET_LABEL.sw}</span>
+            <span className="hidden rounded-full bg-sun px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-ink sm:inline" >{MARKET_LABEL.en}</span>
           </Link>
           <nav aria-label={MARKET_LABEL.en} className="hidden items-center gap-1 lg:flex">
             {MARKET_TABS.map(({ path, label, icon: Icon }) => {

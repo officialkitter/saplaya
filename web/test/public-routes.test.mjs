@@ -16,7 +16,6 @@ function readJsonLd(html) {
 
 for (const [path, heading, content] of [
   ['/how-it-works', 'How it works', 'Confirm your basket'],
-  ['/fresh-today', 'Fresh today', 'Search products'],
   ['/for-farmers', 'For farmers', 'Apply to sell on Saplaya'],
   ['/faq', 'Questions', 'How fast is delivery?'],
   ['/help', 'Help', 'info@saplaya.org'],
@@ -27,9 +26,10 @@ for (const [path, heading, content] of [
     assert.equal((html.match(/<h1(?:\s|>)/gi) ?? []).length, 1);
     assert.match(html, new RegExp(`<h1[^>]*>${heading}</h1>`));
     assert.ok(html.includes(content), 'Existing content must be rendered on its dedicated route.');
-    for (const href of ['/how-it-works', '/fresh-today', '/for-farmers', '/faq']) {
+    for (const href of ['/how-it-works', '/for-farmers', '/faq']) {
       assert.ok(html.includes(`href="${href}"`), `Navigation must link to ${href}.`);
     }
+    assert.match(html, /href="[^"]*\/market"/, 'Navigation must link to the Market.');
     for (const anchor of ['#how', '#fresh', '#farmers', '#faq']) {
       assert.ok(!html.includes(`href="${anchor}"`), `Primary navigation must not rely on ${anchor}.`);
     }
@@ -44,7 +44,7 @@ for (const [path, heading, content] of [
 
 test('public routes have unique concise metadata, canonical URLs and complete social tags', async () => {
   const titles = new Set();
-  for (const path of ['/', '/how-it-works', '/fresh-today', '/for-farmers', '/faq', '/help', '/privacy']) {
+  for (const path of ['/', '/how-it-works', '/for-farmers', '/faq', '/help', '/privacy']) {
     const { response, html } = await readPage(path);
     assert.equal(response.status, 200);
     assert.equal((html.match(/<h1(?:\s|>)/gi) ?? []).length, 1, `${path} must have exactly one h1.`);
@@ -92,7 +92,7 @@ test('structured data describes the site, page hierarchy and visible FAQ answers
   assert.equal(website?.potentialAction, undefined);
   assert.doesNotMatch(JSON.stringify(homeData), /openingHours|sameAs|SearchAction/i);
 
-  for (const path of ['/how-it-works', '/fresh-today', '/for-farmers', '/faq', '/help']) {
+  for (const path of ['/how-it-works', '/for-farmers', '/faq', '/help']) {
     const { html } = await readPage(path);
     const breadcrumb = readJsonLd(html).find((data) => data['@type'] === 'BreadcrumbList');
     assert.ok(breadcrumb, `${path} must expose breadcrumb structured data.`);
@@ -123,12 +123,11 @@ test('robots and dynamic sitemap expose public pages, categories and products', 
   assert.ok(entries.length >= 7);
   assert.match(sitemap.html, /<lastmod>\d{4}-\d{2}-\d{2}/);
   assert.equal(priorities.get('https://www.saplaya.org/'), 1);
-  for (const path of ['/how-it-works', '/fresh-today', '/for-farmers', '/faq', '/help']) {
+  for (const path of ['/how-it-works', '/for-farmers', '/faq', '/help']) {
     assert.equal(priorities.get(`https://www.saplaya.org${path}`), 0.8);
   }
   assert.equal(priorities.get('https://www.saplaya.org/privacy'), 0.4);
   const productUrl = entries.map((entry) => entry[1]).find((url) => /\/products\/[0-9a-f-]{36}$/i.test(url));
-  const categoryUrl = entries.map((entry) => entry[1]).find((url) => /\/fresh-today\?category=/i.test(url));
   if (productUrl) {
     const url = new URL(productUrl);
     const [{ response, html }, home] = await Promise.all([
@@ -143,13 +142,16 @@ test('robots and dynamic sitemap expose public pages, categories and products', 
     assert.ok(home.html.includes(productData.name), 'A listed product name must be rendered in the initial homepage HTML.');
     assert.equal(productData.offers?.url, productUrl);
   }
-  if (categoryUrl) {
-    const url = new URL(categoryUrl);
-    const { response, html } = await readPage(`${url.pathname}${url.search}`);
-    assert.equal(response.status, 200);
-    assert.match(html, /Search results|Fresh today/);
-  }
+  assert.doesNotMatch(sitemap.html, /\/fresh-today/, 'Fresh Today was replaced by the Market and is no longer listed.');
   assert.doesNotMatch(sitemap.html, /\/(admin|auth|checkout|orders|401|403|server-error)(\/|<)/);
+});
+
+test('the old Fresh Today page permanently redirects to the Market, keeping the search', async () => {
+  const response = await fetch(new URL('/fresh-today?q=carrots', origin), { redirect: 'manual', signal: AbortSignal.timeout(20000) });
+  assert.ok([301, 308].includes(response.status), `Expected a permanent redirect, got ${response.status}.`);
+  const location = new URL(response.headers.get('location') ?? '', origin);
+  assert.match(location.pathname, /\/market$/);
+  assert.equal(location.searchParams.get('q'), 'carrots');
 });
 
 test('the official apex HTTP host permanently redirects to the HTTPS www host', async () => {

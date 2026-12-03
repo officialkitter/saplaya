@@ -8,12 +8,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Logo } from '@/components/ui/Logo';
 import { LinkButton } from '@/components/ui/Button';
 import { AccountControl, BasketButton, CurrencySelect, LocationPin, NotificationBell, OrdersLink } from '@/components/nav/NavActions';
+import { TopInfoBar } from '@/components/nav/TopInfoBar';
 import { useGlobalMarket } from '@/lib/global-market';
 import { marketHref } from '@/lib/market-brand';
 
 const LINKS = [
   { href: '/how-it-works', label: 'How it works' },
-  { href: '/fresh-today', label: 'Fresh today' },
+  { href: marketHref('/market'), label: 'Market' },
   { href: '/for-farmers', label: 'For farmers' },
   { href: '/faq', label: 'Questions' },
 ];
@@ -35,6 +36,7 @@ export function Nav() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-line/70 bg-milk/95 shadow-sm backdrop-blur-md">
+      <TopInfoBar />
       <div className="mx-auto flex min-h-[72px] max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6">
         <Link href="/" aria-label="Saplaya home" className="shrink-0">
           <Logo grow />
