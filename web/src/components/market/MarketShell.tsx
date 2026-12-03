@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { HelpCircle, Home, Info, ListChecks, Mail, MoreHorizontal, Package, Shield, Store, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Logo } from '@/components/ui/Logo';
+import { SiteFooter } from '@/components/landing/SiteFooter';
 import { AccountControl, BasketButton, CurrencySelect, LocationPin, NotificationBell } from '@/components/nav/NavActions';
 import { cn } from '@/lib/format';
 import { useCustomerSession } from '@/lib/customer-session';
@@ -141,6 +142,8 @@ function ShellChrome({ children }: { children: ReactNode }) {
       >
         {children}
       </motion.div>
+
+      <SiteFooter variant="app" />
 
       <nav aria-label={`${MARKET_LABEL.en} tabs`} className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
         <ul className="mx-auto grid max-w-lg grid-cols-5">

@@ -68,3 +68,32 @@ test('POST /contact saves the message, ignores bots and rate-limits', async () =
     assert.ok(limited.headers.get('retry-after'));
   });
 });
+
+test('POST /newsletter stores a lowercased email and never reveals duplicates', async () => {
+  const rows: Record<string, unknown>[] = [];
+  const db = {
+    from: () => ({
+      upsert: async (row: Record<string, unknown>, options: { onConflict: string }) => {
+        assert.equal(options.onConflict, 'email');
+        rows.push(row);
+        return { error: null };
+      },
+    }),
+  } as unknown as SupabaseClient;
+  const app = express();
+  app.use(express.json());
+  app.use(createPublicFormsRouter({ db, newsletterLimit: createRateLimiter({ windowMs: 60_000, perKey: 3, global: 100 }) }));
+  const server = app.listen(0);
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/newsletter`;
+    const post = (body: unknown) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await post({ email: ' Asha@Example.COM ', source: 'app' })).status, 201);
+    assert.equal((await post({ email: 'asha@example.com' })).status, 201);
+    assert.equal(rows[0].email, 'asha@example.com');
+    assert.equal(rows[0].status, 'subscribed');
+    assert.equal((await post({ email: 'not-an-email' })).status, 400);
+    assert.equal((await post({ email: 'x@y.co' })).status, 429);
+  } finally {
+    server.close();
+  }
+});
