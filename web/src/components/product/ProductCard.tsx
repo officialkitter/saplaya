@@ -59,6 +59,9 @@ function AddToListPopover({ product, onClose }: { product: StorefrontProduct; on
   );
 }
 
+/** Round photo icons from the card design: frosted white, soft shadow, readable on any photo. */
+const iconButton = 'relative grid h-10 w-10 place-items-center rounded-full shadow-md ring-1 ring-black/5 backdrop-blur-sm transition duration-200 motion-safe:hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-leaf';
+
 function formatQty(qty: number) {
   return Number.isInteger(qty) ? String(qty) : qty.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
@@ -82,6 +85,8 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
   const reduce = useReducedMotion();
   const market = useGlobalMarket();
   const { add, setQuantity, lines, preferredMode } = useStorefrontCart();
+  const { lists } = useLists();
+  const saved = lists.some((list) => listContainsProduct(list, product.id));
   const [listOpen, setListOpen] = useState(false);
   const [bump, setBump] = useState<{ key: number; delta: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -140,21 +145,39 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
         >
           {product.category}
         </button>
+        {/* Top-right: save to a list or the wishlist. */}
         <div ref={listRef} className="absolute right-2.5 top-2.5 z-20">
           <button
             type="button"
-            className="grid h-9 w-9 place-items-center rounded-full bg-white/95 text-ink shadow-sm transition hover:text-leaf-deep"
-            aria-label={`Save ${product.name} to a list or wishlist`}
+            className={`${iconButton} ${saved ? 'bg-leaf text-white hover:bg-leaf-deep' : 'bg-white/90 text-ink hover:text-leaf-deep'}`}
+            aria-label={saved ? `${product.name} is saved. Add to another list` : `Save ${product.name} to a list or wishlist`}
             aria-haspopup="menu"
             aria-expanded={listOpen}
             onClick={() => setListOpen((value) => !value)}
           >
-            <Heart size={17} aria-hidden />
+            {saved ? <Check size={18} aria-hidden /> : <Plus size={18} aria-hidden />}
           </button>
           <AnimatePresence>{listOpen && <AddToListPopover product={product} onClose={closeList} />}</AnimatePresence>
         </div>
-        {/* Hover preview: a slim strip at the bottom of the photo, never over the buttons. */}
-        <p className="pointer-events-none absolute inset-x-2.5 bottom-2.5 translate-y-2 truncate rounded-lg bg-white/90 px-2.5 py-1.5 text-xs font-bold text-ink-soft opacity-0 shadow-sm backdrop-blur-sm transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 motion-reduce:transition-none">
+
+        {/* Bottom-right: quick add to basket; shows how much is already in the basket. */}
+        <button
+          type="button"
+          onClick={increase}
+          disabled={!canAdd}
+          aria-label={qty > 0 ? `Add more ${product.name} (${formatQty(qty)} ${product.unit} in basket)` : `Add ${product.name} to basket`}
+          className={`${iconButton} absolute bottom-2.5 right-2.5 z-10 ${qty > 0 ? 'bg-leaf text-white hover:bg-leaf-deep' : 'bg-white/90 text-leaf-deep hover:bg-leaf hover:text-white'} disabled:cursor-not-allowed disabled:opacity-50`}
+        >
+          <ShoppingBasket size={18} aria-hidden />
+          {qty > 0 && (
+            <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-sun px-1 text-[10px] font-extrabold leading-none text-ink ring-2 ring-white">
+              {formatQty(qty)}
+            </span>
+          )}
+        </button>
+
+        {/* Hover preview: a slim strip beside the basket icon, never covering it. */}
+        <p className="pointer-events-none absolute bottom-3 left-2.5 right-16 translate-y-2 truncate rounded-lg bg-white/90 px-2.5 py-1.5 text-xs font-bold text-ink-soft opacity-0 shadow-sm backdrop-blur-sm transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 motion-reduce:transition-none">
           {hoverFacts}
         </p>
       </div>
