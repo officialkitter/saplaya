@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isStorefrontProduct, withoutProtectedPrices, type StorefrontProduct } from './storefront';
 import { orderMode, type VolumeTier } from './volume';
+import { parseBasketMirror, readSharedCookie, sharedCookieDomain, writeSharedCookie, type BasketMirror } from './shared-cookies';
 
 export type StorefrontCartLine = { product: StorefrontProduct; qty: number };
 
@@ -18,6 +19,32 @@ type StorefrontCartValue = {
 };
 
 const STORAGE_KEY = 'saplaya.storefront.cart.v1';
+const SAVED_AT_KEY = 'saplaya.storefront.cart.at';
+const MIRROR_COOKIE = 'saplaya_basket';
+
+function sameLines(lines: StorefrontCartLine[], mirror: BasketMirror) {
+  return lines.length === mirror.lines.length
+    && mirror.lines.every(([id, qty]) => lines.some((line) => line.product.id === id && line.qty === qty));
+}
+
+/** Rebuild basket lines from the cross-subdomain mirror using today's product data. Unknown products are skipped. */
+async function linesFromMirror(mirror: BasketMirror, known: StorefrontCartLine[]): Promise<StorefrontCartLine[]> {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '');
+  const results = await Promise.all(mirror.lines.map(async ([id, qty]) => {
+    const local = known.find((line) => line.product.id === id);
+    if (local) return { product: local.product, qty };
+    if (!apiUrl) return null;
+    try {
+      const response = await fetch(`${apiUrl}/products/${encodeURIComponent(id)}`, { cache: 'no-store' });
+      if (!response.ok) return null;
+      const product: unknown = await response.json();
+      return isStorefrontProduct(product) ? { product: withoutProtectedPrices(product), qty: Math.min(qty, product.stock, 10000) } : null;
+    } catch {
+      return null;
+    }
+  }));
+  return results.filter((line): line is StorefrontCartLine => line !== null && line.qty > 0);
+}
 const StorefrontCartContext = createContext<StorefrontCartValue | null>(null);
 
 function isCartLine(value: unknown): value is StorefrontCartLine {
@@ -31,29 +58,52 @@ export function StorefrontCartProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<StorefrontCartLine[]>([]);
   const [preferredMode, setPreferredMode] = useState<'retail' | 'wholesale'>('retail');
   const [ready, setReady] = useState(false);
+  const skipSave = useRef(true);
 
   useEffect(() => {
+    let restored: StorefrontCartLine[] = [];
+    let savedAt = 0;
     try {
       const saved = window.localStorage.getItem(STORAGE_KEY);
+      savedAt = Number(window.localStorage.getItem(SAVED_AT_KEY)) || 0;
       if (saved) {
         const parsed: unknown = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.every(isCartLine)) setLines(parsed.map((line) => ({ ...line, product: withoutProtectedPrices(line.product) })));
+        if (Array.isArray(parsed) && parsed.every(isCartLine)) restored = parsed.map((line) => ({ ...line, product: withoutProtectedPrices(line.product) }));
       }
     } catch (error) {
       console.error('Could not restore the web basket:', error);
-    } finally {
-      setReady(true);
     }
+    setLines(restored);
+    // The basket on the other Saplaya host (www/app) may be newer: adopt it.
+    const mirror = sharedCookieDomain() ? parseBasketMirror(readSharedCookie(MIRROR_COOKIE)) : null;
+    if (mirror && mirror.at > savedAt && !sameLines(restored, mirror)) {
+      skipSave.current = false;
+      void linesFromMirror(mirror, restored).then((next) => {
+        setLines(next);
+        setPreferredMode(mirror.mode);
+      }).catch((error: unknown) => console.error('Could not bring over your basket:', error)).finally(() => setReady(true));
+      return;
+    }
+    if (mirror) setPreferredMode(mirror.mode);
+    setReady(true);
   }, []);
 
   useEffect(() => {
     if (!ready) return;
+    if (skipSave.current) {
+      skipSave.current = false;
+      return;
+    }
     try {
+      const at = Date.now();
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(lines));
+      window.localStorage.setItem(SAVED_AT_KEY, String(at));
+      const mirror: BasketMirror = { v: 1, at, mode: preferredMode, lines: lines.slice(0, 60).map((line) => [line.product.id, line.qty]) };
+      writeSharedCookie(MIRROR_COOKIE, JSON.stringify(mirror), 60 * 60 * 24 * 30);
     } catch (error) {
       console.error('Could not save the web basket:', error);
     }
-  }, [lines, ready]);
+  }, [lines, preferredMode, ready]);
 
   const add = useCallback((product: StorefrontProduct) => {
     product = withoutProtectedPrices(product);

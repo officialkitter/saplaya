@@ -99,6 +99,13 @@ export function FreshToday({
         <p className="mt-4 max-w-xl text-lg text-ink-soft">
           Find ingredients for everyday meals or stock up for your business, with produce from farms and pantry essentials in one place.
         </p>
+        <a
+          href={marketHref('/market', { q: query.trim() || undefined, category: category || undefined, mode: preferredMode })}
+          className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-2xl bg-leaf px-5 text-base font-extrabold text-white shadow-soft transition hover:bg-leaf-deep"
+        >
+          <Store size={20} aria-hidden /> Go to {MARKET_LABEL.en}
+          <span lang="sw" className="rounded-full bg-white/20 px-2 py-0.5 text-xs font-bold">{MARKET_LABEL.sw}</span>
+        </a>
         {showShoppingMode && (
           <div className="mt-6">
             <ModeSlide wholesale={preferredMode === 'wholesale'} onChange={(wholesale) => setPreferredMode(wholesale ? 'wholesale' : 'retail')} />

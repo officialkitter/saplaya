@@ -1,23 +1,54 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { marketRedirectPath, marketRewritePath } from '@/lib/market-routing';
 
 const CANONICAL_HOST = 'www.saplaya.org';
 const OFFICIAL_HOSTS = new Set(['saplaya.org', CANONICAL_HOST]);
+const MARKET_HOST = 'app.saplaya.org';
+
+function withSecurityHeaders(response: NextResponse) {
+  response.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  response.headers.set('X-Content-Type-Options', 'nosniff');
+  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=(self)');
+  response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  return response;
+}
+
+/** app.saplaya.org: serve the Market app (internal /m folder) at the root; shared routes pass through. */
+function marketHost(request: NextRequest, protocol: string) {
+  if (protocol === 'http') {
+    const secureUrl = request.nextUrl.clone();
+    secureUrl.protocol = 'https:';
+    secureUrl.hostname = MARKET_HOST;
+    secureUrl.port = '';
+    return NextResponse.redirect(secureUrl, 301);
+  }
+  const target = marketRewritePath(request.nextUrl.pathname);
+  if (!target) return withSecurityHeaders(NextResponse.next());
+  const url = request.nextUrl.clone();
+  url.pathname = target;
+  return withSecurityHeaders(NextResponse.rewrite(url));
+}
 
 export function middleware(request: NextRequest) {
   const forwardedHost = request.headers.get('x-forwarded-host')?.split(',')[0].trim();
   const host = (forwardedHost ?? request.nextUrl.host).replace(/:\d+$/, '').toLowerCase();
-  if (!OFFICIAL_HOSTS.has(host)) return NextResponse.next();
-
   const forwardedProtocol = request.headers.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase();
   const protocol = forwardedProtocol ?? request.nextUrl.protocol.replace(/:$/, '').toLowerCase();
+
+  if (host === MARKET_HOST) return marketHost(request, protocol);
+  if (!OFFICIAL_HOSTS.has(host)) return NextResponse.next();
+
+  // The Market lives on app.saplaya.org; keep internal /m links from www working.
+  const marketPath = marketRedirectPath(request.nextUrl.pathname);
+  if (marketPath) {
+    const url = new URL(`https://${MARKET_HOST}${marketPath}`);
+    url.search = request.nextUrl.search;
+    return NextResponse.redirect(url, 308);
+  }
+
   if (host === CANONICAL_HOST && protocol === 'https') {
-    const response = NextResponse.next();
-    response.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
-    response.headers.set('X-Content-Type-Options', 'nosniff');
-    response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-    response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=(self)');
-    response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-    return response;
+    return withSecurityHeaders(NextResponse.next());
   }
 
   if (host === 'saplaya.org') {

@@ -65,18 +65,19 @@ function AddToListPopover({ product, onClose }: { product: StorefrontProduct; on
   );
 }
 
-export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes, priority = false }: {
+export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes, priority = false, defaultOpen = false }: {
   product: StorefrontProduct;
   fresh?: boolean;
   onCategory?: (category: string) => void;
   onAdded?: (product: StorefrontProduct) => void;
   sizes?: string;
   priority?: boolean;
+  defaultOpen?: boolean;
 }) {
   const reduce = useReducedMotion();
   const market = useGlobalMarket();
   const { add, setQuantity, lines, preferredMode } = useStorefrontCart();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [preview, setPreview] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [bump, setBump] = useState<{ key: number; delta: number } | null>(null);

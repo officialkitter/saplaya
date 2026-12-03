@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { safeHttpErrorMessage, UserFacingError } from './user-facing-error';
+import { guestSessionStorage } from './shared-cookies';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -19,6 +20,8 @@ function getCustomerClient() {
   customerClient ??= createClient(supabaseUrl, publishableKey, {
     auth: {
       storageKey: 'saplaya-storefront-customer',
+      // Shared .saplaya.org cookie so the same guest is recognised on www and app.
+      ...(typeof window !== 'undefined' ? { storage: guestSessionStorage } : {}),
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: false,
