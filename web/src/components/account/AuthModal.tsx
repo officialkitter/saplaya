@@ -12,7 +12,6 @@ import { authErrorMessage, toE164 } from '@/lib/display';
 import { useGlobalMarket } from '@/lib/global-market';
 
 type Step = 'choose' | 'phone' | 'code' | 'register';
-const RECAPTCHA_ID = 'saplaya-recaptcha';
 
 function GoogleMark() {
   return (
@@ -75,7 +74,7 @@ export function AuthModal() {
   const sendCode = (event: FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      await session.sendSmsCode(toE164(dial, phone), RECAPTCHA_ID);
+      await session.sendSmsCode(toE164(dial, phone));
       setStep('code');
     });
   };
@@ -102,7 +101,6 @@ export function AuthModal() {
 
   return (
     <Modal open={authOpen} onClose={closeAuth} title={title}>
-      <div id={RECAPTCHA_ID} />
       {authReason && step === 'choose' && <p className="mb-4 rounded-2xl bg-sun-soft px-4 py-3 text-sm font-semibold text-ink">{authReason}</p>}
       {error && <p role="alert" className="mb-4 rounded-2xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">{error}</p>}
       <AnimatePresence mode="wait" initial={false}>

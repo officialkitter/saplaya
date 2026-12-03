@@ -104,8 +104,18 @@ If merging returns HTTP 409, inspect the backend error before retrying. `Could n
 12. Add real farm listings and stock through the supplier admin panel. Customer listings need approved shared prices and real available stock. Use hosted, properly licensed product photos.
 13. For the first Owner: create the user in Auth, then insert a `team_members` row (`role = 'platform_owner'`, `status = 'active'`, `user_id` = that user's id). The owner invites everyone else from the admin panel. Team members receive a secure account-setup link by email and create their own password; passwords are never emailed. Team login uses the invited email address.
 
-### Firebase customer identity
-Mobile phone customers use native Firebase Auth; the web team/admin panel and mobile email accounts continue to use Supabase Auth. In Firebase, register Android package `com.saplaya.app` and iOS bundle ID `com.saplaya.app`, then place their client config files at `mobile/google-services.json` and `mobile/GoogleService-Info.plist`. The two files must belong to project `saplaya-v1`; each app ID must match `mobile/app.json`. Use an Expo development/release build because React Native Firebase native modules do not run in Expo Go. Enable Firebase as a third-party provider in the hosted Supabase project with project ID `saplaya-v1`; `supabase/config.toml` contains the matching local setting. Firebase ID tokens must include the `role: authenticated` custom claim before Supabase data requests can pass RLS.
+### Customer sign-in: Supabase Auth (Firebase bypassed)
+All customer sign-in now uses Supabase Auth, on the website and in the mobile app: Google, phone number (SMS code) and email, with anonymous guest sessions for checkout. Firebase is bypassed for sign-in; the notes below on Firebase identity are kept for reference and for a possible return later. Firebase is still used only for optional push notifications.
+
+Setup in Supabase (Dashboard → Authentication):
+1. **Providers**: Anonymous, Email, Phone and Google are enabled. Phone uses the configured SMS provider (Twilio); Tanzanian numbers need that provider's +255 sending enabled and funded.
+2. **URL Configuration → Redirect URLs**: keep `https://www.saplaya.org/**` (Google sign-in always returns to `https://www.saplaya.org/auth/customer`, also when it starts on app.saplaya.org, because the session is shared through a `.saplaya.org` cookie). Adding `https://app.saplaya.org/**` is optional.
+3. **Google provider**: the Google Cloud OAuth client must list `https://<project-ref>.supabase.co/auth/v1/callback` as an authorized redirect URI.
+
+When a guest signs in, the guest's token is kept for a few minutes and `POST /me/merge-guest` moves their orders, lists and addresses into the account.
+
+#### Firebase customer identity (bypassed, reference only)
+Previously, mobile phone customers used native Firebase Auth; the web team/admin panel and mobile email accounts continue to use Supabase Auth. In Firebase, register Android package `com.saplaya.app` and iOS bundle ID `com.saplaya.app`, then place their client config files at `mobile/google-services.json` and `mobile/GoogleService-Info.plist`. The two files must belong to project `saplaya-v1`; each app ID must match `mobile/app.json`. Use an Expo development/release build because React Native Firebase native modules do not run in Expo Go. Enable Firebase as a third-party provider in the hosted Supabase project with project ID `saplaya-v1`; `supabase/config.toml` contains the matching local setting. Firebase ID tokens must include the `role: authenticated` custom claim before Supabase data requests can pass RLS.
 
 Mobile Supabase sessions use Expo SecureStore on iOS/Android, with one-time migration from the earlier AsyncStorage session key; web auth continues to use browser-compatible storage. The native splash is held until app startup state is ready, then transitions into the branded app splash.
 
@@ -206,7 +216,8 @@ All six are additive (new tables, columns, functions and policies). Deploy the b
 | Variable | Purpose |
 |---|---|
 | `NEXT_PUBLIC_MARKET_ORIGIN` | `https://app.saplaya.org` once DNS is live; empty = `/m` fallback. |
-| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` (`saplaya-v1`), `NEXT_PUBLIC_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Firebase **web app** config. While the API key, app ID or auth domain is empty, Register / Log in is hidden and everyone shops as a guest. |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase project. Guests and customer accounts (Register / Log in) both use it. |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` (`saplaya-v1`), `NEXT_PUBLIC_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Optional, **web push only** (sign-in no longer uses Firebase). Empty = no browser push. |
 | `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | Web push public key (see below). Empty = no browser push; the bell still works. |
 | `WEB_SESSION_SECRET` | Server-only (runtime). Same value as the API's `WEB_SESSION_SECRET`. Generate with `openssl rand -hex 32`. |
 | `NEXT_PUBLIC_SAPLAYA_INSTAGRAM_URL`, `_FACEBOOK_URL`, `_LINKEDIN_URL`, `_X_URL` | Footer social icons; empty ones are hidden. Must be `https://` links. |
@@ -224,7 +235,9 @@ Public contact details (email, phone, WhatsApp, address, hours, map link) live i
 
 `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_JSON` (already required for mobile) are also used for web sessions and web push.
 
-### Firebase setup for the web
+### Firebase setup for the web (optional, push notifications only)
+Sign-in does not use these steps any more; only step 5 (web push) matters.
+
 1. Firebase Console → `saplaya-v1` → Project settings → **Your apps** → add a **Web** app. Copy its config into the `NEXT_PUBLIC_FIREBASE_*` variables.
 2. Authentication → Sign-in method: enable **Google** (set the support email) and **Phone**. Phone SMS billing rules are described under "Free phone-auth testing" above.
 3. Authentication → Settings → **Authorized domains**: add `www.saplaya.org`, `saplaya.org` and `app.saplaya.org`. Keep `localhost` for development.
@@ -232,7 +245,7 @@ Public contact details (email, phone, WhatsApp, address, hours, map link) live i
 5. Project settings → **Cloud Messaging** → Web Push certificates → **Generate key pair**. Put the public key in `NEXT_PUBLIC_FIREBASE_VAPID_KEY`. The service worker is `web/public/firebase-messaging-sw.js` and loads no third-party scripts.
 
 How the shared session works:
-- After a Firebase sign-in, the website asks the API (with `WEB_SESSION_SECRET`) for a Firebase session cookie. It stores the cookie as HttpOnly `__Secure-saplaya_sid` on `.saplaya.org`, so www and app share one sign-in.
+- The Supabase session (guest or account) is stored in `.saplaya.org` cookies, so www and app share one sign-in. The older Firebase session-cookie routes (`/api/session`, `/auth/web-session*`) remain but are unused.
 - Guest sessions and the basket (`saplaya_basket`, ids and quantities only) are also mirrored in `.saplaya.org` cookies.
 - When a guest registers, `POST /me/merge-guest` moves their guest orders and addresses to the new account.
 

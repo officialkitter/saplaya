@@ -22,10 +22,21 @@ export function toE164(dial: string, local: string) {
   return `${dial}${digits.replace(/^0+/, '')}`;
 }
 
-/** Friendly copy for Firebase Auth error codes. */
+/** Friendly copy for sign-in error codes (Supabase Auth, plus older Firebase codes). */
 export function authErrorMessage(error: unknown) {
   const code = typeof error === 'object' && error && 'code' in error ? String((error as { code: unknown }).code) : '';
   const messages: Record<string, string> = {
+    // Supabase Auth
+    otp_expired: 'That code is not right or has expired. Check the SMS or request a new code.',
+    invalid_credentials: 'That code is not right. Check the SMS and try again.',
+    over_sms_send_rate_limit: 'Too many codes requested. Wait a minute and try again.',
+    over_request_rate_limit: 'Too many attempts. Wait a few minutes and try again.',
+    sms_send_failed: 'We could not send the SMS. Check the number and country code, then try again.',
+    phone_provider_disabled: 'Phone sign-in is not available right now. Use Google or continue as guest.',
+    provider_disabled: 'This sign-in method is not available right now. Use your phone number or continue as guest.',
+    validation_failed: 'Check the phone number and country code.',
+    signup_disabled: 'New accounts are paused right now. You can keep shopping as a guest.',
+    // Firebase (kept for older clients)
     'auth/popup-closed-by-user': 'The sign-in window was closed. Try again when you are ready.',
     'auth/cancelled-popup-request': 'The sign-in window was closed. Try again when you are ready.',
     'auth/popup-blocked': 'Your browser blocked the sign-in window. Allow pop-ups or use your phone number.',

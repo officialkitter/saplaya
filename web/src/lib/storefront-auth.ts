@@ -13,7 +13,17 @@ export class StorefrontRequestError extends UserFacingError {
   }
 }
 
-function getCustomerClient() {
+/** True when the public Supabase settings are present (guests and customer accounts both need them). */
+export function customerAuthConfigured() {
+  return Boolean(supabaseUrl && publishableKey);
+}
+
+/**
+ * The one Supabase client for shoppers: guest sessions and signed-in customer accounts share it,
+ * so the checkout token is always the current person's. The session lives in a .saplaya.org
+ * cookie, so signing in on www also signs you in on app.saplaya.org.
+ */
+export function getCustomerClient() {
   if (!supabaseUrl || !publishableKey) {
     throw new Error('Configure the public Supabase URL and publishable key for guest checkout.');
   }
@@ -24,7 +34,9 @@ function getCustomerClient() {
       ...(typeof window !== 'undefined' ? { storage: guestSessionStorage } : {}),
       autoRefreshToken: true,
       persistSession: true,
+      // Google sign-in returns to /auth/customer, which exchanges the code explicitly.
       detectSessionInUrl: false,
+      flowType: 'pkce',
     },
   });
   return customerClient;
@@ -39,25 +51,6 @@ export async function getStorefrontCustomerToken() {
   if (result.error) throw new Error('Guest checkout could not start. Please try again.');
   if (!result.data.session) throw new Error('Guest checkout could not create a customer session.');
   return result.data.session.access_token;
-}
-
-/** Returns the guest session's access token if one already exists, without creating one. */
-export async function peekGuestToken(): Promise<string | null> {
-  try {
-    const { data } = await getCustomerClient().auth.getSession();
-    return data.session?.user.is_anonymous ? data.session.access_token : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Forget the local guest session after it was merged into an account. */
-export async function forgetGuestSession() {
-  try {
-    await getCustomerClient().auth.signOut({ scope: 'local' });
-  } catch (error) {
-    console.error('Could not clear the merged guest session:', error);
-  }
 }
 
 type AccountTokenProvider = () => Promise<string | null>;

@@ -92,7 +92,13 @@ export const guestSessionStorage = {
     return legacy;
   },
   setItem(key: string, value: string) {
-    if (!sharedCookieDomain() || !writeSharedCookie(key, value, 60 * 60 * 24 * 365)) window.localStorage.setItem(key, value);
+    if (sharedCookieDomain() && writeSharedCookie(key, value, 60 * 60 * 24 * 365)) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    // Too large for the cookie: drop any older cookie copy so it cannot shadow the new value.
+    removeSharedCookie(key);
+    window.localStorage.setItem(key, value);
   },
   removeItem(key: string) {
     removeSharedCookie(key);
