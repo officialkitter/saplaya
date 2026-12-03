@@ -5,6 +5,7 @@ import {
   isPaymentCompleted,
   isPaymentFailed,
   ipnAcknowledgement,
+  pesapalText,
   submitOrder,
 } from '../src/pesapal.js';
 
@@ -125,6 +126,47 @@ test('Pesapal submits selected ISO currency and decimal amount without whole-uni
       phone: '+12025550123',
       name: 'Buyer Example',
     }), /invalid precision/);
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (savedKey === undefined) delete process.env.PESAPAL_CONSUMER_KEY;
+    else process.env.PESAPAL_CONSUMER_KEY = savedKey;
+    if (savedSecret === undefined) delete process.env.PESAPAL_CONSUMER_SECRET;
+    else process.env.PESAPAL_CONSUMER_SECRET = savedSecret;
+  }
+});
+
+test('names and addresses are cleaned to the characters Pesapal accepts', () => {
+  assert.equal(pesapalText('Mbezi Beach, Dar es Salaam, Tanzania', 100), 'Mbezi Beach Dar es Salaam Tanzania');
+  assert.equal(pesapalText("Ali O'Neil", 100), 'Ali O Neil');
+  assert.equal(pesapalText('Zuhura Müller-Kéré', 100), 'Zuhura Muller-Kere');
+  assert.equal(pesapalText('Plot 12/B #4 (near "Shoppers")', 100), 'Plot 12 B 4 near Shoppers');
+  assert.equal(pesapalText('a@b.c_d:e', 100), 'a@b.c_d:e');
+  assert.equal(pesapalText(undefined, 100), '');
+  assert.equal(pesapalText('x'.repeat(150), 100).length, 100);
+});
+
+test('Pesapal v3 errors (error_type, HTTP 200) surface the real message', async () => {
+  const savedFetch = globalThis.fetch;
+  const savedKey = process.env.PESAPAL_CONSUMER_KEY;
+  const savedSecret = process.env.PESAPAL_CONSUMER_SECRET;
+  const submitted: Record<string, unknown>[] = [];
+  process.env.PESAPAL_CONSUMER_KEY = 'test-key';
+  process.env.PESAPAL_CONSUMER_SECRET = 'test-secret';
+  globalThis.fetch = async (input, init) => {
+    if (String(input).endsWith('/api/Auth/RequestToken')) return Response.json({ token: 'test-token', expires_in: 3600 });
+    submitted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return Response.json({ error: { error_type: 'api_error', code: 'INVALID_INPUT_02', message: 'Address Line 1 value can only contain alphanumeric characters' }, status: '500' });
+  };
+  try {
+    await assert.rejects(submitOrder({
+      reference: 'saplaya-test', amount: 1000, currency: 'TZS', callbackUrl: 'https://api.example.test/callback',
+      ipnId: 'ipn-1', email: 'buyer@example.test', phone: '+255712345678', name: "Amina N'gwana",
+      deliveryAddress: 'Mbezi Beach, Dar es Salaam',
+    }), /Address Line 1 value/);
+    const billing = submitted[0].billing_address as Record<string, string>;
+    assert.equal(billing.line_1, 'Mbezi Beach Dar es Salaam');
+    assert.equal(billing.first_name, 'Amina');
+    assert.equal(billing.last_name, 'N gwana');
   } finally {
     globalThis.fetch = savedFetch;
     if (savedKey === undefined) delete process.env.PESAPAL_CONSUMER_KEY;

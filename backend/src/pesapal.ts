@@ -35,17 +35,33 @@ function isJsonObject(value: unknown): value is PesapalResponse {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * Pesapal v3 reports errors as { error: { error_type, code, message }, status: "500" }, often with HTTP 200.
+ * Older responses used `type` instead of `error_type`; both are accepted.
+ */
 function standardError(body: PesapalResponse): PesapalError | undefined {
-  const error = body.error;
-  if (
-    error
-    && typeof error.type === 'string'
-    && typeof error.code === 'string'
-    && typeof error.message === 'string'
-  ) {
-    return error;
-  }
-  return undefined;
+  const error = body.error as Record<string, unknown> | null | undefined;
+  if (!error || typeof error !== 'object') return undefined;
+  if (typeof error.message !== 'string' || !error.message.trim()) return undefined;
+  const type = typeof error.type === 'string' ? error.type
+    : typeof error.error_type === 'string' ? error.error_type
+      : 'api_error';
+  return { type, code: typeof error.code === 'string' ? error.code : 'unknown', message: error.message };
+}
+
+/**
+ * Pesapal only accepts letters, digits, spaces, dashes, underscores, dots, colons and @ in names and
+ * address lines (otherwise INVALID_INPUT_02). Accents are folded; any other character becomes a space.
+ */
+export function pesapalText(value: string | undefined, maxLength: number): string {
+  return (value ?? '')
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Za-z0-9 _.:@-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .trim();
 }
 
 async function request<T extends PesapalResponse>(
@@ -212,7 +228,9 @@ export async function submitOrder(order: {
     throw new Error('Pesapal requires a valid international E.164 phone number.');
   }
   const token = await getAccessToken();
-  const names = order.name.trim().split(/\s+/);
+  const names = pesapalText(order.name, 100).split(' ').filter(Boolean);
+  const firstName = names[0] ?? 'Customer';
+  const lastName = names.slice(1).join(' ') || firstName;
   const response = await request<PesapalResponse>('/api/Transactions/SubmitOrderRequest', token, {
     method: 'POST',
     body: JSON.stringify({
@@ -227,10 +245,10 @@ export async function submitOrder(order: {
         email_address: order.email,
         phone_number: order.phone,
         country_code: 'TZ',
-        first_name: names[0],
+        first_name: firstName,
         middle_name: '',
-        last_name: names.slice(1).join(' ') || names[0],
-        line_1: order.deliveryAddress ?? '',
+        last_name: lastName,
+        line_1: pesapalText(order.deliveryAddress, 100),
         line_2: '',
         city: '',
         state: '',

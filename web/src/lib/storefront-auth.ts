@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { safeHttpErrorMessage, UserFacingError } from './user-facing-error';
+import { safeHttpErrorMessage, serverErrorMessage, UserFacingError } from './user-facing-error';
 import { guestSessionStorage } from './shared-cookies';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -8,8 +8,8 @@ const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 let customerClient: ReturnType<typeof createClient> | undefined;
 
 export class StorefrontRequestError extends UserFacingError {
-  constructor(readonly status: number) {
-    super(safeHttpErrorMessage(status));
+  constructor(readonly status: number, message: string = safeHttpErrorMessage(status)) {
+    super(message);
   }
 }
 
@@ -97,9 +97,11 @@ export async function storefrontRequest<T>(path: string, input?: unknown): Promi
     ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     cache: 'no-store',
   });
-  const result = await response.json() as T | { error?: string };
+  // A proxy error page (e.g. a 502 during a deploy) is not JSON; keep the status-based message then.
+  const result = await response.json().catch(() => null) as T | { error?: unknown } | null;
   if (!response.ok) {
-    throw new StorefrontRequestError(response.status);
+    throw new StorefrontRequestError(response.status, serverErrorMessage(result, response.status));
   }
+  if (result === null) throw new StorefrontRequestError(502);
   return result as T;
 }
