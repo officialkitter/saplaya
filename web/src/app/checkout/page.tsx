@@ -20,6 +20,8 @@ type DeliveryEta = 'morning' | 'evening' | '12h' | '24h' | '48h' | '72h' | '7d' 
 type DeliveryOption = { value: DeliveryEta; title: string; fee: number };
 
 type CheckoutQuote = {
+  /** Order mode worked out by the server from the farms that will supply each line. */
+  mode?: 'retail' | 'wholesale' | 'bulk' | 'mega_bulk';
   items: { requested_product_id: string; product_id: string; qty: number; unit_price: number; distance_km: number }[];
   subtotal: number;
   distance_km: number;
@@ -173,7 +175,7 @@ export default function CheckoutPage() {
     try {
       const input = {
         client_platform: 'web' as const,
-        mode: effectiveMode,
+        mode: quote.mode ?? effectiveMode,
         delivery_window: deliveryWindow,
         delivery_fee_accepted: acceptedFee,
         quoted_delivery_fee: quote.delivery_fee,
@@ -279,19 +281,22 @@ export default function CheckoutPage() {
           <>
             <ul className="mt-6 space-y-3">
               {lines.map(({ product, qty }) => {
-                const unitPrice = volumePrice(product, qty, preferredMode);
+                const quotedLine = quote?.items.find((item) => item.requested_product_id === product.id);
+                const unitPrice = quotedLine?.unit_price ?? volumePrice(product, qty, preferredMode);
+                const lineTier = volumeTier(product, qty, preferredMode);
+                const lineTheme = volumeTheme(lineTier);
                 return (
                   <li key={product.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:flex-row sm:items-center sm:gap-4">
                     <SmartImage src={product.image_url ?? ''} alt={product.name} className="h-20 w-20 shrink-0 rounded-2xl" />
                     <div className="min-w-0 flex-1">
                       <h2 className="break-words font-bold">{product.name}</h2>
                       <p className="text-sm text-ink-mute">{product.category} · {unitPrice === null ? 'Price confirmed at checkout' : `${formatTZS(unitPrice)} per ${product.unit}`}</p>
-                      <p className="mt-1 text-xs font-extrabold" style={{ color: theme.accent }}>
-                        {volumeTier(product, qty, preferredMode).replace('_', '-')} pricing
-                      </p>
-                      {quote?.items.find((item) => item.requested_product_id === product.id) && (
+                      <span className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-extrabold" style={{ color: lineTheme.accent, backgroundColor: lineTheme.soft }}>
+                        {lineTheme.label} price
+                      </span>
+                      {quotedLine && (
                         <p className="mt-1 text-sm font-bold text-leaf-deep">
-                          Quoted {formatTZS(quote.items.find((item) => item.requested_product_id === product.id)!.unit_price)} per {product.unit}
+                          Quoted {formatTZS(quotedLine.unit_price)} per {product.unit}
                         </p>
                       )}
                     </div>
@@ -309,7 +314,7 @@ export default function CheckoutPage() {
                       />
                       <div className="text-right">
                         <p className="text-xs text-ink-mute">Line total</p>
-                        <p className="text-lg font-extrabold" style={{ color: theme.accent }}>
+                        <p className="text-lg font-extrabold" style={{ color: lineTheme.accent }}>
                           {unitPrice === null ? '—' : formatTZS(unitPrice * qty)}
                         </p>
                       </div>
@@ -322,7 +327,7 @@ export default function CheckoutPage() {
             <div className="mt-4 flex items-center justify-between rounded-2xl px-4 py-3" style={{ backgroundColor: theme.soft }}>
               <span className="font-bold" style={{ color: theme.accent }}>Basket total</span>
               <strong className="text-xl" style={{ color: theme.accent }}>
-                {formatTZS(lines.reduce((total, line) => {
+                {quote ? formatTZS(quote.subtotal) : formatTZS(lines.reduce((total, line) => {
                   const unit = volumePrice(line.product, line.qty, preferredMode);
                   return unit === null ? total : total + unit * line.qty;
                 }, 0))}

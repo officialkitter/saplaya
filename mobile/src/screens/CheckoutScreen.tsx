@@ -295,13 +295,7 @@ export default function CheckoutScreen({ navigation }: any) {
       Alert.alert('Payment method unavailable', `Online payments are currently unavailable for ${currency}. Choose another currency or pay on delivery.`);
       return false;
     }
-    if (mode === 'wholesale') {
-      const belowMinimum = lines.find((line) => line.qty < line.product.wholesale_min_qty);
-      if (belowMinimum) {
-        Alert.alert('Wholesale minimum', `${belowMinimum.product.name} needs at least ${belowMinimum.product.wholesale_min_qty} ${belowMinimum.product.unit}.`);
-        return false;
-      }
-    }
+    // Mixed baskets are fine: each line is priced at its own retail, wholesale, bulk or mega-bulk tier.
     return true;
   };
 

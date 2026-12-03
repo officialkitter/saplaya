@@ -21,7 +21,27 @@ test('checkout prices only apply each volume tier at its threshold', () => {
   assert.equal(priceForQuantity(product, 100, 'retail'), 70);
   assert.equal(priceForQuantity(product, 999, 'retail'), 70);
   assert.equal(priceForQuantity(product, 1000, 'retail'), 60);
-  assert.equal(priceForQuantity({ ...product, bulk_price: null }, 100, 'retail'), null);
+  // A missing bulk tier falls back to the next lower configured tier instead of failing the order.
+  assert.equal(priceForQuantity({ ...product, bulk_price: null }, 100, 'retail'), 80);
+  assert.equal(priceForQuantity({ ...product, mega_bulk_price: null }, 1000, 'retail'), 70);
+  assert.equal(priceForQuantity({ ...product, bulk_price: null, mega_bulk_price: null }, 1000, 'retail'), 80);
+});
+
+test('mixed baskets price every line at its own tier, whatever the basket mode', () => {
+  const rice = { retail_price: 100, wholesale_price: 80, bulk_price: 70, mega_bulk_price: 60, wholesale_min_qty: 10 };
+  const eggs = { retail_price: 500, wholesale_price: 450, bulk_price: null, mega_bulk_price: null, wholesale_min_qty: 30 };
+  const lines = [
+    { qty: 2, product: rice },     // retail
+    { qty: 30, product: eggs },    // wholesale
+    { qty: 120, product: rice },   // bulk
+    { qty: 3000, product: eggs },  // mega-bulk, no tier prices set
+  ];
+  const mode = deriveOrderMode(lines, 'wholesale');
+  assert.equal(mode, 'mega_bulk');
+  assert.deepEqual(lines.map((line) => priceForQuantity(line.product, line.qty, mode)), [100, 450, 70, 450]);
+  // The posted mode never changes a line's price: a retail-sized line stays at retail in a wholesale basket.
+  assert.equal(priceForQuantity(rice, 2, 'wholesale'), 100);
+  assert.equal(priceForQuantity(rice, 2), 100);
 });
 
 const products = [
@@ -106,4 +126,8 @@ test('basket mode unlocks wholesale, bulk, and mega-bulk from one product quanti
   assert.equal(deriveOrderMode(line(1000), 'retail'), 'mega_bulk');
   assert.equal(deriveOrderMode([{ qty: 100, product }, { qty: 10, product }], 'retail'), 'bulk');
   assert.equal(deriveOrderMode(line(9), 'wholesale'), 'retail');
+  assert.equal(deriveOrderMode([{ qty: 1, product }, { qty: 10, product }], 'retail'), 'wholesale');
+  assert.equal(deriveOrderMode([{ qty: 1000, product }, { qty: 1, product }, { qty: 100, product }], 'retail'), 'mega_bulk');
+  // A missing (0) minimum counts as 1, so it can no longer turn every line into mega-bulk.
+  assert.equal(deriveOrderMode([{ qty: 5, product: { wholesale_min_qty: 0 } }], 'retail'), 'wholesale');
 });

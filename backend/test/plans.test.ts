@@ -32,8 +32,8 @@ test('estimates use today’s tier prices and flag stock and catalog problems', 
     { product_id: 'gone', name: 'Old', qty: 1, unit: 'kg' },
     { product_id: null, name: 'Bread', qty: 1, unit: '' },
   ], [tomato], 'wholesale');
-  // One line reaches the wholesale minimum, so the whole order is priced wholesale (as at checkout).
-  assert.equal(estimate.total, 12 * 2500 + 2 * 2500);
+  // Each line is priced at its own tier (as at checkout): 12 kg reaches wholesale, 2 kg stays retail.
+  assert.equal(estimate.total, 12 * 2500 + 2 * 3000);
   assert.deepEqual(estimate.lines.map((line) => line.status), ['ok', 'below_minimum', 'not_in_catalog', 'not_in_catalog']);
   assert.equal(estimate.issues, 3);
   assert.equal(estimatePlan([{ product_id: 'p1', name: 'Tomato', qty: 50, unit: 'kg' }], [tomato], 'retail').lines[0].status, 'limited_stock');

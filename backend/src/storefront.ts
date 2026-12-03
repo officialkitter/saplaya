@@ -8,23 +8,26 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
 
 export type OrderMode = 'retail' | 'wholesale' | 'bulk' | 'mega_bulk';
 
+/**
+ * Unit price for one basket line, from that line's own quantity tier.
+ * Each line is priced on its own, so retail, wholesale, bulk and mega-bulk lines can share a basket.
+ * A missing bulk or mega-bulk price falls back to the next lower tier that is configured.
+ * `_mode` is kept for call compatibility; the basket mode never changes a line's price.
+ */
 export function priceForQuantity(product: {
   retail_price: number; wholesale_price: number; wholesale_min_qty: number;
   bulk_price: number | null; mega_bulk_price: number | null;
-}, qty: number, mode: OrderMode): number | null {
-  const wholesaleMinimum = Math.max(1, Number(product.wholesale_min_qty));
-  if (qty >= wholesaleMinimum * 100) {
-    return typeof product.mega_bulk_price === 'number' && Number.isFinite(product.mega_bulk_price)
-      ? Number(product.mega_bulk_price)
-      : null;
-  }
-  if (qty >= wholesaleMinimum * 10) {
-    return typeof product.bulk_price === 'number' && Number.isFinite(product.bulk_price)
-      ? Number(product.bulk_price)
-      : null;
-  }
-  if (mode === 'wholesale' || qty >= wholesaleMinimum) return Number(product.wholesale_price);
-  return Number(product.retail_price);
+}, qty: number, _mode?: OrderMode): number | null {
+  const usable = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Number(value) : null);
+  const tier = volumeTierForQuantity(qty, product.wholesale_min_qty, 'retail');
+  const retail = usable(Number(product.retail_price));
+  const wholesale = usable(Number(product.wholesale_price)) ?? retail;
+  const bulk = usable(product.bulk_price) ?? wholesale;
+  const megaBulk = usable(product.mega_bulk_price) ?? bulk;
+  if (tier === 'mega_bulk') return megaBulk;
+  if (tier === 'bulk') return bulk;
+  if (tier === 'wholesale') return wholesale;
+  return retail;
 }
 
 export type PricingPercentages = {
@@ -48,6 +51,7 @@ export function volumeTierForQuantity(
   wholesaleMinimum: number,
   _preferredMode: OrderMode,
 ): OrderMode {
+  wholesaleMinimum = Math.max(1, Number(wholesaleMinimum) || 1);
   if (quantity >= wholesaleMinimum * 100) return 'mega_bulk';
   if (quantity >= wholesaleMinimum * 10) return 'bulk';
   if (quantity >= wholesaleMinimum) return 'wholesale';

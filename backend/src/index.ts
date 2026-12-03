@@ -803,16 +803,25 @@ function deliverySpeedFeeFor(mode: OrderMode, window: string, fees: unknown): nu
   return typeof fee === 'number' && Number.isSafeInteger(fee) && fee >= 0 ? fee : null;
 }
 
-function matchesOrderMode(
-  mode: OrderMode,
+/**
+ * The basket's order mode, worked out on the server from the priced lines.
+ * Baskets may mix retail, wholesale, bulk and mega-bulk lines: each line is priced at its own tier,
+ * and the highest tier decides delivery options. The mode the client posted is only a hint.
+ */
+function basketOrderMode(
   items: { qty: number }[],
   products: { wholesale_min_qty: number }[],
-) {
-  const preferredMode = mode === 'wholesale' ? 'wholesale' : 'retail';
+): OrderMode {
   return deriveOrderMode(items.map((item, index) => ({
     qty: item.qty,
-    product: { wholesale_min_qty: Number(products[index].wholesale_min_qty) },
-  })), preferredMode) === mode;
+    product: { wholesale_min_qty: Number(products[index]?.wholesale_min_qty ?? 1) },
+  })), 'retail');
+}
+
+function deliveryWindowMismatch(mode: OrderMode) {
+  return isDailyDeliveryMode(mode)
+    ? 'Your basket now uses daily delivery. Choose a morning or evening delivery time and try again.'
+    : 'Your basket now includes bulk quantities. Choose a bulk delivery timeframe and try again.';
 }
 
 function distanceToSupplier(product: { suppliers?: unknown }, latitude: number, longitude: number): number | null {
@@ -1396,7 +1405,7 @@ function normalizedProductName(name: string) {
 app.post('/checkout/quote', requireUser, async (req, res) => {
   const parsed = checkoutQuoteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const { mode, delivery_window: deliveryWindow, items, lat, lng, currency } = parsed.data;
+  const { mode: _postedMode, delivery_window: deliveryWindow, items, lat, lng, currency } = parsed.data;
   const { data: requestedProducts, error: requestedError } = await db
     .from('products')
     .select('id, name, catalog_product_id, wholesale_min_qty')
@@ -1455,14 +1464,11 @@ app.post('/checkout/quote', requireUser, async (req, res) => {
       || normalizedProductName(candidate.name) === normalizedProductName(requested.name),
     );
     const stockedCandidates = matchingCandidates.filter((candidate) =>
-      Number(candidate.stock) >= item.qty
-      && (mode !== 'wholesale' || item.qty >= Number(candidate.wholesale_min_qty)),
+      Number(candidate.stock) >= item.qty,
     );
     if (!stockedCandidates.length) {
       return res.status(409).json({
-        error: mode === 'wholesale'
-          ? `No farm has enough stock at the wholesale minimum for ${requested.name}. Reduce the quantity or remove it from your basket.`
-          : `No farm currently has enough stock for ${requested.name}. Reduce the quantity or remove it from your basket.`,
+        error: `No farm currently has enough stock for ${requested.name}. Reduce the quantity or remove it from your basket.`,
       });
     }
 
@@ -1484,9 +1490,9 @@ app.post('/checkout/quote', requireUser, async (req, res) => {
     }
     selectedProductIds.add(selected.product.id);
     selectedProductsForMode.push({ wholesale_min_qty: Number(selected.product.wholesale_min_qty) });
-    const unitPrice = priceForQuantity(selected.product, item.qty, mode);
+    const unitPrice = priceForQuantity(selected.product, item.qty);
     if (unitPrice === null) {
-      return res.status(409).json({ error: `A bulk price is not configured for ${requested.name}. Reduce the quantity or contact Saplaya.` });
+      return res.status(409).json({ error: `A price is not configured for ${requested.name}. Remove it from your basket or contact Saplaya.` });
     }
     quotedItems.push({
       requested_product_id: item.product_id,
@@ -1498,8 +1504,9 @@ app.post('/checkout/quote', requireUser, async (req, res) => {
     subtotal += Math.round(unitPrice * item.qty);
     distance = Math.max(distance, selected.distance);
   }
-  if (!matchesOrderMode(mode, items, selectedProductsForMode)) {
-    return res.status(409).json({ error: 'Order mode changed with your basket quantities. Refresh your basket and try again.' });
+  const mode = basketOrderMode(items, selectedProductsForMode);
+  if (!validDeliveryWindow(mode, deliveryWindow)) {
+    return res.status(409).json({ error: deliveryWindowMismatch(mode), mode });
   }
 
   const { data: settings, error: settingsError } = await db
@@ -1524,6 +1531,7 @@ app.post('/checkout/quote', requireUser, async (req, res) => {
   }
   const paymentQuote = paymentQuoteResult.quote;
   return res.json({
+    mode,
     items: quotedItems,
     subtotal,
     distance_km: Number(distance.toFixed(2)),
@@ -1605,7 +1613,7 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
     return res.status(503).json({ error: 'Web payment return URL is not configured on the server.' });
   }
   const {
-    client_platform: clientPlatform, mode, items, lat, lng, customer, delivery_window: deliveryWindow,
+    client_platform: clientPlatform, mode: _postedMode, items, lat, lng, customer, delivery_window: deliveryWindow,
     delivery_fee_accepted: deliveryFeeAccepted, quoted_delivery_fee: quotedDeliveryFee,
     currency, quoted_payment_amount: quotedPaymentAmount, recipient, delivery_address: deliveryAddress,
   } = parsed.data;
@@ -1633,11 +1641,12 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
   if (!products || products.length !== items.length) {
     return res.status(400).json({ error: 'One or more items are no longer available.' });
   }
-  if (!matchesOrderMode(mode, items, items.map((item) => {
+  const mode = basketOrderMode(items, items.map((item) => {
     const product = products.find((candidate) => candidate.id === item.product_id);
-    return { wholesale_min_qty: Number(product?.wholesale_min_qty ?? 0) };
-  }))) {
-    return res.status(409).json({ error: 'Order mode changed with your basket quantities. Refresh your basket and try again.' });
+    return { wholesale_min_qty: Number(product?.wholesale_min_qty ?? 1) };
+  }));
+  if (!validDeliveryWindow(mode, deliveryWindow)) {
+    return res.status(409).json({ error: deliveryWindowMismatch(mode), mode });
   }
 
   let subtotal = 0;
@@ -1651,12 +1660,9 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
     if (Number(product.stock) < item.qty) {
       return res.status(400).json({ error: `${product.name} no longer has enough stock.` });
     }
-    if (mode === 'wholesale' && item.qty < Number(product.wholesale_min_qty)) {
-      return res.status(400).json({ error: `Wholesale minimum for ${product.name} is ${product.wholesale_min_qty}.` });
-    }
-    const price = priceForQuantity(product, item.qty, mode);
+    const price = priceForQuantity(product, item.qty);
     if (price === null) {
-      return res.status(409).json({ error: `A bulk price is not configured for ${product.name}.` });
+      return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
     const supplierDistance = lat === undefined || lng === undefined
       ? 0
@@ -1811,7 +1817,7 @@ app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
   const parsed = cashCheckoutSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const {
-    mode, items, lat, lng, customer, delivery_window: deliveryWindow,
+    mode: _postedMode, items, lat, lng, customer, delivery_window: deliveryWindow,
     delivery_fee_accepted: deliveryFeeAccepted, quoted_delivery_fee: quotedDeliveryFee, request_key: requestKey,
     currency, recipient, delivery_address: deliveryAddress,
   } = parsed.data;
@@ -1830,11 +1836,12 @@ app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
   if (!products || products.length !== items.length) {
     return res.status(400).json({ error: 'One or more items are no longer available.' });
   }
-  if (!matchesOrderMode(mode, items, items.map((item) => {
+  const mode = basketOrderMode(items, items.map((item) => {
     const product = products.find((candidate) => candidate.id === item.product_id);
-    return { wholesale_min_qty: Number(product?.wholesale_min_qty ?? 0) };
-  }))) {
-    return res.status(409).json({ error: 'Order mode changed with your basket quantities. Refresh your basket and try again.' });
+    return { wholesale_min_qty: Number(product?.wholesale_min_qty ?? 1) };
+  }));
+  if (!validDeliveryWindow(mode, deliveryWindow)) {
+    return res.status(409).json({ error: deliveryWindowMismatch(mode), mode });
   }
 
   let subtotal = 0;
@@ -1848,12 +1855,9 @@ app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
     if (Number(product.stock) < item.qty) {
       return res.status(400).json({ error: `${product.name} no longer has enough stock.` });
     }
-    if (mode === 'wholesale' && item.qty < Number(product.wholesale_min_qty)) {
-      return res.status(400).json({ error: `Wholesale minimum for ${product.name} is ${product.wholesale_min_qty}.` });
-    }
-    const price = priceForQuantity(product, item.qty, mode);
+    const price = priceForQuantity(product, item.qty);
     if (price === null) {
-      return res.status(409).json({ error: `A bulk price is not configured for ${product.name}.` });
+      return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
     const supplierDistance = lat === undefined || lng === undefined
       ? 0
@@ -2745,9 +2749,6 @@ app.post('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest,
     const unitPrice = priceForQuantity(product, item.qty, parsed.data.mode);
     if (unitPrice === null) {
       return res.status(409).json({ error: `A configured price is missing for ${product.name}.` });
-    }
-    if (parsed.data.mode === 'wholesale' && item.qty < Number(product.wholesale_min_qty)) {
-      return res.status(409).json({ error: `Wholesale minimum for ${product.name} is ${product.wholesale_min_qty}.` });
     }
     pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: unitPrice });
 
