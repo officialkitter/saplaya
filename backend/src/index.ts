@@ -44,6 +44,7 @@ import ordersAgentsRouter from './orders-agents.js';
 import { locationSearchRouter } from './location-search.js';
 import { publicErrorMessage } from './middleware.js';
 import { createMeRouter } from './me.js';
+import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
 
 const {
   SUPABASE_URL,
@@ -259,6 +260,7 @@ app.post('/api/v1/payments/paypal-webhook', rawWebhookBody, async (req, res) => 
 });
 
 app.use(express.json());
+app.use(doorRewrite);
 app.use(locationSearchRouter);
 
 app.get('/locations/countries', (_req, res) => {
@@ -327,6 +329,7 @@ type AuthedRequest = Request & {
   authProvider?: 'supabase' | 'firebase';
   authUser?: User;
   member?: Member;
+  door?: Door;
 };
 
 const isPlatform = (m: Member) => m.supplier_id === null;
@@ -575,6 +578,10 @@ function requirePerm(perm?: Perm) {
           console.error('Could not link team invitation:', error instanceof Error ? error.message : 'Unknown error');
           return res.status(503).json({ error: 'Could not load your team access.' });
         }
+      }
+      if (req.door && memberships?.length) {
+        memberships = membershipsForDoor(memberships, req.door);
+        if (!memberships.length) return res.status(403).json({ error: wrongDoorMessage(req.door), code: 'wrong_door' });
       }
       if (!memberships || memberships.length === 0) return res.status(403).json({ error: 'No active team account' });
       const data = requestedMemberId

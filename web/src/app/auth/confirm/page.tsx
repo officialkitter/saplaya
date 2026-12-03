@@ -48,7 +48,7 @@ export default function ConfirmEmailPage() {
         <button type="button" onClick={() => void confirm()} disabled={!ready || busy} className="mt-6 min-h-12 w-full rounded-2xl bg-leaf px-5 py-3 font-extrabold text-white disabled:opacity-60">
           {busy ? 'Checking link…' : 'Continue'}
         </button>
-        <a href="/login" className="mt-4 inline-block font-bold text-leaf underline">Return to member sign in</a>
+        <a href="/login" className="mt-4 inline-block font-bold text-leaf underline">Return to sign in</a>
       </section>
     </main>
   );

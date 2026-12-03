@@ -14,6 +14,7 @@ import { cn, initials } from '@/lib/format';
 import { useGlobalMarket } from '@/lib/global-market';
 import { can, isFarmRole, roleInfo } from '@/lib/roles';
 import { fetchAdmin, getSupabase } from '@/lib/supabase';
+import { teamLoginHref } from '@/lib/team-door';
 import { useBoot, useDB, useMe, useScope, useToast } from '@/lib/store';
 import { loadAdminData } from '@/lib/admin-data';
 import type { Perm } from '@/lib/types';
@@ -81,7 +82,7 @@ function SidebarBody({ onNavigate, animatedPill = true }: { onNavigate?: () => v
       return;
     }
     logout();
-    router.replace('/login');
+    router.replace(teamLoginHref());
   }
 
   return (
@@ -220,7 +221,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [menu, ready, me, bootError]);
 
   useEffect(() => {
-    if (ready && !me && !bootError) router.replace('/login');
+    if (ready && !me && !bootError) router.replace(teamLoginHref());
   }, [ready, me, bootError, router]);
 
   useEffect(() => { setMenu(false); }, [pathname]);

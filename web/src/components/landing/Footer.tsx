@@ -50,7 +50,8 @@ export function Footer() {
           <Link href="/for-farmers" className="hover:text-leaf">For farmers</Link>
           <Link href="/faq" className="hover:text-leaf">Questions</Link>
           <Link href="/privacy" className="hover:text-leaf">Privacy policy</Link>
-          <Link href="/login" className="hover:text-leaf">Member sign in</Link>
+          <Link href="/farmers/login" className="hover:text-leaf">Farmer portal</Link>
+          <Link href="/staff/login" className="hover:text-leaf">Employee login</Link>
         </nav>
         <p className="text-sm text-ink-mute">&copy; 2026 Saplaya. Location access is optional and used to prioritize nearby farms.</p>
       </div>
