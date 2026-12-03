@@ -182,6 +182,92 @@ For Android builds with `npx expo run:android`, install JDK 17 and the Android S
 
 The basket continues to checkout, where the backend recalculates the total before Pesapal's hosted checkout opens. Customers choose an available payment method there; a mobile-money prompt is initiated by Pesapal after selection. An order is only created after the backend verifies a successful payment.
 
+## 4. Market app (app.saplaya.org), customer accounts and notifications
+The Market app is part of the same Next.js project in `web/`. `web/src/middleware.ts` serves the internal `/m` routes at the root of `app.saplaya.org`; shared routes (`/checkout`, `/products`, `/api`, `/auth`, `/farmers`, `/staff`, `/login`, `/401`, `/403`, `/server-error` and static files) pass through unchanged. Locally and on preview hosts the app is at `/m` (for example `http://localhost:3001/m/market`). The www/apex redirect and security headers are unchanged.
+
+### Migrations (apply in this order, after all earlier migrations)
+1. `20261203100000_customer_web_accounts.sql`: guest-to-account merge (`merge_guest_customer`, service role only).
+2. `20261203110000_shopping_lists.sql`: lists, wishlist, sharing and `save_shopping_list`.
+3. `20261203120000_order_plans.sql`: planned and repeat orders.
+4. `20261203130000_customer_notifications.sql`: customer columns on `notifications`, `notification_preferences`, `product_watch_snapshots`, and the `web` push platform.
+5. `20261203140000_contact_messages.sql`: Contact form messages.
+6. `20261203150000_newsletter_subscribers.sql`: footer newsletter sign-ups.
+
+All six are additive (new tables, columns, functions and policies). Deploy the backend after applying them and before the website.
+
+### DNS and hosting
+1. Add `app.saplaya.org` to the **same** web service as `www.saplaya.org`, not a separate deployment:
+   - **Railway:** web service → Settings → Networking → Custom domain → `app.saplaya.org`, then create the CNAME record Railway shows.
+   - **Vercel:** Project → Settings → Domains → add `app.saplaya.org`, then create the `CNAME app → cname.vercel-dns.com` record.
+2. Wait for TLS to be issued, then open `https://app.saplaya.org/market`.
+3. Set `NEXT_PUBLIC_MARKET_ORIGIN=https://app.saplaya.org` on the web service and **rebuild**. Market links then point at the app host and `www.saplaya.org/m/*` redirects there (308). Leave it empty until the domain works: the Market then keeps working at `www.saplaya.org/m`.
+
+### Web environment (`web/.env`, build time unless noted)
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_MARKET_ORIGIN` | `https://app.saplaya.org` once DNS is live; empty = `/m` fallback. |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` (`saplaya-v1`), `NEXT_PUBLIC_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Firebase **web app** config. While the API key, app ID or auth domain is empty, Register / Log in is hidden and everyone shops as a guest. |
+| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | Web push public key (see below). Empty = no browser push; the bell still works. |
+| `WEB_SESSION_SECRET` | Server-only (runtime). Same value as the API's `WEB_SESSION_SECRET`. Generate with `openssl rand -hex 32`. |
+| `NEXT_PUBLIC_SAPLAYA_INSTAGRAM_URL`, `_FACEBOOK_URL`, `_LINKEDIN_URL`, `_X_URL` | Footer social icons; empty ones are hidden. Must be `https://` links. |
+
+Public contact details (email, phone, WhatsApp, address, hours, map link) live in `web/src/lib/contact-config.ts`. Values marked TODO stay hidden until filled in.
+
+### API environment (`backend/.env`, Railway)
+| Variable | Purpose |
+|---|---|
+| `WEB_ORIGIN` | Add `https://app.saplaya.org` to the comma-separated list, e.g. `https://www.saplaya.org,https://app.saplaya.org`. Without it, browsers block Market API calls. |
+| `WEB_SESSION_SECRET` | Same value as the website's. Protects `/auth/web-session*`. |
+| `CRON_SECRET` | Long random string for `POST /internal/cron/run`. |
+| `MARKET_ORIGIN` | Optional; defaults to `https://app.saplaya.org`. Used for web push click-through links. |
+| `IP_HASH_SALT` | Optional; salt for hashing IPs on Contact and newsletter rows (defaults to a server secret). |
+
+`FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_JSON` (already required for mobile) are also used for web sessions and web push.
+
+### Firebase setup for the web
+1. Firebase Console → `saplaya-v1` → Project settings → **Your apps** → add a **Web** app. Copy its config into the `NEXT_PUBLIC_FIREBASE_*` variables.
+2. Authentication → Sign-in method: enable **Google** (set the support email) and **Phone**. Phone SMS billing rules are described under "Free phone-auth testing" above.
+3. Authentication → Settings → **Authorized domains**: add `www.saplaya.org`, `saplaya.org` and `app.saplaya.org`. Keep `localhost` for development.
+4. Use `saplaya-v1.firebaseapp.com` as `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`. Google redirect sign-in on phones uses it.
+5. Project settings → **Cloud Messaging** → Web Push certificates → **Generate key pair**. Put the public key in `NEXT_PUBLIC_FIREBASE_VAPID_KEY`. The service worker is `web/public/firebase-messaging-sw.js` and loads no third-party scripts.
+
+How the shared session works:
+- After a Firebase sign-in, the website asks the API (with `WEB_SESSION_SECRET`) for a Firebase session cookie. It stores the cookie as HttpOnly `__Secure-saplaya_sid` on `.saplaya.org`, so www and app share one sign-in.
+- Guest sessions and the basket (`saplaya_basket`, ids and quantities only) are also mirrored in `.saplaya.org` cookies.
+- When a guest registers, `POST /me/merge-guest` moves their guest orders and addresses to the new account.
+
+### Scheduled jobs
+Call the cron endpoint every 15 minutes:
+
+```
+POST ${PUBLIC_API_URL}/internal/cron/run
+x-cron-secret: <CRON_SECRET>
+```
+
+Each run:
+- rolls repeating plans forward;
+- reminds customers the day before a planned order (they confirm and pay themselves; nothing is charged automatically);
+- compares products on lists and wishlists with the last snapshot, and notifies about back in stock, price changes and harvested today. The first run only records snapshots.
+
+On Railway, add a Cron service, for example schedule `*/15 * * * *` with the command `curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" "$PUBLIC_API_URL/internal/cron/run"`. Any external scheduler works too. Repeated runs are safe, because notifications are deduplicated.
+
+### Notifications
+Notifications are created only on the server:
+- order placed (cash), payment received, status changes;
+- a shared list edited (at most once an hour per list);
+- planned-order reminders and wishlist alerts.
+
+Each event is saved in `notifications` (`audience = 'customer'`) and pushed through FCM to the customer's Android, iOS and web tokens, subject to their preferences at `/notifications/settings`. Mobile push keeps the existing `order_id` and `status` data fields. The bell and the `/notifications` page poll `GET /me/notifications` every 30 seconds and on focus.
+
+### Doors
+| Door | Who | URL | API |
+|---|---|---|---|
+| Customers | Shoppers | Register / Log in in the nav | `/me/*` |
+| Farmer portal | Farm owners and staff | `/farmers/login` | `/api/farm/*` |
+| Employee login | Saplaya staff | `/staff/login` | `/api/admin/*` |
+
+`/login` is a chooser. The old `/admin/*` pages and API routes keep working.
+
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.
 - The mobile account migration revokes direct client execution of the legacy `place_order()` RPC. The backend verifies Pesapal status, then creates the order using the server-priced checkout snapshot in one transaction.

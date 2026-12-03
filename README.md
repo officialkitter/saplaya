@@ -59,6 +59,20 @@ Connecting customers with farmers, for your home or your business.
 - <img src="https://api.iconify.design/lucide/credit-card.svg?color=%232e7d32" height="18" align="top" alt="" /> **Clear checkout**: final prices and any delivery charge are shown before you place an order, and available payment methods appear at checkout.
 - <img src="https://api.iconify.design/lucide/map-pin.svg?color=%232e7d32" height="18" align="top" alt="" /> **Nearby farms first**: optional location access helps prioritize farms close to you.
 
+## Saplaya Market (app.saplaya.org)
+
+The Market (*Sokoni*) is Saplaya's shopping app in the browser, at [app.saplaya.org](https://app.saplaya.org). It shares your basket and sign-in with www.saplaya.org.
+
+- <img src="https://api.iconify.design/lucide/store.svg?color=%232e7d32" height="18" align="top" alt="" /> **Market**: search and filter everything in stock, at retail or wholesale prices.
+- <img src="https://api.iconify.design/lucide/list-checks.svg?color=%232e7d32" height="18" align="top" alt="" /> **My List**: shopping lists and a wishlist that you can share with family or staff, reorder by dragging, and turn into a basket in one tap.
+- <img src="https://api.iconify.design/lucide/calendar-clock.svg?color=%232e7d32" height="18" align="top" alt="" /> **Orders**: track deliveries, plan orders for later or every week, get a reminder the day before, and reorder from your history.
+- <img src="https://api.iconify.design/lucide/bell.svg?color=%232e7d32" height="18" align="top" alt="" /> **Notifications**: order updates, planned-order reminders, and alerts when wishlist items are back in stock, cheaper or harvested today.
+- <img src="https://api.iconify.design/lucide/user-round.svg?color=%232e7d32" height="18" align="top" alt="" /> **One account**: register with Google or your phone number, or keep shopping as a guest. Anything you did as a guest moves into your new account.
+
+Farmers sign in at [www.saplaya.org/farmers/login](https://www.saplaya.org/farmers/login) and Saplaya staff at [www.saplaya.org/staff/login](https://www.saplaya.org/staff/login).
+
+> Running Saplaya yourself? Setup, environment variables, migrations and scheduled jobs are in [docs/operations.md](docs/operations.md#4-market-app-appsaplayaorg-customer-accounts-and-notifications).
+
 ## Shopping with Saplaya
 
 1. Browse [Fresh today](https://www.saplaya.org/fresh-today), search for products, and choose retail or wholesale.
