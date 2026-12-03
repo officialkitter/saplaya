@@ -39,6 +39,8 @@ import {
   verifySnippeWebhook,
   verifyStripeWebhook,
   WebhookVerificationError,
+  SNIPPE_PUSH_PREFIX,
+  snippePhone,
 } from './payments/providers.js';
 import ordersAgentsRouter from './orders-agents.js';
 import { locationSearchRouter } from './location-search.js';
@@ -243,6 +245,8 @@ app.post('/api/v1/payments/snippe-webhook', rawWebhookBody, async (req, res) => 
       if (error) throw new Error(error.message);
       gatewayId = payment?.gateway_transaction_id ?? '';
     }
+    const paymentReference = typeof data.reference === 'string' ? data.reference : '';
+    if (!gatewayId && /^[A-Za-z0-9_-]{4,120}$/.test(paymentReference)) gatewayId = `${SNIPPE_PUSH_PREFIX}${paymentReference}`;
     if (!gatewayId) return res.json({ received: true });
     const result = await settleStoredPaymentByGateway('snippe', gatewayId);
     if (result?.outcome === 'mismatch') console.error('Snippe payment mismatch:', gatewayId, result.reason);
@@ -1351,6 +1355,8 @@ const checkoutFields = z.object({
   }),
   payment_phone: z.string().trim().min(5).max(32).optional(),
   payment_provider: z.enum(PAYMENT_PROVIDER_IDS).optional(),
+  /** Web checkout asks Snippe to push a USSD PIN prompt instead of opening a hosted page. */
+  payment_flow: z.enum(['redirect', 'ussd_push']).optional(),
   currency: z.string().regex(/^[A-Za-z]{3}$/).transform((currency) => currency.toUpperCase()).default('TZS'),
   quoted_payment_amount: z.number().positive().optional(),
   recipient: z.object({
@@ -1608,6 +1614,13 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
   if (provider.requiresPhone && !isE164Phone(phone)) {
     return res.status(400).json({ error: 'Enter a valid international phone number in E.164 format (for example, +255700000000).' });
   }
+  const pushFlow = parsed.data.payment_flow === 'ussd_push';
+  if (pushFlow && (provider.id !== 'snippe' || parsed.data.currency !== 'TZS')) {
+    return res.status(400).json({ error: 'Phone prompts are only available for mobile money payments in TZS.' });
+  }
+  if (pushFlow && !snippePhone(phone)) {
+    return res.status(400).json({ error: 'Enter a Tanzanian mobile money number, for example 0712 345 678.' });
+  }
   if (currency !== 'TZS' && quotedPaymentAmount === undefined) {
     return res.status(400).json({ error: 'A quoted_payment_amount is required for foreign-currency checkout.' });
   }
@@ -1735,6 +1748,7 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
       webhookUrl: `${publicApiBase}/api/v1/payments/${provider.id}-webhook`,
       customer: { email: customer.email, phone, name: customer.name },
       deliveryAddress,
+      ...(pushFlow ? { flow: 'ussd_push' as const } : {}),
     });
     orderTrackingId = checkout.gatewayId;
     const { data: savedPayment, error: trackingError } = await db
@@ -1760,6 +1774,7 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
     }
     return res.status(201).json({
       payment_url: checkout.redirectUrl,
+      ...(checkout.awaiting ? { awaiting: checkout.awaiting, payment_phone_masked: `${phone.slice(0, 4)}•••••${phone.slice(-3)}` } : {}),
       payment_provider: provider.id,
       tx_ref: transactionRef,
       order_tracking_id: orderTrackingId,
@@ -2160,6 +2175,40 @@ app.get('/payments/stripe/elements-session', async (req, res) => {
 const confirmPaymentSchema = z.object({
   tx_ref: z.string().regex(/^saplaya-[0-9a-f-]{36}$/i),
   order_tracking_id: z.string().min(1).max(200),
+});
+
+const pushResends = new Map<string, { count: number; last: number }>();
+const resendSchema = z.object({ tx_ref: z.string().regex(/^saplaya-[0-9a-f-]{36}$/i) });
+
+/** Sends the mobile money PIN prompt again for the customer's own pending payment. */
+app.post('/payments/push/resend', requireUser, async (req: AuthedRequest, res) => {
+  const parsed = resendSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Payment reference is missing.' });
+  const { data: payment, error } = await db.from('checkout_payments')
+    .select('provider, gateway_transaction_id, status')
+    .eq('transaction_ref', parsed.data.tx_ref)
+    .eq('customer_id', req.userId!)
+    .maybeSingle();
+  if (error) return res.status(500).json({ error: 'Could not find this payment.' });
+  if (!payment || payment.provider !== 'snippe' || !String(payment.gateway_transaction_id ?? '').startsWith(SNIPPE_PUSH_PREFIX)) {
+    return res.status(404).json({ error: 'This payment cannot send a new prompt.' });
+  }
+  if (payment.status !== 'pending') return res.status(409).json({ error: 'This payment is no longer waiting for approval.' });
+  const now = Date.now();
+  const entry = pushResends.get(parsed.data.tx_ref) ?? { count: 0, last: 0 };
+  if (entry.count >= 3) return res.status(429).json({ error: 'Too many prompts. Start the payment again from checkout.' });
+  if (now - entry.last < 30_000) return res.status(429).json({ error: 'Please wait 30 seconds before asking for another prompt.' });
+  const provider = paymentGateway.get('snippe');
+  if (!provider?.resendPush) return res.status(503).json({ error: 'Mobile money prompts are unavailable right now.' });
+  try {
+    await provider.resendPush(String(payment.gateway_transaction_id));
+    pushResends.set(parsed.data.tx_ref, { count: entry.count + 1, last: now });
+    if (pushResends.size > 5000) pushResends.clear();
+    return res.json({ sent: true });
+  } catch (cause) {
+    console.error('Could not resend the Snippe prompt:', cause instanceof Error ? cause.message : cause);
+    return res.status(502).json({ error: 'Could not send a new prompt. Please try again.' });
+  }
 });
 
 app.post('/payments/confirm', requireUser, async (req: AuthedRequest, res) => {

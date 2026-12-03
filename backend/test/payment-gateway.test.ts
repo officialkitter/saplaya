@@ -6,6 +6,8 @@ import { loadPaymentGatewayConfig, PaymentConfigurationError } from '../src/paym
 import { PaymentGateway, settlePayment, type SettlementStore, type StoredPayment } from '../src/payments/gateway.js';
 import {
   SnippeProvider,
+  snippeIdempotencyKey,
+  snippePhone,
   PayPalProvider,
   StripeProvider,
   checkoutProviderPresentation,
@@ -259,7 +261,7 @@ test('Snippe hosted checkout fixes the charge and re-verifies completed sessions
   assert.deepEqual(body.allowed_methods, ['mobile_money']);
   assert.equal(body.redirect_url, 'https://api.example.com/payments/callback?tx_ref=saplaya-1');
   assert.equal(body.webhook_url, request.webhookUrl);
-  assert.equal((calls[0].init?.headers as Record<string, string>)['Idempotency-Key'], request.reference);
+  assert.equal((calls[0].init?.headers as Record<string, string>)['Idempotency-Key'], snippeIdempotencyKey(request.reference));
   assert.equal((await snippe.verify(session.reference)).state, 'pending');
   assert.deepEqual(await snippe.verify(session.reference), {
     gatewayId: session.reference, reference: request.reference, state: 'paid', amount: 5000, currency: 'TZS',
@@ -406,4 +408,56 @@ test('payment gateway migration records the provider on paid orders', async () =
   assert.match(paypalSql, /check \(provider in \('pesapal', 'stripe', 'snippe', 'paypal'\)\)/);
   assert.match(paypalSql, /payment_method in \('pesapal', 'stripe', 'snippe', 'paypal', 'cash_on_delivery'\)/);
   assert.match(paypalSql, /if p_provider not in \('pesapal', 'stripe', 'snippe', 'paypal'\)/);
+});
+
+test('Snippe idempotency keys fit the 30-character limit and phones use 255XXXXXXXXX', () => {
+  const key = snippeIdempotencyKey('saplaya-123e4567-e89b-12d3-a456-426614174000');
+  assert.ok(key.length <= 30);
+  assert.equal(key, snippeIdempotencyKey('saplaya-123e4567-e89b-12d3-a456-426614174000'));
+  assert.notEqual(key, snippeIdempotencyKey('saplaya-other'));
+  assert.equal(snippePhone('+255 712 345 678'), '255712345678');
+  assert.equal(snippePhone('0754123456'), '255754123456');
+  assert.equal(snippePhone('+254712345678'), null);
+  assert.equal(snippePhone('0512345678'), null);
+});
+
+test('Snippe USSD push sends a phone prompt and verifies the direct payment', async () => {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const settings = { id: 'snippe' as const, apiKey: 'snp_x', webhookSecret: 'z'.repeat(32), currencies: ['TZS'] };
+  const request = {
+    reference: 'saplaya-1', amount: 5000, currency: 'TZS', description: 'Order',
+    callbackUrl: 'https://api.example.com/payments/callback',
+    webhookUrl: 'https://api.example.com/api/v1/payments/snippe-webhook',
+    customer: { name: 'Asha Juma Mrisho', email: 'asha@example.com', phone: '+255712345678' },
+    flow: 'ussd_push' as const,
+  };
+  const payment = { reference: 'pi_abc123', amount: { value: 5000, currency: 'TZS' }, metadata: { transaction_ref: 'saplaya-1' } };
+  const snippe = new SnippeProvider(settings, fakeFetch([
+    { status: 'success', code: 201, data: { ...payment, status: 'pending' } },
+    { status: 'success', code: 200, data: { sent: true } },
+    { status: 'success', code: 200, data: { ...payment, status: 'pending' } },
+    { status: 'success', code: 200, data: { ...payment, status: 'completed' } },
+    { status: 'success', code: 200, data: { ...payment, status: 'voided' } },
+  ], calls));
+  assert.deepEqual(await snippe.createCheckout(request), { gatewayId: 'push:pi_abc123', redirectUrl: '', awaiting: 'ussd_push' });
+  assert.equal(calls[0].url, 'https://api.snippe.sh/v1/payments');
+  const body = JSON.parse(String(calls[0].init?.body));
+  assert.deepEqual(body.details, { amount: 5000, currency: 'TZS' });
+  assert.equal(body.payment_type, 'mobile');
+  assert.equal(body.phone_number, '255712345678');
+  assert.deepEqual(body.customer, { firstname: 'Asha', lastname: 'Juma Mrisho', email: 'asha@example.com' });
+  assert.deepEqual(body.metadata, { transaction_ref: 'saplaya-1' });
+  await snippe.resendPush('push:pi_abc123');
+  assert.equal(calls[1].url, 'https://api.snippe.sh/v1/payments/pi_abc123/push');
+  assert.equal((await snippe.verify('push:pi_abc123')).state, 'pending');
+  assert.deepEqual(await snippe.verify('push:pi_abc123'), {
+    gatewayId: 'push:pi_abc123', reference: 'saplaya-1', state: 'paid', amount: 5000, currency: 'TZS',
+  });
+  assert.equal(calls[3].url, 'https://api.snippe.sh/v1/payments/pi_abc123');
+  assert.equal((await snippe.verify('push:pi_abc123')).state, 'failed');
+
+  await assert.rejects(snippe.createCheckout({ ...request, customer: { ...request.customer, phone: '+254712345678' } }), /Tanzanian/);
+  const wrongAmount = new SnippeProvider(settings, fakeFetch([{ status: 'success', data: { ...payment, amount: { value: 1, currency: 'TZS' } } }]));
+  await assert.rejects(wrongAmount.createCheckout(request), /unexpected amount/);
+  await assert.rejects(snippe.resendPush('sess_hosted'), /cannot send a new prompt/);
 });

@@ -12,7 +12,9 @@ import { availableDailyDeliveryWindows, dailyDeliveryDay } from '@/lib/delivery-
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { CheckoutAccountBanner } from '@/components/account/CheckoutAccountBanner';
 import { SmartImage } from '@/components/ui/SmartImage';
-import { CreditCard, Smartphone, Wallet } from 'lucide-react';
+import { PaymentPanel } from '@/components/checkout/PaymentPanel';
+import { PushWaiting, type PushPayment } from '@/components/checkout/PushWaiting';
+import { buildPayOptions, maskPhone, tanzanianLocal, type PayOption, type PaymentProviderOption } from '@/lib/payment-options';
 
 type DeliveryEta = 'morning' | 'evening' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
 type DeliveryOption = { value: DeliveryEta; title: string; fee: number };
@@ -27,28 +29,6 @@ type CheckoutQuote = {
   payment_amount: number;
   exchange_rate: number;
 };
-type PaymentProviderOption = {
-  id: 'stripe' | 'snippe' | 'pesapal' | 'paypal';
-  label: string;
-  channels?: PaymentChannel[];
-  methods: string[];
-  currencies: string[];
-  requires_phone: boolean;
-};
-type PaymentChannel = 'mobile_money' | 'cards' | 'other';
-const paymentChannels: { id: PaymentChannel; label: string; icon: typeof CreditCard }[] = [
-  { id: 'mobile_money', label: 'Mobile money', icon: Smartphone },
-  { id: 'cards', label: 'Cards & wallets', icon: CreditCard },
-  { id: 'other', label: 'Other methods', icon: Wallet },
-];
-
-function providerSupportsChannel(provider: PaymentProviderOption, channel: PaymentChannel): boolean {
-  if (provider.channels) return provider.channels.includes(channel);
-  if (channel === 'mobile_money') return provider.requires_phone;
-  if (channel === 'cards') return provider.id !== 'snippe';
-  return provider.id === 'stripe' || provider.id === 'paypal';
-}
-
 type CheckoutOptions = {
   cash_on_delivery: boolean;
   online_payment: boolean;
@@ -56,7 +36,7 @@ type CheckoutOptions = {
   cash_currency: string;
   payment_providers?: PaymentProviderOption[];
 };
-type PaymentSession = { payment_url: string; tx_ref?: string; order_tracking_id?: string };
+type PaymentSession = { payment_url: string; tx_ref?: string; order_tracking_id?: string; awaiting?: 'ussd_push'; payment_phone_masked?: string };
 type OrderResult = { order_id: string; amount: number };
 
 export default function CheckoutPage() {
@@ -66,7 +46,9 @@ export default function CheckoutPage() {
   const [deliveryOptions, setDeliveryOptions] = useState<DeliveryOption[]>([]);
   const [options, setOptions] = useState<CheckoutOptions | null>(null);
   const [deliveryWindow, setDeliveryWindow] = useState<DeliveryEta>('morning');
-  const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'online'>('cash_on_delivery');
+  const [selectedPayKey, setSelectedPayKey] = useState('');
+  const [pushPhone, setPushPhone] = useState('');
+  const [pushPayment, setPushPayment] = useState<PushPayment | null>(null);
   const [quotedBasket, setQuotedBasket] = useState<{ key: string; quote: CheckoutQuote } | null>(null);
   const [quoteRefreshVersion, setQuoteRefreshVersion] = useState(0);
   const [quoteError, setQuoteError] = useState('');
@@ -77,8 +59,6 @@ export default function CheckoutPage() {
   const [recipientDial, setRecipientDial] = useState('+255');
   const [paymentPhone, setPaymentPhone] = useState('');
   const [paymentPhoneDial, setPaymentPhoneDial] = useState('+255');
-  const [preferredProvider, setPreferredProvider] = useState<PaymentProviderOption['id'] | ''>('');
-  const [paymentChannel, setPaymentChannel] = useState<PaymentChannel>('mobile_money');
   const [acceptedFee, setAcceptedFee] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -99,23 +79,23 @@ export default function CheckoutPage() {
       : option.value !== 'morning' && option.value !== 'evening',
   ), [deliveryOptions, isDailyDelivery, dailyWindows]);
   const theme = volumeTheme(mode);
-  const currencyProviders = useMemo(
-    () => (options?.payment_providers ?? []).filter((provider) => provider.currencies.includes(market.currency)),
-    [options, market.currency],
-  );
-  const availablePaymentChannels = paymentChannels.filter((channel) =>
-    currencyProviders.some((provider) => providerSupportsChannel(provider, channel.id)),
-  );
-  const selectedChannel = availablePaymentChannels.find((channel) => channel.id === paymentChannel)
-    ?? availablePaymentChannels[0];
-  const channelProviders = selectedChannel
-    ? currencyProviders.filter((provider) => providerSupportsChannel(provider, selectedChannel.id))
-    : [];
-  const selectedProvider = channelProviders.find((provider) => provider.id === preferredProvider) ?? channelProviders[0];
-  // Older API responses omit payment_providers; those deployments are Pesapal-only and need a phone.
-  const providerNeedsPhone = selectedProvider
-    ? selectedProvider.requires_phone && selectedChannel?.id === 'mobile_money'
-    : true;
+  const payOptions = useMemo<PayOption[]>(() => {
+    const built = buildPayOptions({
+      providers: options?.payment_providers ?? [],
+      currency: market.currency,
+      onlinePayment: Boolean(options?.online_payment),
+      cashOnDelivery: Boolean(options?.cash_on_delivery),
+    });
+    // Older API responses omit payment_providers; those deployments are Pesapal-only.
+    if (options?.online_payment && !options.payment_providers) {
+      built.unshift({ key: 'mobile_hosted', kind: 'mobile_hosted', providerId: 'pesapal', label: 'Mobile money and cards', detail: 'Secure Pesapal checkout' });
+    }
+    return built;
+  }, [options, market.currency]);
+  const selectedPay = payOptions.find((option) => option.key === selectedPayKey) ?? payOptions[0];
+  const paymentMethod: 'cash_on_delivery' | 'online' = !selectedPay || selectedPay.kind === 'cash' ? 'cash_on_delivery' : 'online';
+  const selectedProviderId: PaymentProviderOption['id'] | undefined = selectedPay && selectedPay.kind !== 'cash' ? selectedPay.providerId : undefined;
+  const providerNeedsPhone = selectedPay?.kind === 'mobile_hosted';
   const items = useMemo(() => lines.map(({ product, qty }) => ({ product_id: product.id, qty })), [lines]);
   const quoteKey = JSON.stringify({
     mode: effectiveMode, deliveryWindow, items, lat: market.location?.lat, lng: market.location?.lng,
@@ -207,14 +187,39 @@ export default function CheckoutPage() {
         quoted_payment_amount: quote.payment_amount,
       };
       if (paymentMethod === 'online') {
+        if (selectedPay?.kind === 'mobile_push') {
+          const local = tanzanianLocal(pushPhone);
+          if (!local) {
+            setBusy(false);
+            return setError('Enter your mobile money number, for example 0712 345 678.');
+          }
+          const pushed = await storefrontRequest<PaymentSession>('/payments/initialize', {
+            ...input,
+            payment_provider: 'snippe',
+            payment_flow: 'ussd_push',
+            payment_phone: `+255${local}`,
+          });
+          if (pushed.awaiting === 'ussd_push' && pushed.tx_ref && pushed.order_tracking_id) {
+            setPushPayment({
+              txRef: pushed.tx_ref,
+              trackingId: pushed.order_tracking_id,
+              network: selectedPay.network,
+              phoneMasked: pushed.payment_phone_masked ?? maskPhone(pushPhone),
+              amountLabel: new Intl.NumberFormat(undefined, { style: 'currency', currency: 'TZS', maximumFractionDigits: 0 }).format(quote.payment_amount),
+            });
+            return;
+          }
+          window.location.assign(pushed.payment_url);
+          return;
+        }
         const payment = await storefrontRequest<PaymentSession>('/payments/initialize', {
           ...input,
-          ...(selectedProvider ? { payment_provider: selectedProvider.id } : {}),
+          ...(selectedProviderId ? { payment_provider: selectedProviderId } : {}),
           ...(providerNeedsPhone && paymentPhone.trim()
             ? { payment_phone: `${paymentPhoneDial}${paymentPhone.replace(/[^0-9]/g, '').replace(/^0/, '')}` }
             : {}),
         });
-        if (selectedProvider?.id === 'pesapal') {
+        if (selectedProviderId === 'pesapal') {
           window.location.assign(`/checkout/secure?tx_ref=${encodeURIComponent(payment.tx_ref ?? '')}&order_tracking_id=${encodeURIComponent(payment.order_tracking_id ?? '')}`);
           return;
         }
@@ -240,7 +245,7 @@ export default function CheckoutPage() {
     } finally {
       setBusy(false);
     }
-  }, [lines, market.location, market.placeName, market.currency, quote, quoteError, contact, phoneDial, forSomeoneElse, recipient, recipientDial, paymentPhone, paymentPhoneDial, selectedProvider, providerNeedsPhone, acceptedFee, paymentMethod, options, mode, effectiveMode, deliveryWindow, quoteKey, clear]);
+  }, [lines, market.location, market.placeName, market.currency, quote, quoteError, contact, phoneDial, forSomeoneElse, recipient, recipientDial, paymentPhone, paymentPhoneDial, selectedPay, selectedProviderId, pushPhone, providerNeedsPhone, acceptedFee, paymentMethod, options, mode, effectiveMode, deliveryWindow, quoteKey, clear]);
 
   if (orderId) {
     return (
@@ -402,150 +407,33 @@ export default function CheckoutPage() {
             </fieldset>
           )}
 
-          {(options?.online_payment || options?.cash_on_delivery) && (
-            <fieldset className="space-y-2">
-              <legend className="mb-2 text-sm font-extrabold">Choose a payment method</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {options?.online_payment && (
-                  <label
-                    className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 text-sm backdrop-blur-xl transition duration-200 focus-within:ring-2 focus-within:ring-leaf/40 ${
-                      paymentMethod === 'online'
-                        ? 'border-leaf bg-white/90 shadow-soft'
-                        : 'border-white/80 bg-white/60 hover:bg-white/80'
-                    }`}
-                    style={paymentMethod === 'online' ? { borderColor: `${theme.accent}88`, boxShadow: `0 8px 24px ${theme.accent}18` } : undefined}
-                  >
-                    <input type="radio" name="payment" className="sr-only" checked={paymentMethod === 'online'} onChange={() => setPaymentMethod('online')} />
-                    <span className="mt-0.5 rounded-xl bg-leaf/10 p-2 text-leaf-deep"><CreditCard size={19} aria-hidden="true" /></span>
-                    <span>
-                      <span className="block font-extrabold">Pay online securely</span>
-                      <span className="mt-1 block text-xs font-medium leading-5 text-ink-mute">Mobile money, cards, wallets and other available methods</span>
-                    </span>
-                  </label>
-                )}
-                {options?.cash_on_delivery && (
-                  <label
-                    className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 text-sm backdrop-blur-xl transition duration-200 focus-within:ring-2 focus-within:ring-leaf/40 ${
-                      paymentMethod === 'cash_on_delivery'
-                        ? 'border-leaf bg-white/90 shadow-soft'
-                        : 'border-white/80 bg-white/60 hover:bg-white/80'
-                    }`}
-                    style={paymentMethod === 'cash_on_delivery' ? { borderColor: `${theme.accent}88`, boxShadow: `0 8px 24px ${theme.accent}18` } : undefined}
-                  >
-                    <input type="radio" name="payment" className="sr-only" checked={paymentMethod === 'cash_on_delivery'} onChange={() => setPaymentMethod('cash_on_delivery')} />
-                    <span className="mt-0.5 rounded-xl bg-amber-100/80 p-2 text-amber-800"><Wallet size={19} aria-hidden="true" /></span>
-                    <span>
-                      <span className="block font-extrabold">Payment on delivery</span>
-                      <span className="mt-1 block text-xs font-medium leading-5 text-ink-mute">Pay when your order arrives</span>
-                    </span>
-                  </label>
-                )}
-              </div>
-            </fieldset>
-          )}
-
-          {paymentMethod === 'online' && options?.online_payment && (
-            <div className="space-y-3 rounded-2xl border border-white/80 bg-white/55 p-4 shadow-soft backdrop-blur-xl">
-              {currencyProviders.length > 0 && (
-                <fieldset className="space-y-2">
-                  <legend className="text-sm font-extrabold">Choose how you’d like to pay</legend>
-                  <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/80 bg-white/45 p-1.5 backdrop-blur-xl">
-                    {availablePaymentChannels.map((channel) => {
-                      const Icon = channel.icon;
-                      const selected = selectedChannel?.id === channel.id;
-                      return (
-                        <label
-                          key={channel.id}
-                          className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl px-2 py-3 text-center text-xs font-extrabold transition focus-within:ring-2 focus-within:ring-leaf/40 ${
-                            selected ? 'bg-white/95 text-leaf-deep shadow-soft' : 'text-ink-mute hover:bg-white/60'
-                          }`}
-                          style={selected ? { color: theme.accent, boxShadow: `0 5px 16px ${theme.accent}18` } : undefined}
-                        >
-                          <input
-                            type="radio"
-                            name="payment-channel"
-                            className="sr-only"
-                            checked={selected}
-                            onChange={() => {
-                              setPaymentChannel(channel.id);
-                              setPreferredProvider('');
-                            }}
-                          />
-                          <Icon size={17} aria-hidden="true" />
-                          <span>{channel.label}</span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                  <p className="text-xs leading-5 text-ink-mute">Available options depend on your selected currency and location.</p>
-                  {channelProviders.map((provider) => (
-                    <label
-                      key={provider.id}
-                      className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm backdrop-blur transition ${
-                        selectedProvider?.id === provider.id
-                          ? 'border-leaf bg-white/90 shadow-sm'
-                          : 'border-white/80 bg-white/55 hover:bg-white/85'
-                      }`}
-                      style={selectedProvider?.id === provider.id ? { borderColor: `${theme.accent}88` } : undefined}
-                    >
-                      <input type="radio" name="payment-provider" className="sr-only" checked={selectedProvider?.id === provider.id} onChange={() => setPreferredProvider(provider.id)} />
-                      <span className="rounded-xl bg-leaf/10 p-2 text-leaf-deep">
-                        {selectedChannel?.id === 'mobile_money'
-                          ? <Smartphone size={18} aria-hidden="true" />
-                          : selectedChannel?.id === 'other'
-                            ? <Wallet size={18} aria-hidden="true" />
-                            : <CreditCard size={18} aria-hidden="true" />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-extrabold">{provider.label}</span>
-                        <span className="mt-0.5 block text-xs leading-5 text-ink-mute">{provider.methods.join(' · ')}</span>
-                      </span>
-                      <span aria-hidden="true" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${selectedProvider?.id === provider.id ? 'border-leaf bg-leaf text-white' : 'border-line bg-white'}`}>
-                        {selectedProvider?.id === provider.id && <span className="h-2 w-2 rounded-full bg-white" />}
-                      </span>
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-              {selectedChannel?.id === 'cards' && selectedProvider && (
-                <div className="flex items-start gap-3 rounded-2xl border border-white/80 bg-gradient-to-br from-white/90 via-white/65 to-leaf/10 p-4 shadow-soft backdrop-blur-xl">
-                  <span className="rounded-xl bg-leaf/10 p-2.5 text-leaf-deep">
-                    <CreditCard size={20} aria-hidden="true" />
-                  </span>
+          {pushPayment ? (
+            <PushWaiting
+              payment={pushPayment}
+              onPaid={(id) => { setPushPayment(null); setOrderId(id); clear(); }}
+              onCancel={() => setPushPayment(null)}
+            />
+          ) : payOptions.length > 0 && (
+            <PaymentPanel
+              options={payOptions}
+              selectedKey={selectedPay?.key ?? ''}
+              onSelect={setSelectedPayKey}
+              amountLabel={quote ? new Intl.NumberFormat(undefined, { style: 'currency', currency: quote.payment_currency }).format(quote.payment_amount) : null}
+              currency={quote?.payment_currency ?? (paymentMethod === 'online' ? market.currency : 'TZS')}
+              phone={pushPhone}
+              onPhoneChange={setPushPhone}
+              hostedPhoneField={(
+                <div className="grid grid-cols-[112px_1fr] gap-2">
                   <div>
-                    <p className="text-sm font-extrabold">Card payment</p>
-                    <p className="mt-1 text-xs leading-5 text-ink-mute">
-                      Enter your card details only on the secure payment page. Saplaya does not store your card number.
-                    </p>
+                    <span className="mb-1 block text-sm font-bold">Country code</span>
+                    <CountryCodePicker value={paymentPhoneDial} onChange={setPaymentPhoneDial} />
                   </div>
+                  <label className="block text-sm font-bold">Mobile money number
+                    <input type="tel" autoComplete="tel" value={paymentPhone} onChange={(event) => setPaymentPhone(event.target.value)} placeholder="Optional" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
+                  </label>
                 </div>
               )}
-              {providerNeedsPhone && (
-                <>
-                  <div className="grid grid-cols-[112px_1fr] gap-2">
-                    <div>
-                      <span className="mb-1 block text-sm font-bold">Country code</span>
-                      <CountryCodePicker value={paymentPhoneDial} onChange={setPaymentPhoneDial} />
-                    </div>
-                    <label className="block text-sm font-bold">Mobile money number
-                      <input
-                        type="tel"
-                        autoComplete="tel"
-                        value={paymentPhone}
-                        onChange={(event) => setPaymentPhone(event.target.value)}
-                        placeholder="Optional"
-                        className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal"
-                      />
-                    </label>
-                  </div>
-                </>
-              )}
-              <p className="text-xs leading-5 text-ink-mute">
-                {providerNeedsPhone
-                  ? 'Enter a reachable mobile-money number. Never share your PIN with Saplaya.'
-                  : 'Your payment details are entered only on the provider’s secure checkout.'}
-              </p>
-            </div>
+            />
           )}
 
           {quoteError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{quoteError}</p>}
@@ -567,9 +455,13 @@ export default function CheckoutPage() {
             </div>
           )}
           {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-          <button type="button" onClick={() => { void submit(); }} disabled={busy || lines.length === 0} style={{ backgroundColor: theme.button, color: theme.buttonText }} className="w-full rounded-xl px-4 py-3 font-extrabold disabled:cursor-not-allowed disabled:opacity-50">
-            {busy ? 'Placing order…' : paymentMethod === 'online' ? 'Continue to secure payment' : 'Place order'}
-          </button>
+          {!pushPayment && <button type="button" onClick={() => { void submit(); }} disabled={busy || lines.length === 0} style={{ backgroundColor: theme.button, color: theme.buttonText }} className="w-full rounded-xl px-4 py-3 font-extrabold disabled:cursor-not-allowed disabled:opacity-50">
+            {busy
+              ? (selectedPay?.kind === 'mobile_push' ? 'Sending prompt…' : 'Placing order…')
+              : selectedPay?.kind === 'mobile_push'
+                ? `Pay with ${selectedPay.label}`
+                : paymentMethod === 'online' ? 'Continue to secure payment' : 'Place order'}
+          </button>}
         </div>
       </aside>
     </main>

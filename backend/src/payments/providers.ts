@@ -26,9 +26,12 @@ export type CheckoutRequest = {
   webhookUrl: string;
   customer: { name: string; email: string; phone: string };
   deliveryAddress?: string;
+  /** "ussd_push": send a PIN prompt to the customer's phone instead of opening a hosted page (Snippe only). */
+  flow?: 'redirect' | 'ussd_push';
 };
 
-export type CreatedCheckout = { gatewayId: string; redirectUrl: string };
+/** redirectUrl is empty when the provider is waiting for the customer to approve a USSD prompt. */
+export type CreatedCheckout = { gatewayId: string; redirectUrl: string; awaiting?: 'ussd_push' };
 
 export type VerifiedPayment = {
   gatewayId: string;
@@ -49,6 +52,8 @@ export interface PaymentProvider {
   readonly requiresPhone: boolean;
   createCheckout(request: CheckoutRequest): Promise<CreatedCheckout>;
   verify(gatewayId: string): Promise<VerifiedPayment>;
+  /** Re-sends a USSD prompt for a pending push payment (Snippe only). */
+  resendPush?(gatewayId: string): Promise<void>;
 }
 
 export function checkoutProviderPresentation(
@@ -343,11 +348,36 @@ export class StripeProvider implements PaymentProvider {
 }
 
 const SNIPPE_API = 'https://api.snippe.sh';
+/** Gateway IDs of direct USSD-push payments carry this prefix; plain IDs are hosted sessions. */
+export const SNIPPE_PUSH_PREFIX = 'push:';
 
 export function snippeSessionState(status: unknown): PaymentState {
   if (status === 'completed') return 'paid';
-  if (status === 'expired' || status === 'cancelled' || status === 'failed') return 'failed';
+  if (status === 'expired' || status === 'cancelled' || status === 'failed' || status === 'voided') return 'failed';
   return 'pending';
+}
+
+/** Snippe rejects Idempotency-Key values longer than 30 characters. */
+export function snippeIdempotencyKey(reference: string) {
+  return `sp${createHash('sha256').update(reference).digest('hex').slice(0, 28)}`;
+}
+
+/** Snippe expects Tanzanian numbers as 255XXXXXXXXX. */
+export function snippePhone(phone: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  const local = digits.startsWith('255') ? digits.slice(3) : digits.startsWith('0') ? digits.slice(1) : digits;
+  return /^[67]\d{8}$/.test(local) ? `255${local}` : null;
+}
+
+function snippeAmount(value: unknown): { amount?: number; currency?: string } {
+  if (typeof value === 'number') return { amount: value };
+  if (isObject(value)) {
+    return {
+      amount: typeof value.value === 'number' ? value.value : undefined,
+      currency: typeof value.currency === 'string' ? value.currency.toUpperCase() : undefined,
+    };
+  }
+  return {};
 }
 
 export class SnippeProvider implements PaymentProvider {
@@ -388,11 +418,12 @@ export class SnippeProvider implements PaymentProvider {
       throw new PaymentProviderError('Snippe only accepts whole TZS amounts.');
     }
     if (request.amount < 500) throw new PaymentProviderError('Snippe requires at least 500 TZS.');
+    if (request.flow === 'ussd_push') return this.createPush(request);
     const callback = new URL(request.callbackUrl);
     callback.searchParams.set('tx_ref', request.reference);
     const session = await this.call('/api/v1/sessions', {
       method: 'POST',
-      idempotencyKey: request.reference,
+      idempotencyKey: snippeIdempotencyKey(request.reference),
       body: {
         amount: request.amount,
         currency: 'TZS',
@@ -426,7 +457,59 @@ export class SnippeProvider implements PaymentProvider {
     };
   }
 
+  /** Direct mobile-money payment: Snippe sends a USSD PIN prompt to the customer's phone. */
+  private async createPush(request: CheckoutRequest): Promise<CreatedCheckout> {
+    const phone = snippePhone(request.customer.phone);
+    if (!phone) throw new PaymentProviderError('Enter a Tanzanian mobile money number, for example 0712 345 678.', 400);
+    const [firstname, ...rest] = request.customer.name.trim().split(/\s+/);
+    const payment = await this.call('/v1/payments', {
+      method: 'POST',
+      idempotencyKey: snippeIdempotencyKey(request.reference),
+      body: {
+        payment_type: 'mobile',
+        details: { amount: request.amount, currency: 'TZS' },
+        phone_number: phone,
+        customer: {
+          firstname: (firstname || 'Saplaya').slice(0, 100),
+          lastname: (rest.join(' ') || 'Customer').slice(0, 100),
+          email: request.customer.email,
+        },
+        webhook_url: request.webhookUrl,
+        metadata: { transaction_ref: request.reference },
+      },
+    });
+    if (typeof payment.reference !== 'string' || !/^[A-Za-z0-9_-]{4,120}$/.test(payment.reference)) {
+      throw new PaymentProviderError('Snippe did not return a payment reference.');
+    }
+    const { amount, currency } = snippeAmount(payment.amount);
+    if ((amount !== undefined && amount !== request.amount) || (currency !== undefined && currency !== 'TZS')) {
+      throw new PaymentProviderError('Snippe created a payment with an unexpected amount or currency.');
+    }
+    return { gatewayId: `${SNIPPE_PUSH_PREFIX}${payment.reference}`, redirectUrl: '', awaiting: 'ussd_push' };
+  }
+
+  async resendPush(gatewayId: string): Promise<void> {
+    const reference = gatewayId.startsWith(SNIPPE_PUSH_PREFIX) ? gatewayId.slice(SNIPPE_PUSH_PREFIX.length) : '';
+    if (!/^[A-Za-z0-9_-]{4,120}$/.test(reference)) throw new PaymentProviderError('This payment cannot send a new prompt.', 400);
+    await this.call(`/v1/payments/${encodeURIComponent(reference)}/push`, { method: 'POST', body: {} });
+  }
+
   async verify(gatewayId: string): Promise<VerifiedPayment> {
+    if (gatewayId.startsWith(SNIPPE_PUSH_PREFIX)) {
+      const reference = gatewayId.slice(SNIPPE_PUSH_PREFIX.length);
+      if (!/^[A-Za-z0-9_-]{4,120}$/.test(reference)) throw new PaymentProviderError('Invalid Snippe payment reference.');
+      const payment = await this.call(`/v1/payments/${encodeURIComponent(reference)}`, { method: 'GET' });
+      if (payment.reference !== reference) throw new PaymentProviderError('Snippe returned a different payment.');
+      const metadata = isObject(payment.metadata) ? payment.metadata : {};
+      const { amount, currency } = snippeAmount(payment.amount);
+      return {
+        gatewayId,
+        reference: typeof metadata.transaction_ref === 'string' ? metadata.transaction_ref : undefined,
+        state: snippeSessionState(payment.status),
+        amount,
+        currency: currency ?? (typeof payment.currency === 'string' ? payment.currency.toUpperCase() : 'TZS'),
+      };
+    }
     if (!/^[A-Za-z0-9_-]{4,120}$/.test(gatewayId)) throw new PaymentProviderError('Invalid Snippe session reference.');
     const session = await this.call(`/api/v1/sessions/${encodeURIComponent(gatewayId)}`, { method: 'GET' });
     if (session.reference !== gatewayId) throw new PaymentProviderError('Snippe returned a different session.');
