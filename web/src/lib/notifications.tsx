@@ -6,6 +6,7 @@ import { useCustomerSession } from './customer-session';
 export type CustomerNotification = {
   id: string;
   type: string;
+  category?: string | null;
   subject: string;
   body: string;
   link: string | null;

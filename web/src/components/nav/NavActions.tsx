@@ -10,7 +10,7 @@ import { useGlobalMarket } from '@/lib/global-market';
 import { useStorefrontCart } from '@/lib/cart';
 import { initialsFor, useCustomerSession } from '@/lib/customer-session';
 import { badgeCount, useNotifications } from '@/lib/notifications';
-import { marketHref } from '@/lib/market-brand';
+import { marketHref, notificationHref } from '@/lib/market-brand';
 import { useDismiss } from '@/lib/use-dismiss';
 
 export const iconButton = 'relative grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line bg-white text-ink-soft transition hover:bg-leaf-soft hover:text-leaf-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-leaf';
@@ -170,7 +170,7 @@ export function NotificationBell() {
                 {items.slice(0, 8).map((item) => (
                   <li key={item.id}>
                     <Link
-                      href={item.link ?? marketHref('/notifications')}
+                      href={notificationHref(item.link)}
                       onClick={() => { if (!item.read) void markRead([item.id]); close(); }}
                       className={cn('block px-4 py-3 hover:bg-leaf-soft', !item.read && 'bg-sun-soft/60')}
                     >

@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { badgeCount, initialsFor } from '../src/lib/display';
-import { marketHref, MARKET_LABEL } from '../src/lib/market-brand';
+import { marketHref, MARKET_LABEL, notificationHref } from '../src/lib/market-brand';
 
 test('badge counts hide zero and cap at 9+', () => {
   assert.equal(badgeCount(0), '');
@@ -45,4 +45,17 @@ test('auth errors become friendly messages', () => {
   assert.match(authErrorMessage({ code: 'auth/invalid-verification-code' }), /code is not right/);
   assert.match(authErrorMessage({ code: 'auth/unknown' }), /continue as guest/);
   assert.equal(authErrorMessage(new Error('Plain message')), 'Plain message');
+});
+
+test('notification links open inside the Market and never leave the site', () => {
+  const previous = process.env.NEXT_PUBLIC_MARKET_ORIGIN;
+  delete process.env.NEXT_PUBLIC_MARKET_ORIGIN;
+  assert.equal(notificationHref('/orders?tab=track&order=1'), '/m/orders?tab=track&order=1');
+  assert.equal(notificationHref(null), '/m/notifications');
+  assert.equal(notificationHref('//evil.example/x'), '/m/notifications');
+  assert.equal(notificationHref('https://evil.example'), '/m/notifications');
+  process.env.NEXT_PUBLIC_MARKET_ORIGIN = 'https://app.saplaya.org';
+  assert.equal(notificationHref('/list?list=abc'), 'https://app.saplaya.org/list?list=abc');
+  if (previous === undefined) delete process.env.NEXT_PUBLIC_MARKET_ORIGIN;
+  else process.env.NEXT_PUBLIC_MARKET_ORIGIN = previous;
 });

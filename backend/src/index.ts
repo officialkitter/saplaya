@@ -47,6 +47,7 @@ import { createMeRouter } from './me.js';
 import { createListsRouter } from './lists.js';
 import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
+import { createNotificationsRouter, createNotifier, firebasePushSender, runProductWatch } from './notify.js';
 
 const {
   SUPABASE_URL,
@@ -72,6 +73,46 @@ const db = createClient(SUPABASE_URL, SUPABASE_SECRET_KEY, {
   auth: { persistSession: false },
   realtime: { transport: realtimeTransport },
 });
+// Customer notifications: in-app inbox row plus FCM push (Android, iOS and web tokens).
+const notifyCustomer: NotifyFn = createNotifier({
+  db,
+  sendPush: firebasePushSender(() => getFirebaseAdminMessaging()),
+  marketOrigin: process.env.MARKET_ORIGIN ?? 'https://app.saplaya.org',
+});
+
+function formatTsh(amount: number) {
+  return `TSh ${Math.round(amount).toLocaleString('en-US')}`;
+}
+
+/** Fire-and-forget "order placed" / "payment received" notifications. Never blocks checkout. */
+function notifyOrderEvent(orderId: string, kind: 'placed' | 'paid') {
+  void (async () => {
+    const { data: order, error } = await db.from('orders')
+      .select('customer_id, subtotal, delivery_fee')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (error || !order?.customer_id) return;
+    const total = formatTsh(Number(order.subtotal ?? 0) + Number(order.delivery_fee ?? 0));
+    const ref = orderId.slice(0, 8).toUpperCase();
+    await notifyCustomer(order.customer_id, kind === 'placed'
+      ? {
+        type: 'order_placed',
+        subject: 'Order placed',
+        body: `Order ${ref} (${total}) is confirmed. Pay cash on delivery.`,
+        link: `/orders?tab=track&order=${orderId}`,
+        data: { order_id: orderId },
+        dedupeKey: `order:${orderId}:placed`,
+      }
+      : {
+        type: 'order_paid',
+        subject: 'Payment received',
+        body: `We received ${total} for order ${ref}. We are preparing it now.`,
+        link: `/orders?tab=track&order=${orderId}`,
+        data: { order_id: orderId },
+        dedupeKey: `order:${orderId}:paid`,
+      });
+  })().catch((cause: unknown) => console.error('Order notification failed:', cause instanceof Error ? cause.message : cause));
+}
 // Invalid explicit payment settings stop startup instead of silently degrading checkout.
 const paymentConfig = loadPaymentGatewayConfig(process.env);
 const paymentGateway = new PaymentGateway(paymentConfig, { loadPesapalIpnId });
@@ -105,6 +146,7 @@ const settlementStore: SettlementStore = {
     if (error || typeof data !== 'string') {
       throw new Error(`Verified payment could not be converted to an order: ${error?.message ?? 'no order ID'}`);
     }
+    notifyOrderEvent(data, 'paid');
     return data;
   },
 };
@@ -830,14 +872,34 @@ app.use(createMeRouter({
   firebaseAuth: getFirebaseAdminAuth,
   webSessionSecret: process.env.WEB_SESSION_SECRET,
 }));
-app.use(createListsRouter({ db, requireUser }));
-
-/** Stage 7 minimal in-app notification; replaced by the notification service. */
-const notifyCustomer: NotifyFn = async (userId, message) => {
-  const { error } = await db.from('notifications').insert({ user_id: userId, type: message.type, subject: message.subject, body: message.body, data: { ...message.data, link: message.link } });
-  if (error) console.error('Could not save a customer notification:', error.message);
-};
-app.use(createPlansRouter({ db, requireUser, notify: notifyCustomer, cronSecret: process.env.CRON_SECRET }));
+app.use(createListsRouter({
+  db,
+  requireUser,
+  onSharedListEdited: async ({ listId, listName, actorId, recipients }) => {
+    const { data: actor } = await db.from('customer_profiles').select('full_name').eq('customer_id', actorId).maybeSingle();
+    const who = (actor as { full_name?: string } | null)?.full_name?.trim() || 'Someone';
+    const hour = new Date().toISOString().slice(0, 13);
+    for (const recipient of recipients) {
+      await notifyCustomer(recipient, {
+        type: 'list_edited',
+        subject: 'Shared list updated',
+        body: `${who} edited "${listName}".`,
+        link: `/list?list=${listId}`,
+        data: { list_id: listId },
+        // At most one alert per list per hour, however many edits.
+        dedupeKey: `list:${listId}:${hour}`,
+      });
+    }
+  },
+}));
+app.use(createNotificationsRouter({ db, requireUser }));
+app.use(createPlansRouter({
+  db,
+  requireUser,
+  notify: notifyCustomer,
+  cronSecret: process.env.CRON_SECRET,
+  extraCron: async () => ({ watch: await runProductWatch(db, notifyCustomer) }),
+}));
 
 app.get('/health', async (_req, res) => {
   const { error } = await db.from('storefront_products').select('id').limit(0);
@@ -1858,6 +1920,7 @@ app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
     return res.status(503).json({ error: 'Your order was created but could not be displayed. Check your order tracking before retrying.' });
   }
 
+  notifyOrderEvent(orderId, 'placed');
   return res.status(201).json({
     order_id: orderId,
     subtotal: Number(savedOrder.subtotal),
@@ -1932,7 +1995,7 @@ app.delete('/payment-methods/:id', requireUser, async (req: AuthedRequest, res) 
 
 const pushTokenSchema = z.object({
   token: z.string().trim().min(20).max(4096),
-  platform: z.enum(['android', 'ios']),
+  platform: z.enum(['android', 'ios', 'web']),
 });
 
 app.post('/devices/push-token', requireUser, async (req: AuthedRequest, res) => {
@@ -1958,13 +2021,7 @@ async function notifyCustomerOrderStatus(orderId: string, status: string) {
     .eq('id', orderId)
     .maybeSingle();
   if (orderError) throw new Error(`Could not look up order notification recipient: ${orderError.message}`);
-  if (!order) return;
-
-  const { data: registrations, error: tokenError } = await db.from('customer_push_tokens')
-    .select('id, token')
-    .eq('customer_id', order.customer_id);
-  if (tokenError) throw new Error(`Could not load customer notification tokens: ${tokenError.message}`);
-  if (!registrations?.length) return;
+  if (!order?.customer_id) return;
 
   const statusLabels: Record<string, string> = {
     pending: 'Order received',
@@ -1973,31 +2030,15 @@ async function notifyCustomerOrderStatus(orderId: string, status: string) {
     delivered: 'Your order has been delivered',
     cancelled: 'Your order was cancelled',
   };
-  const messaging = getFirebaseAdminMessaging();
-  const result = await messaging.sendEachForMulticast({
-    tokens: registrations.map((registration) => registration.token),
-    notification: {
-      title: 'Saplaya order update',
-      body: statusLabels[status] ?? 'Your order status has changed',
-    },
+  // In-app row + push to Android, iOS and web; mobile keeps reading data.order_id and data.status.
+  await notifyCustomer(order.customer_id, {
+    type: 'order_status',
+    subject: 'Saplaya order update',
+    body: statusLabels[status] ?? 'Your order status has changed',
+    link: `/orders?tab=track&order=${orderId}`,
     data: { order_id: orderId, status },
+    dedupeKey: `order:${orderId}:status:${status}`,
   });
-  const invalidTokenIds = registrations
-    .filter((_, index) => {
-      const response = result.responses[index];
-      return !response.success && (
-        response.error?.code === 'messaging/registration-token-not-registered'
-        || response.error?.code === 'messaging/invalid-registration-token'
-      );
-    })
-    .map((registration) => registration.id);
-  if (invalidTokenIds.length) {
-    const { error: cleanupError } = await db.from('customer_push_tokens').delete().in('id', invalidTokenIds);
-    if (cleanupError) console.error('Could not remove expired customer notification tokens:', cleanupError.message);
-  }
-  if (result.failureCount > invalidTokenIds.length) {
-    console.error('Some customer order notifications could not be delivered.');
-  }
 }
 
 app.get('/payments/callback', async (req, res) => {

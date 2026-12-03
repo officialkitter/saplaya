@@ -22,3 +22,9 @@ export function siteHref(path = '/') {
   const origin = process.env.NEXT_PUBLIC_MARKET_ORIGIN ? WWW_ORIGIN : '';
   return `${origin}${path}`;
 }
+
+/** Where a notification opens: stored links are Market paths ("/orders?tab=track"). */
+export function notificationHref(link: string | null | undefined) {
+  if (link && link.startsWith('/') && !link.startsWith('//')) return marketHref(link);
+  return marketHref('/notifications');
+}
