@@ -45,6 +45,7 @@ import { locationSearchRouter } from './location-search.js';
 import { publicErrorMessage } from './middleware.js';
 import { createMeRouter } from './me.js';
 import { createListsRouter } from './lists.js';
+import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
 
 const {
@@ -830,6 +831,13 @@ app.use(createMeRouter({
   webSessionSecret: process.env.WEB_SESSION_SECRET,
 }));
 app.use(createListsRouter({ db, requireUser }));
+
+/** Stage 7 minimal in-app notification; replaced by the notification service. */
+const notifyCustomer: NotifyFn = async (userId, message) => {
+  const { error } = await db.from('notifications').insert({ user_id: userId, type: message.type, subject: message.subject, body: message.body, data: { ...message.data, link: message.link } });
+  if (error) console.error('Could not save a customer notification:', error.message);
+};
+app.use(createPlansRouter({ db, requireUser, notify: notifyCustomer, cronSecret: process.env.CRON_SECRET }));
 
 app.get('/health', async (_req, res) => {
   const { error } = await db.from('storefront_products').select('id').limit(0);

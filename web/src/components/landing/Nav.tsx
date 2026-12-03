@@ -9,6 +9,7 @@ import { Logo } from '@/components/ui/Logo';
 import { LinkButton } from '@/components/ui/Button';
 import { AccountControl, BasketButton, CurrencySelect, LocationPin, NotificationBell, OrdersLink } from '@/components/nav/NavActions';
 import { useGlobalMarket } from '@/lib/global-market';
+import { marketHref } from '@/lib/market-brand';
 
 const LINKS = [
   { href: '/how-it-works', label: 'How it works' },
@@ -18,7 +19,7 @@ const LINKS = [
 ];
 
 /** Where the top-bar "Orders" item points on the public site. */
-export const SITE_ORDERS_HREF = '/orders';
+export const SITE_ORDERS_HREF = marketHref('/orders');
 
 export function Nav() {
   const pathname = usePathname();

@@ -39,8 +39,8 @@ export function middleware(request: NextRequest) {
   if (host === MARKET_HOST) return marketHost(request, protocol);
   if (!OFFICIAL_HOSTS.has(host)) return NextResponse.next();
 
-  // The Market lives on app.saplaya.org; keep internal /m links from www working.
-  const marketPath = marketRedirectPath(request.nextUrl.pathname);
+  // Once the Market is live on app.saplaya.org, send internal /m links there. Until then /m serves on www.
+  const marketPath = process.env.NEXT_PUBLIC_MARKET_ORIGIN ? marketRedirectPath(request.nextUrl.pathname) : null;
   if (marketPath) {
     const url = new URL(`https://${MARKET_HOST}${marketPath}`);
     url.search = request.nextUrl.search;

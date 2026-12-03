@@ -11,6 +11,8 @@ import { siteHref } from '@/lib/market-brand';
 import { useMarketPath } from '@/lib/market-base';
 import { harvestedWithinDay } from '@/lib/product-card';
 import { useStorefrontProducts } from '@/lib/storefront';
+import { usePlans } from '@/lib/plans';
+import { CADENCE_LABEL } from '@/lib/plans-model';
 import { storefrontRequest } from '@/lib/storefront-auth';
 
 type LastOrder = { id: string; created_at: string; status: string; order_items: { qty: number; products: { name: string } | null }[] };
@@ -21,7 +23,7 @@ function greeting(hour: number) {
   return 'Good evening';
 }
 
-export function MarketHome({ upcoming }: { upcoming?: React.ReactNode }) {
+export function MarketHome() {
   const { profile, status } = useCustomerSession();
   const { lists } = useLists();
   const market = useGlobalMarket();
@@ -30,6 +32,8 @@ export function MarketHome({ upcoming }: { upcoming?: React.ReactNode }) {
   const [lastOrder, setLastOrder] = useState<LastOrder | null>(null);
   const [now, setNow] = useState(0);
   const { products, loading } = useStorefrontProducts(24, market.location, { fresh: true });
+  const { plans } = usePlans();
+  const nextPlan = plans.filter((plan) => plan.status === 'active').sort((a, b) => a.next_run_on.localeCompare(b.next_run_on))[0];
 
   useEffect(() => {
     setHello(greeting(new Date().getHours()));
@@ -77,7 +81,13 @@ export function MarketHome({ upcoming }: { upcoming?: React.ReactNode }) {
 
         <section className="rounded-3xl border border-line bg-white p-5 shadow-soft">
           <h2 className="flex items-center gap-2 font-display text-lg font-extrabold"><CalendarClock size={19} aria-hidden className="text-leaf" /> Next planned order</h2>
-          {upcoming ?? <p className="mt-2 text-sm text-ink-soft">Plan a delivery for later in the week, or set up a weekly order.</p>}
+          {nextPlan ? (
+            <>
+              <p className="mt-2 font-bold text-ink">{nextPlan.name}</p>
+              <p className="text-sm text-ink-soft">{new Date(`${nextPlan.next_run_on}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })} · {CADENCE_LABEL[nextPlan.cadence]}</p>
+              {nextPlan.last_quote && <p className="text-sm text-ink-soft">Estimated {market.formatPrice(nextPlan.last_quote.total)}</p>}
+            </>
+          ) : <p className="mt-2 text-sm text-ink-soft">Plan a delivery for later in the week, or set up a weekly order.</p>}
           <Link href={marketPath('/orders?tab=plan')} className="mt-4 inline-flex min-h-11 items-center gap-1 font-bold text-leaf-deep">Plan orders <ArrowRight size={16} aria-hidden /></Link>
         </section>
 
