@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { Providers } from '@/components/Providers';
 import { BackToTop } from '@/components/ui/BackToTop';
+import { AssistantWidget } from '@/components/assistant/AssistantWidget';
 import { BRAND_IMAGE, MARKETPLACE_DESCRIPTION } from '@/lib/seo';
 
 const googleSiteVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION;
@@ -49,7 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
-        <Providers>{children}<BackToTop /></Providers>
+        <Providers>{children}<BackToTop /><AssistantWidget /></Providers>
       </body>
     </html>
   );

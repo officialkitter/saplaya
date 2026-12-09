@@ -12,6 +12,7 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@supabase/supabase-js": "^2.45.0",
     "cors": "^2.8.5",
     "country-state-city": "^3.2.1",

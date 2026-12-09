@@ -52,6 +52,9 @@ import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
 import { createNotificationsRouter, createNotifier, firebasePushSender, runProductWatch } from './notify.js';
 import { createPublicFormsRouter } from './public-forms.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { DEFAULT_ASSISTANT_MODEL, sdkStreamingClient } from './assistant/agent.js';
+import { createAssistantRouter, loopbackShopApi } from './assistant/router.js';
 
 const {
   SUPABASE_URL,
@@ -932,6 +935,13 @@ app.use(createProductFeedbackRouter({
   optionalUser: optionalSupabaseUser,
   requireModerator: requirePerm('catalog.manage'),
   ipSalt: process.env.IP_HASH_SALT ?? SUPABASE_SECRET_KEY,
+}));
+app.use(createAssistantRouter({
+  db,
+  requireUser,
+  client: process.env.ANTHROPIC_API_KEY ? sdkStreamingClient(new Anthropic()) : null,
+  model: process.env.ASSISTANT_MODEL?.trim() || DEFAULT_ASSISTANT_MODEL,
+  shopApi: loopbackShopApi(`http://127.0.0.1:${PORT}`),
 }));
 app.use(createPlansRouter({
   db,

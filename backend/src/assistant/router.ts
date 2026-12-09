@@ -1,0 +1,220 @@
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { z } from 'zod';
+import { createRateLimiter } from '../public-forms.js';
+import { contextNote, redactSensitive, runTurn, type BetaMessageParam, type StreamingClient } from './agent.js';
+import { PACKAGE_VALUES, type BasketLine, type MemoryStore, type ShopApi, type ToolState } from './tools.js';
+
+type Middleware = (req: Request, res: Response, next: NextFunction) => unknown;
+type AssistantRequest = Request & { userId?: string; isAnonymous?: boolean };
+
+type Deps = {
+  db: SupabaseClient;
+  requireUser: Middleware;
+  /** Null when no Claude credentials are configured; the assistant then reports itself unavailable. */
+  client: StreamingClient | null;
+  model: string;
+  /** Calls the shop API with the shopper's bearer token. */
+  shopApi: (token: string) => ShopApi;
+  limiter?: (key: string) => { allowed: boolean; retryAfter: number };
+  now?: () => number;
+};
+
+/** Long conversations start fresh instead of growing without bound. */
+const MAX_STORED_MESSAGES = 80;
+const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+export const turnInput = z.object({
+  session_id: z.string().uuid().optional(),
+  text: z.string().trim().min(1).max(1000),
+  language: z.enum(['en', 'sw']).default('en'),
+  memory: z.boolean().default(false),
+  basket: z.array(z.object({
+    product_id: z.string().uuid(),
+    qty: z.number().positive().max(10000),
+    pkg: z.enum(PACKAGE_VALUES).optional(),
+    name: z.string().max(160).optional(),
+    unit: z.string().max(40).optional(),
+  })).max(100).default([]),
+});
+
+type StoredState = { turn?: number; lastQuote?: ToolState['lastQuote'] };
+
+export function createAssistantRouter({ db, requireUser, client, model, shopApi, limiter, now = Date.now }: Deps) {
+  const router = Router();
+  const limit = limiter ?? createRateLimiter({ windowMs: 60_000, perKey: 20, global: 600 });
+  let lastCleanup = 0;
+
+  router.get('/assistant/status', (_req, res) => {
+    res.json({ available: client !== null });
+  });
+
+  router.post('/assistant/turn', requireUser, async (req: AssistantRequest, res) => {
+    if (!client) return res.status(503).json({ error: 'The assistant is not available right now.' });
+    const userId = req.userId!;
+    const rate = limit(userId);
+    if (!rate.allowed) return res.status(429).json({ error: 'Too many messages. Please wait a moment.' });
+    const parsed = turnInput.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid message.' });
+    const input = parsed.data;
+    const token = req.headers.authorization!.replace(/^Bearer\s+/i, '');
+    const signedIn = req.isAnonymous !== true;
+    const memoryEnabled = input.memory && signedIn;
+    const started = now();
+
+    if (started - lastCleanup > 60 * 60 * 1000) {
+      lastCleanup = started;
+      void db.from('assistant_sessions').delete().lt('updated_at', new Date(started - RETENTION_MS).toISOString())
+        .then(({ error }) => { if (error) console.error('Assistant session cleanup failed:', error.message); });
+    }
+
+    let sessionId: string | null = null;
+    let history: BetaMessageParam[] = [];
+    let stored: StoredState = {};
+    if (input.session_id) {
+      const { data, error } = await db.from('assistant_sessions')
+        .select('id, messages, state')
+        .eq('id', input.session_id)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (error) {
+        console.error('Could not load assistant session:', error.message);
+        return res.status(503).json({ error: 'The assistant is not available right now.' });
+      }
+      if (data && Array.isArray(data.messages) && data.messages.length < MAX_STORED_MESSAGES) {
+        sessionId = data.id;
+        history = data.messages as BetaMessageParam[];
+        stored = (data.state ?? {}) as StoredState;
+      }
+    }
+
+    const memory: Record<string, string> = {};
+    if (memoryEnabled) {
+      const { data } = await db.from('assistant_memory').select('key, value').eq('user_id', userId).limit(30);
+      for (const row of data ?? []) memory[row.key] = row.value;
+    }
+    const memoryStore: MemoryStore = {
+      enabled: memoryEnabled,
+      remember: async (key, value) => {
+        const { error } = await db.from('assistant_memory').upsert({ user_id: userId, key, value, updated_at: new Date(now()).toISOString() });
+        if (error) throw new Error(error.message);
+      },
+      forget: async (key) => {
+        let query = db.from('assistant_memory').delete().eq('user_id', userId);
+        if (key) query = query.eq('key', key);
+        const { error } = await query;
+        if (error) throw new Error(error.message);
+      },
+    };
+
+    const heard = redactSensitive(input.text);
+    const basket: BasketLine[] = input.basket.map((line) => ({ ...line }));
+    const state: ToolState = { turn: (stored.turn ?? 0) + 1, basket, lastQuote: stored.lastQuote ?? null, latestUserText: heard };
+    const messages: BetaMessageParam[] = [...history, {
+      role: 'user',
+      content: [
+        { type: 'text', text: contextNote({ basket, signedIn, memoryEnabled, memory, language: input.language, now: new Date(started) }) },
+        { type: 'text', text: heard },
+      ],
+    }];
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    const send = (event: string, data: unknown) => {
+      if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+    const abort = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+
+    send('heard', { text: heard });
+    let firstTextMs: number | null = null;
+    const tools: string[] = [];
+    let stopReason = 'error';
+    let failure: string | null = null;
+    try {
+      const result = await runTurn({
+        client,
+        model,
+        messages,
+        signal: abort.signal,
+        onText: (delta) => {
+          if (firstTextMs === null) firstTextMs = now() - started;
+          send('text', { delta });
+        },
+        tools: {
+          api: shopApi(token),
+          state,
+          memory: memoryStore,
+          emit: (event) => {
+            if (event.type === 'action') tools.push(event.action.type);
+            send(event.type, event.type === 'action' ? event.action : event.card);
+          },
+        },
+      });
+      stopReason = result.stopReason;
+      if (result.stopReason === 'refusal') send('text', { delta: input.language === 'sw' ? 'Samahani, siwezi kusaidia na hilo.' : 'Sorry, I can not help with that.' });
+    } catch (error) {
+      failure = abort.signal.aborted ? 'aborted' : (error instanceof Error ? error.name : 'error');
+      if (!abort.signal.aborted) {
+        console.error('Assistant turn failed:', error instanceof Error ? error.message : error);
+        send('error', { error: input.language === 'sw'
+          ? 'Samahani, msaidizi hapatikani sasa. Unaweza kuendelea kununua kawaida.'
+          : 'Sorry, the assistant is not available right now. You can keep shopping as usual.' });
+      }
+    }
+
+    const savedState: StoredState = { turn: state.turn, lastQuote: state.lastQuote };
+    const record = { user_id: userId, messages, state: savedState, updated_at: new Date(now()).toISOString() };
+    const saved = sessionId
+      ? await db.from('assistant_sessions').update(record).eq('id', sessionId).eq('user_id', userId).select('id').maybeSingle()
+      : await db.from('assistant_sessions').insert(record).select('id').maybeSingle();
+    if (saved.error) console.error('Could not save assistant session:', saved.error.message);
+    const finalId = saved.data?.id ?? sessionId;
+
+    void db.from('assistant_events').insert({
+      session_id: finalId, user_id: userId, first_text_ms: firstTextMs, total_ms: now() - started,
+      tools, stop_reason: stopReason, error: failure,
+    }).then(({ error }) => { if (error) console.error('Could not record assistant metrics:', error.message); });
+
+    send('done', { session_id: finalId });
+    res.end();
+  });
+
+  router.get('/me/assistant/memory', requireUser, async (req: AssistantRequest, res) => {
+    const { data, error } = await db.from('assistant_memory').select('key, value, updated_at').eq('user_id', req.userId!).order('key');
+    if (error) return res.status(500).json({ error: 'Could not load saved preferences.' });
+    res.json({ items: data ?? [] });
+  });
+
+  /** Deletes saved preferences and every stored conversation for this shopper. */
+  router.delete('/me/assistant/memory', requireUser, async (req: AssistantRequest, res) => {
+    const [memory, sessions] = await Promise.all([
+      db.from('assistant_memory').delete().eq('user_id', req.userId!),
+      db.from('assistant_sessions').delete().eq('user_id', req.userId!),
+    ]);
+    if (memory.error || sessions.error) return res.status(500).json({ error: 'Could not delete everything. Please try again.' });
+    res.json({ deleted: true });
+  });
+
+  return router;
+}
+
+/** Shop API client that calls this same server over loopback with the shopper's token. */
+export function loopbackShopApi(baseUrl: string) {
+  return (token: string): ShopApi => async (path, init) => {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method: init?.method ?? 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(init?.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const body = await response.json().catch(() => null);
+    return { status: response.status, body };
+  };
+}
