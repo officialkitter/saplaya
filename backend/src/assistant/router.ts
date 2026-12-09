@@ -27,6 +27,7 @@ const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const turnInput = z.object({
   session_id: z.string().uuid().optional(),
   text: z.string().trim().min(1).max(1000),
+  /** Language the shopper speaks into the microphone. Replies are always in English. */
   language: z.enum(['en', 'sw']).default('en'),
   memory: z.boolean().default(false),
   basket: z.array(z.object({
@@ -155,14 +156,12 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
         },
       });
       stopReason = result.stopReason;
-      if (result.stopReason === 'refusal') send('text', { delta: input.language === 'sw' ? 'Samahani, siwezi kusaidia na hilo.' : 'Sorry, I can not help with that.' });
+      if (result.stopReason === 'refusal') send('text', { delta: 'Sorry, I can not help with that.' });
     } catch (error) {
       failure = abort.signal.aborted ? 'aborted' : (error instanceof Error ? error.name : 'error');
       if (!abort.signal.aborted) {
         console.error('Assistant turn failed:', error instanceof Error ? error.message : error);
-        send('error', { error: input.language === 'sw'
-          ? 'Samahani, msaidizi hapatikani sasa. Unaweza kuendelea kununua kawaida.'
-          : 'Sorry, the assistant is not available right now. You can keep shopping as usual.' });
+        send('error', { error: 'Sorry, the assistant is not available right now. You can keep shopping as usual.' });
       }
     }
 

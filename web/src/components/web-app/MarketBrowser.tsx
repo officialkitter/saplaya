@@ -232,6 +232,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm font-semibold text-ink-soft" aria-live="polite">
               {loading && !products.length ? 'Loading products…' : `${facts.total ?? visible.length} product${(facts.total ?? visible.length) === 1 ? '' : 's'}`}
+              {facts.understood && !loading && <span className="ml-1 font-normal">for <span className="font-bold text-ink">{facts.understood}</span></span>}
               {filtered && <button type="button" onClick={clearAll} className="ml-2 inline-flex items-center gap-1 font-bold text-leaf-deep underline"><X size={14} aria-hidden /> Clear filters</button>}
             </p>
             <label className="flex h-14 items-center gap-3 rounded-xl bg-white px-4 shadow-soft">

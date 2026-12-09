@@ -25,6 +25,8 @@ export type StorefrontPageData = {
   price_range?: { min: number; max: number } | null;
   /** Number of products matching the filters (newer APIs). */
   total?: number;
+  /** Set when the search was typed in another language and matched through its English meaning. */
+  interpretation?: { query: string; terms: string[]; via: string; language?: string } | null;
 };
 
 /** Keeps only well-formed sidebar facts from an API response. */
@@ -36,7 +38,9 @@ export function catalogFacts(data: Partial<StorefrontPageData> | undefined) {
   const range = data?.price_range;
   const priceRange = range && Number.isFinite(range.min) && Number.isFinite(range.max) && range.max >= range.min ? { min: range.min, max: range.max } : null;
   const total = typeof data?.total === 'number' && Number.isFinite(data.total) ? data.total : null;
-  return { counts, priceRange, total };
+  const terms = data?.interpretation?.terms;
+  const understood = Array.isArray(terms) && terms.every((term) => typeof term === 'string') && terms.length ? terms.slice(0, 3).join(', ') : null;
+  return { counts, priceRange, total, understood };
 }
 
 export type StorefrontFilters = {

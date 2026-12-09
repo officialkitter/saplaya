@@ -36,7 +36,7 @@ const PREFS_KEY = 'saplaya.assistant.prefs';
 const copy = {
   en: {
     title: 'Saplaya assistant',
-    hint: 'Tap the mic and say what you need, for example "2 kg tomatoes and a bunch of spinach".',
+    hint: 'Tap the mic and say what you need, for example "2 kg tomatoes and a bunch of spinach". You can speak or type in English, Swahili or your own language; Saplaya answers in English.',
     placeholder: 'Type or tap the mic',
     listening: 'Listening...',
     basket: 'Basket',
@@ -52,25 +52,6 @@ const copy = {
     forget: 'Delete my assistant data',
     privacy: 'Voice is turned into text by your browser. Conversations are deleted after 30 days. Saplaya never asks for your PIN, password or card number.',
     team: 'Talk to the Saplaya team',
-  },
-  sw: {
-    title: 'Msaidizi wa Saplaya',
-    hint: 'Gusa maikrofoni na useme unachohitaji, kwa mfano "nyanya kilo mbili na mchicha fungu moja".',
-    placeholder: 'Andika au gusa maikrofoni',
-    listening: 'Ninasikiliza...',
-    basket: 'Kikapu',
-    empty: 'Kikapu chako kiko tupu.',
-    approx: 'takriban',
-    subtotal: 'Bidhaa',
-    delivery: 'Usafirishaji',
-    total: 'Jumla',
-    yes: 'Ndiyo, endelea',
-    change: 'Badilisha kitu',
-    memory: 'Kumbuka mapendeleo yangu',
-    memoryNote: 'Kwa akaunti zilizoingia tu. Imezimwa mwanzoni.',
-    forget: 'Futa data yangu ya msaidizi',
-    privacy: 'Sauti inabadilishwa kuwa maandishi na kivinjari chako. Mazungumzo yanafutwa baada ya siku 30. Saplaya haitakuuliza PIN, nenosiri wala namba ya kadi.',
-    team: 'Ongea na timu ya Saplaya',
   },
 } as const;
 
@@ -127,7 +108,7 @@ export function AssistantWidget() {
   const abortRef = useRef<AbortController | null>(null);
   const nextId = useRef(1);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const t = copy[language];
+  const t = copy.en;
   const hidden = HIDDEN_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
   const canListen = recognitionConstructor() !== null;
 
@@ -162,9 +143,9 @@ export function AssistantWidget() {
   const say = useCallback((sentence: string) => {
     if (!speak || typeof window === 'undefined' || !('speechSynthesis' in window) || !sentence) return;
     const utterance = new SpeechSynthesisUtterance(sentence);
-    utterance.lang = language === 'sw' ? 'sw-TZ' : 'en-US';
+    utterance.lang = 'en-US';
     window.speechSynthesis.speak(utterance);
-  }, [language, speak]);
+  }, [speak]);
 
   const push = useCallback((entry: NewEntry) => {
     const id = nextId.current++;
@@ -347,10 +328,10 @@ export function AssistantWidget() {
             <header className="flex items-center gap-2 border-b border-line px-4 py-3">
               <span className="grid h-8 w-8 place-items-center rounded-full bg-leaf text-white"><Mic size={16} aria-hidden /></span>
               <h2 className="flex-1 font-display text-base font-extrabold">{t.title}</h2>
-              <div className="flex rounded-full bg-leaf-soft p-0.5 text-xs font-bold" role="group" aria-label="Language">
+              <div className="flex rounded-full bg-leaf-soft p-0.5 text-xs font-bold" role="group" aria-label="Microphone language" title="Language you speak into the microphone">
                 {(['en', 'sw'] as const).map((value) => (
                   <button key={value} type="button" aria-pressed={language === value} onClick={() => setLanguage(value)} className={cn('rounded-full px-2.5 py-1', language === value ? 'bg-leaf text-white' : 'text-leaf-deep')}>
-                    {value === 'en' ? 'EN' : 'SW'}
+                    {value === 'en' ? 'Mic EN' : 'Mic SW'}
                   </button>
                 ))}
               </div>
@@ -396,8 +377,8 @@ export function AssistantWidget() {
                       <div className="flex justify-between text-base font-extrabold"><dt>{t.total}</dt><dd>{formatTZS(card.amount)}</dd></div>
                     </dl>
                     <div className="mt-3 flex gap-2">
-                      <button type="button" disabled={busy} onClick={() => void send(language === 'sw' ? 'Ndiyo' : 'Yes')} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-leaf px-3 py-2 font-bold text-white disabled:opacity-50"><Check size={16} aria-hidden />{t.yes}</button>
-                      <button type="button" disabled={busy} onClick={() => setDraft(language === 'sw' ? 'Nataka kubadilisha ' : 'I want to change ')} className="flex-1 rounded-full border border-line px-3 py-2 font-bold">{t.change}</button>
+                      <button type="button" disabled={busy} onClick={() => void send('Yes')} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-leaf px-3 py-2 font-bold text-white disabled:opacity-50"><Check size={16} aria-hidden />{t.yes}</button>
+                      <button type="button" disabled={busy} onClick={() => setDraft('I want to change ')} className="flex-1 rounded-full border border-line px-3 py-2 font-bold">{t.change}</button>
                     </div>
                   </div>
                 );
@@ -450,7 +431,7 @@ export function AssistantWidget() {
         className={cn('fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex h-14 items-center gap-2 rounded-full pl-4 pr-5 font-bold text-white shadow-[0_10px_24px_-8px_rgba(46,125,50,0.8)] sm:left-6 lg:bottom-8', listening ? 'bg-red-600' : 'bg-leaf hover:bg-leaf-deep')}
       >
         <Mic size={22} aria-hidden className={listening ? 'animate-pulse' : undefined} />
-        <span className="hidden sm:inline">{language === 'sw' ? 'Uliza Saplaya' : 'Ask Saplaya'}</span>
+        <span className="hidden sm:inline">Ask Saplaya</span>
       </motion.button>
     </>
   );

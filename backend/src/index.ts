@@ -52,6 +52,7 @@ import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
 import { createNotificationsRouter, createNotifier, firebasePushSender, runProductWatch } from './notify.js';
 import { createPublicFormsRouter } from './public-forms.js';
+import { createGoogleTranslator, englishName, interpretSearch, type SearchInterpretation } from './multilingual.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { DEFAULT_ASSISTANT_MODEL, sdkStreamingClient } from './assistant/agent.js';
 import { createAssistantRouter, loopbackShopApi } from './assistant/router.js';
@@ -1034,6 +1035,11 @@ app.post('/location/reverse-geocode', async (req, res) => {
   }
 });
 
+/** Google Cloud Translation for searches in languages other than English and Swahili. Off without a key. */
+const searchTranslator = process.env.GOOGLE_TRANSLATE_API_KEY?.trim()
+  ? createGoogleTranslator({ apiKey: process.env.GOOGLE_TRANSLATE_API_KEY.trim() })
+  : null;
+
 app.get('/products', async (req, res) => {
   const filtersSchema = z.object({
     q: z.string().trim().max(100).optional(),
@@ -1117,17 +1123,29 @@ app.get('/products', async (req, res) => {
   const categories = [...new Set(selectedProducts.map(({ product }) => product.category)
     .filter((category): category is string => typeof category === 'string' && category.trim().length > 0))]
     .sort((a, b) => a.localeCompare(b));
-  const results = searchStorefrontProducts(selectedProducts, {
-    query: filters.q,
+  const searchFilters = {
     category: filters.category,
     minPrice: filters.minPrice,
     maxPrice: filters.maxPrice,
     fresh: filters.fresh === 'true',
     sort: filters.sort,
-  });
+  };
+  let results = searchStorefrontProducts(selectedProducts, { ...searchFilters, query: filters.q });
+  let interpretation: SearchInterpretation | null = null;
+  if (filters.q && results.length === 0) {
+    // Nothing matched as typed: try the shopper's words in Swahili or, through Google, any language.
+    const interpreted = await interpretSearch(
+      filters.q,
+      (term) => searchStorefrontProducts(selectedProducts, { ...searchFilters, query: term }),
+      searchTranslator,
+      (listing) => String(listing.product.id),
+    );
+    results = searchStorefrontProducts(interpreted.results, searchFilters);
+    interpretation = interpreted.interpretation;
+  }
   const items = results.slice(page * size, (page + 1) * size).map(({ product, distance }) => ({
     id: product.id,
-    name: product.name,
+    name: englishName(product.name),
     category: product.category ?? '',
     unit: product.unit,
     retail_price: product.retail_price,
@@ -1161,6 +1179,7 @@ app.get('/products', async (req, res) => {
     category_counts: categoryCounts,
     price_range: highestPrice > 0 ? { min: lowestPrice, max: highestPrice } : null,
     total: results.length,
+    interpretation,
   });
 });
 
@@ -1211,7 +1230,7 @@ app.get('/products/:id', async (req, res) => {
   const item = selected.product;
   return res.json({
     id: item.id,
-    name: item.name,
+    name: englishName(item.name),
     category: item.category ?? '',
     unit: item.unit,
     retail_price: item.retail_price,
@@ -1679,7 +1698,10 @@ app.get('/orders', requireUser, async (req: AuthedRequest, res) => {
   if (!req.userId) return res.status(401).json({ error: 'A verified customer identity is required.' });
   const { data, error } = await customerOrders(db, req.userId);
   if (error) return res.status(500).json({ error: 'Could not load order history.' });
-  res.json(data);
+  res.json((data ?? []).map((order) => ({
+    ...order,
+    order_items: (order.order_items ?? []).map((item: any) => (item.products?.name ? { ...item, products: { ...item.products, name: englishName(item.products.name) } } : item)),
+  })));
 });
 
 app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) => {

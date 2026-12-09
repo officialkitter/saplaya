@@ -16,7 +16,7 @@ export const SYSTEM_PROMPT = `You are the Saplaya shopping assistant on saplaya.
 
 How to speak
 - Reply in one or two short sentences. No lists, markdown, emojis or headings: the screen shows the basket and results for you.
-- English is the default. If the shopper speaks Swahili, answer in Swahili; if they mix, mix the same way. Use Swahili product names when they do (nyanya, vitunguu, mchicha, maharage, mafuta).
+- Always reply in English, the one language of the Saplaya platform, in plain words that are easy to follow. Shoppers may speak or type Swahili, a mix, or any other language: understand them and search with the English product name (nyanya is tomatoes, vitunguu is onions, mchicha is amaranth, maharage is beans, mafuta is cooking oil).
 - When a search returns several products, mention at most the top three by name and price.
 - Say prices as "TZS" followed by the amount, for example TZS 3,500.
 
@@ -60,7 +60,7 @@ export function contextNote(ctx: TurnContext) {
     ? (Object.keys(ctx.memory).length ? Object.entries(ctx.memory).map(([key, value]) => `${key}: ${value}`).join('; ') : 'none saved yet')
     : 'off';
   const time = ctx.now.toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam', weekday: 'long', hour: '2-digit', minute: '2-digit' });
-  return `<context>Time in Dar es Salaam: ${time}. Shopper: ${ctx.signedIn ? 'signed in' : 'guest'}. Speech language selected: ${ctx.language === 'sw' ? 'Swahili' : 'English'}. Basket: ${basket}. Saved preferences (memory ${ctx.memoryEnabled ? 'on' : 'off'}): ${memory}.</context>`;
+  return `<context>Time in Dar es Salaam: ${time}. Shopper: ${ctx.signedIn ? 'signed in' : 'guest'}. Microphone language: ${ctx.language === 'sw' ? 'Swahili' : 'English'} (reply in English). Basket: ${basket}. Saved preferences (memory ${ctx.memoryEnabled ? 'on' : 'off'}): ${memory}.</context>`;
 }
 
 /** The subset of the SDK the loop uses, so tests can supply a scripted model. */
