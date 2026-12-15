@@ -16,6 +16,7 @@ import { useStore } from '../store/StoreContext';
 import { colors, radius } from '../theme';
 import type { Product } from '../types';
 import { assistantLanguage, isAssistantProduct, readServerEvents, speechRegion, takeSentences, WAKE_WORD } from '../lib/assistant';
+import { labeledName } from '../lib/variants';
 
 type ConfirmCard = { lines: { name: string; qty: number; unit: string; line_total: number }[]; subtotal: number; delivery_fee: number; amount: number };
 type Entry =
@@ -180,7 +181,7 @@ export default function AssistantScreen({ navigation }: any) {
           memory: false,
           tier: 'standard',
           session_id: sessionId ?? undefined,
-          basket: store.lines.map((line) => ({ product_id: line.product.id, qty: line.qty, name: line.product.name, unit: line.product.unit })),
+          basket: store.lines.map((line) => ({ product_id: line.product.id, qty: line.qty, name: labeledName(line.product), unit: line.product.unit })),
         }),
       });
       if (!response.ok || !response.body) {

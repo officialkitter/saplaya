@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { basketTarget } from '../src/lib/product-card';
-import { drawerDimensions, drawerFor, drawerTitle, drawersComplete, groupProductFamilies, minimumQty, packChoices } from '../src/lib/product-variants';
+import { COLOR_SWATCH, drawerDimensions, drawerFor, labeledName, drawerTitle, drawersComplete, groupProductFamilies, minimumQty, packChoices } from '../src/lib/product-variants';
 import type { ProductVariant, StorefrontProduct } from '../src/lib/storefront-contract';
 
 const family = { id: 'f-apple', name: 'Apple', local_name: 'Tufaha' };
@@ -45,4 +45,15 @@ test('configured packs replace the default sizes and minimums lift the first add
   assert.equal(basketTarget(premium, 0, 'retail'), 2);
   assert.equal(basketTarget(premium, 2, 'retail'), 3);
   assert.equal(basketTarget({ ...premium, stock: 1 }, 0, 'retail'), 0);
+});
+
+test('colour is its own option and shoppers see the clean name with a short label', () => {
+  const red = { ...drawer('6', 'Apple', 2000, { color: 'red', grade: 'A', label: 'Red · Grade A' }) };
+  const mixed = { ...drawer('7', 'Apple', 1800, { color: 'mixed', grade: 'A', label: 'Mixed · Grade A' }) };
+  assert.deepEqual(drawerDimensions([red, mixed]).map((dimension) => dimension.key), ['color']);
+  assert.equal(drawerFor([red, mixed], red, 'color', 'mixed')?.id, '7');
+  assert.equal(drawerTitle(mixed, [red, mixed]), 'Mixed colours');
+  assert.equal(labeledName(red), 'Apple (Red · Grade A)');
+  assert.equal(labeledName({ name: 'Salt', variant: undefined }), 'Salt');
+  assert.ok(COLOR_SWATCH.mixed.includes('gradient'));
 });

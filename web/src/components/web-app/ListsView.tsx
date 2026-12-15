@@ -1,5 +1,6 @@
 'use client';
 
+import { labeledName } from '@/lib/product-variants';
 import { AnimatePresence, Reorder, motion, useDragControls } from 'framer-motion';
 import Link from 'next/link';
 import { Copy, GripVertical, Heart, ListPlus, Loader2, MessageCircle, Pencil, Plus, Share2, ShoppingBasket, Trash2, X } from 'lucide-react';
@@ -132,7 +133,7 @@ function AddItemForm({ list }: { list: ShoppingList }) {
           {results.map((product) => (
             <li key={product.id}>
               <button type="button" onClick={() => { addProduct(list.id, product, Number(qty) > 0 ? Number(qty) : 1); setText(''); }} className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-left text-sm hover:bg-leaf-soft">
-                <span className="font-bold text-ink">{product.name}</span><span className="text-ink-mute">{product.category} · per {product.unit}</span>
+                <span className="font-bold text-ink">{labeledName(product)}</span><span className="text-ink-mute">{product.category} · per {product.unit}</span>
               </button>
             </li>
           ))}

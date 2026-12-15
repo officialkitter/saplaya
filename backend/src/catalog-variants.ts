@@ -12,6 +12,7 @@ export const SIZE_CLASS_IDS = ['small', 'medium', 'large'] as const;
 export const CULTIVATION_IDS = ['organic', 'conventional'] as const;
 export const CONDITION_IDS = ['fresh', 'dried'] as const;
 export const PACK_KINDS = ['piece', 'bundle', 'weight'] as const;
+export const COLOR_IDS = ['red', 'green', 'yellow', 'orange', 'purple', 'white', 'black', 'brown', 'mixed'] as const;
 
 export const packOptionSchema = z.object({
   label: z.string().trim().min(1).max(32),
@@ -20,12 +21,13 @@ export const packOptionSchema = z.object({
 });
 export type PackOption = z.infer<typeof packOptionSchema>;
 
-export const VARIANT_COLUMNS = 'id, price_approved, family_id, variety, tier, grade, origin, size_class, cultivation, condition, min_order_qty, pack_options';
+export const VARIANT_COLUMNS = 'id, price_approved, family_id, color, variety, tier, grade, origin, size_class, cultivation, condition, min_order_qty, pack_options';
 
 export type CatalogVariantRow = {
   id: string;
   price_approved?: boolean | null;
   family_id: string | null;
+  color?: string | null;
   variety: string | null;
   tier: string | null;
   grade: string | null;
@@ -41,6 +43,9 @@ export type FamilyRow = { id: string; name: string; local_name: string | null; c
 
 export type PublicVariant = {
   family: { id: string; name: string; local_name: string | null } | null;
+  /** Short description of this option, e.g. "Red · Grade A"; empty when there is nothing to tell. */
+  label: string;
+  color: string | null;
   variety: string | null;
   tier: string | null;
   grade: string | null;
@@ -73,6 +78,8 @@ export function publicVariant(row: CatalogVariantRow | null | undefined, family:
   if (!row) return null;
   const variant: PublicVariant = {
     family: family ? { id: family.id, name: family.name, local_name: family.local_name ?? null } : null,
+    label: '',
+    color: row.color ?? null,
     variety: row.variety ?? null,
     tier: row.tier ?? null,
     grade: row.grade ?? null,
@@ -83,9 +90,32 @@ export function publicVariant(row: CatalogVariantRow | null | undefined, family:
     min_order_qty: minimumOf(row),
     packs: parsePackOptions(row.pack_options),
   };
+  variant.label = variantLabel(variant);
   const empty = !variant.family && !variant.variety && !variant.tier && !variant.grade && !variant.origin
     && !variant.size_class && !variant.cultivation && !variant.condition && variant.min_order_qty === null && !variant.packs.length;
   return empty ? null : variant;
+}
+
+const TITLE: Record<string, string> = {
+  essential: 'Essential', classic: 'Classic', premium: 'Premium', small: 'Small', medium: 'Medium', large: 'Large',
+};
+const capital = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+
+/** "Red · Ripe · Premium · Grade A · Large · From Bukoba", in a fixed order. */
+export function variantLabel(variant: Pick<PublicVariant, 'color' | 'variety' | 'tier' | 'grade' | 'size_class' | 'origin'>): string {
+  return [
+    variant.color ? capital(variant.color) : null,
+    variant.variety,
+    variant.tier ? TITLE[variant.tier] ?? capital(variant.tier) : null,
+    variant.grade ? `Grade ${variant.grade}` : null,
+    variant.size_class ? TITLE[variant.size_class] ?? capital(variant.size_class) : null,
+    variant.origin ? `From ${variant.origin}` : null,
+  ].filter(Boolean).join(' · ');
+}
+
+/** The name shoppers see: the family name ("Apple") when the product has one. */
+export function displayName(rawEnglishName: string, variant: PublicVariant | null): string {
+  return variant?.family?.name ?? rawEnglishName;
 }
 
 /** Minimum line value per tier in TZS, from platform_settings.tier_min_order_value. */
@@ -138,6 +168,7 @@ export function familyMatchesQuery(family: Pick<FamilyRow, 'name' | 'local_name'
 
 export const variantUpdateSchema = z.object({
   family_id: z.string().uuid().nullable(),
+  color: z.enum(COLOR_IDS).nullable(),
   variety: z.string().trim().min(1).max(40).nullable(),
   tier: z.enum(TIER_IDS).nullable(),
   grade: z.enum(GRADE_IDS).nullable(),

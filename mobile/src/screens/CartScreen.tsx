@@ -11,6 +11,7 @@ import CelebrationModal from '../components/CelebrationModal';
 import AssistantLauncher from '../components/AssistantLauncher';
 import type { CartLine } from '../types';
 import ProductImage from '../components/ProductImage';
+import { optionLabel } from '../lib/variants';
 
 export default function CartScreen({ navigation }: any) {
   const { lines, setQty, subtotal, priceOf, tierOf, mode, baseMode } = useStore();
@@ -75,6 +76,7 @@ export default function CartScreen({ navigation }: any) {
             />
             <View style={{ flex: 1, marginLeft: 12 }}>
               <Text style={styles.name} numberOfLines={1}>{item.product.name}</Text>
+              {optionLabel(item.product) ? <Text style={styles.option} numberOfLines={1}>{optionLabel(item.product)}</Text> : null}
               <Text style={[styles.price, { color: tierTheme.accent }]}>
                 {priceOf(item.product, item.qty) === null ? 'Price confirmed at checkout' : formatPrice((priceOf(item.product, item.qty) ?? 0) * item.qty)}
               </Text>
@@ -170,6 +172,7 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', backgroundColor: colors.white, borderRadius: radius.md, padding: 10, marginBottom: 12 },
   thumb: { width: 84, height: 84, borderRadius: radius.sm, backgroundColor: colors.line },
   name: { fontSize: 17, fontWeight: '800', color: colors.ink },
+  option: { fontSize: 13, fontWeight: '700', color: colors.muted },
   price: { fontSize: 16, fontWeight: '800', color: colors.green, marginTop: 2 },
   tierLabel: { color: colors.green, fontWeight: '800', fontSize: 12, marginTop: 3 },
   bulkTier: { color: colors.bulk },

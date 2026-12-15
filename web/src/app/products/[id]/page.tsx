@@ -22,8 +22,7 @@ import {
   pickFeatured,
   siblingGrades,
   sizeAllowed,
-  sizeOptions,
-} from '@/lib/product-variants';
+  sizeOptions, labeledName } from '@/lib/product-variants';
 import { publicMetadata, SITE_URL } from '@/lib/seo';
 import { catalogFacts, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront-contract';
 import {
@@ -53,8 +52,8 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
   try {
     const product = await fetchStorefrontProduct(id);
     return publicMetadata({
-      title: productTitle(product.name),
-      description: productDescription(product.name),
+      title: productTitle(labeledName(product)),
+      description: productDescription(labeledName(product)),
       pathname,
       image: product.image_url ?? '/saplaya-icon.png',
       imageAlt: product.name,
@@ -86,7 +85,7 @@ function describe(product: StorefrontProduct) {
   const smallest = sizeOptions(product.unit).find((size) => sizeAllowed(size.qty, product.retail_price));
   const premium = PACKAGES.premium.features.map((key) => PACKAGE_FEATURES.find((feature) => feature.key === key)?.label.toLocaleLowerCase()).filter(Boolean);
   return [
-    `${product.name} is sold by the ${product.unit} from Saplaya partner farms${harvested ? ` and was harvested on ${harvested}` : ''}. ${product.stock.toLocaleString('en')} ${product.unit} is available right now.`,
+    `${labeledName(product)} is sold by the ${product.unit} from Saplaya partner farms${harvested ? ` and was harvested on ${harvested}` : ''}. ${product.stock.toLocaleString('en')} ${product.unit} is available right now.`,
     `Buy ${smallest ? `from ${smallest.label}` : 'small amounts'} for your kitchen, or buy in volume: wholesale pricing starts at ${Math.max(1, product.wholesale_min_qty)} ${product.unit}. Each order line starts from ${tzs(MIN_LINE_TOTAL_TZS)}.`,
     `Choose how it is packed. Essential is our standard packing at the normal price, Classic adds hand-sorting and a sturdy crate, and Premium includes everything: ${premium.join(', ')}.`,
     ...(grade ? [`This listing is Grade ${grade}. When other grades of the same produce are in stock you can switch between them above.`] : []),
@@ -170,7 +169,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
   });
   // With a catalog family, every drawer is an option (this listing stands for its own drawer).
   const grades = family?.drawers.length
-    ? [product, ...family.drawers.filter((drawer) => drawer.id !== product.id && drawer.name !== product.name)]
+    ? [product, ...family.drawers.filter((drawer) => drawer.id !== product.id)]
     : [product, ...otherGrades].sort((a, b) => (gradeLabel(a.name) ?? 'Z').localeCompare(gradeLabel(b.name) ?? 'Z'));
   const gradeIds = new Set(grades.map((item) => item.id));
   const relatedPool = [...(sameCategory?.items ?? []), ...(catalog?.items ?? [])];
@@ -186,8 +185,8 @@ export default async function ProductPage({ params }: ProductPageProps) {
   const structuredData = {
     '@context': 'https://schema.org',
     '@type': 'Product',
-    name: product.name,
-    description: productDescription(product.name),
+    name: labeledName(product),
+    description: productDescription(labeledName(product)),
     image: product.image_url ? [product.image_url] : [`${SITE_URL}/saplaya-icon.png`],
     category: product.category,
     sku: product.id,
@@ -206,7 +205,7 @@ export default async function ProductPage({ params }: ProductPageProps) {
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home', item: SITE_URL },
       { '@type': 'ListItem', position: 2, name: 'Market', item: new URL(marketLink, SITE_URL).toString() },
-      { '@type': 'ListItem', position: 3, name: product.name, item: productUrl },
+      { '@type': 'ListItem', position: 3, name: labeledName(product), item: productUrl },
     ],
   };
 

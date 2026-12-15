@@ -21,6 +21,9 @@ export type Product = {
 
 export type ProductVariant = {
   family: { id: string; name: string; local_name: string | null } | null;
+  /** Short description of this option, e.g. "Red · Grade A". */
+  label?: string;
+  color?: 'red' | 'green' | 'yellow' | 'orange' | 'purple' | 'white' | 'black' | 'brown' | 'mixed' | null;
   variety: string | null;
   tier: 'essential' | 'classic' | 'premium' | null;
   grade: 'A' | 'B' | 'C' | null;

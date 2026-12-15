@@ -1,5 +1,6 @@
 'use client';
 
+import { labeledName } from '@/lib/product-variants';
 import { AnimatePresence, motion } from 'framer-motion';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -133,7 +134,7 @@ function PlanBuilder({ open, onClose, options, initial, api }: { open: boolean; 
 
   const items: PlanItem[] = useMemo(() => {
     if (source === 'plan' && initial) return initial.items;
-    if (source === 'basket') return lines.map((line) => ({ product_id: line.product.id, name: line.product.name, qty: line.qty, unit: line.product.unit }));
+    if (source === 'basket') return lines.map((line) => ({ product_id: line.product.id, name: labeledName(line.product), qty: line.qty, unit: line.product.unit }));
     return (lists.find((list) => list.id === source)?.items ?? []).filter((item) => !item.checked).map((item) => ({ product_id: item.product_id, name: item.name, qty: item.qty, unit: item.unit }));
   }, [source, initial, lines, lists]);
 

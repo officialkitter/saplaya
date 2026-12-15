@@ -10,7 +10,7 @@ import { useStorefrontCart } from '@/lib/cart';
 import { useLists } from '@/lib/lists';
 import { listContainsProduct } from '@/lib/lists-model';
 import { basketTarget, cardDescription } from '@/lib/product-card';
-import { productGrade } from '@/lib/product-variants';
+import { optionLabel, productGrade } from '@/lib/product-variants';
 import type { StorefrontProduct } from '@/lib/storefront';
 import { useDismiss } from '@/lib/use-dismiss';
 import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
@@ -236,6 +236,9 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
         <h3 className="line-clamp-2 break-words font-display text-[15px] font-extrabold leading-snug text-ink [overflow-wrap:anywhere] sm:text-base">
           <Link href={href} tabIndex={-1} className="hover:text-leaf-deep">{product.name}</Link>
         </h3>
+        {variants && variants.length > 0
+          ? <p className="text-xs font-bold text-leaf-deep">{variants.length + 1} options</p>
+          : optionLabel(product) ? <p className="line-clamp-1 text-xs font-bold text-ink-soft">{optionLabel(product)}</p> : null}
         <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 font-display text-base font-extrabold" style={{ color: theme.accent }}>
           {price === null ? 'Price at checkout' : market.formatPrice(price)}
           <span className="font-sans text-xs font-semibold text-ink-mute">/ {product.unit}</span>
@@ -245,7 +248,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
         </p>
         <p className="mt-1 line-clamp-2 text-xs text-ink-soft">
           {fresh && <Sprout size={12} aria-hidden className="mr-1 inline text-leaf-deep" />}
-          {grades.length > 1 ? `Grades ${[...grades].sort().join(', ')}. ` : ''}
+          {grades.length > 1 ? `Grades ${[...new Set(grades)].sort().join(', ')}. ` : ''}
           {cardDescription(product, fresh)}
           {` Wholesale from ${minimum} ${product.unit}.`}
         </p>

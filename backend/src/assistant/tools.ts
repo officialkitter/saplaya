@@ -192,10 +192,16 @@ export function isExplicitYes(text: string) {
 
 const money = (value: unknown) => Math.round(Number(value) || 0);
 
+/** "Apple (Red · Grade A)": the product name with its option, so lines stay distinguishable. */
+function labeledName(product: any) {
+  const label = typeof product?.variant?.label === 'string' ? product.variant.label : '';
+  return label ? `${product.name} (${label})` : String(product?.name ?? '');
+}
+
 function productSummary(product: any) {
   return {
     id: product.id,
-    name: product.name,
+    name: labeledName(product),
     category: product.category || undefined,
     unit: product.unit,
     price_tzs: money(product.retail_price),
@@ -210,7 +216,7 @@ function productSummary(product: any) {
 function variantSummary(variant: any) {
   if (!variant || typeof variant !== 'object') return {};
   const options = Object.fromEntries(Object.entries({
-    family: variant.family?.name, variety: variant.variety, class: variant.tier, grade: variant.grade, origin: variant.origin,
+    family: variant.family?.name, color: variant.color, variety: variant.variety, class: variant.tier, grade: variant.grade, origin: variant.origin,
     size: variant.size_class, cultivation: variant.cultivation, condition: variant.condition,
   }).filter(([, value]) => typeof value === 'string' && value));
   const packs = Array.isArray(variant.packs) ? variant.packs.map((pack: any) => ({ label: pack.label, qty: Number(pack.qty) })) : [];
@@ -312,9 +318,9 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       }
       const belowMinimum = minimumFailure(product, next);
       if (belowMinimum) return belowMinimum;
-      upsertLine(state, { product_id: product.id, qty: next, pkg: input.package ?? state.basket.find((line) => line.product_id === product.id)?.pkg, name: product.name, unit: product.unit });
+      upsertLine(state, { product_id: product.id, qty: next, pkg: input.package ?? state.basket.find((line) => line.product_id === product.id)?.pkg, name: labeledName(product), unit: product.unit });
       ctx.emit({ type: 'action', action: { type: 'add', product: basketProduct(product), qty: input.qty, ...(input.package ? { pkg: input.package } : {}) } });
-      return json({ added: { name: product.name, qty: input.qty, unit: product.unit, price_tzs: money(product.retail_price), package: input.package ?? 'essential' }, basket_qty_now: next });
+      return json({ added: { name: labeledName(product), qty: input.qty, unit: product.unit, price_tzs: money(product.retail_price), package: input.package ?? 'essential' }, basket_qty_now: next });
     }
     case 'set_quantity': {
       const line = state.basket.find((item) => item.product_id === input.product_id);

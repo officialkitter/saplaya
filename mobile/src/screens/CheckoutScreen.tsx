@@ -22,6 +22,7 @@ import { API_URL } from '../lib/supabase';
 import { availableDailyDeliveryWindows, dailyDeliveryDay } from '../lib/delivery-time';
 import CountryCodePicker from '../components/CountryCodePicker';
 import { orderMode } from '../lib/volume';
+import { labeledName } from '../lib/variants';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -382,7 +383,7 @@ export default function CheckoutScreen({ navigation }: any) {
       items.push({
         qty: line.qty,
         unit_price: priced.unit_price,
-        products: { name: line.product.name, unit: line.product.unit, image_url: line.product.image_url },
+        products: { name: labeledName(line.product), unit: line.product.unit, image_url: line.product.image_url },
       });
     }
     return items;
@@ -633,7 +634,7 @@ export default function CheckoutScreen({ navigation }: any) {
               ?? priceOf(line.product, line.qty);
             return (
               <View key={line.product.id} style={styles.orderLine}>
-                <Text style={styles.orderName}>{line.qty} × {line.product.name}</Text>
+                <Text style={styles.orderName}>{line.qty} × {labeledName(line.product)}</Text>
                 <Text style={[styles.orderPrice, { color: tierTheme.accent }]}>{unitPrice === null ? 'Confirmed at checkout' : formatTZS(unitPrice * line.qty)}</Text>
               </View>
             );

@@ -6,6 +6,7 @@ import { useGlobalMarket } from '@/lib/global-market';
 import { harvestedWithinDay } from '@/lib/product-card';
 import { drawerDimensions, drawerTitle, drawerValue, drawerValueLabel, type DrawerDimension } from '@/lib/product-variants';
 import type { StorefrontProduct } from '@/lib/storefront-contract';
+import { ColorDot } from './ColorDot';
 import { ProductCard } from './ProductCard';
 
 /** Every drawer of a cabinet, narrowed by its options (variety, class, grade, origin…). */
@@ -38,9 +39,9 @@ export function FamilyDrawers({ drawers }: { drawers: StorefrontProduct[] }) {
                         if (active) delete next[dimension.key]; else next[dimension.key] = value;
                         return next;
                       })}
-                      className={`min-h-10 rounded-full border-2 px-4 text-sm font-extrabold transition ${active ? 'border-leaf bg-leaf text-white' : 'border-line bg-white text-ink hover:border-leaf'}`}
+                      className={`inline-flex min-h-10 items-center rounded-full border-2 px-4 text-sm font-extrabold transition ${active ? 'border-leaf bg-leaf text-white' : 'border-line bg-white text-ink hover:border-leaf'}`}
                     >
-                      {drawerValueLabel(dimension.key, value)}
+                      {dimension.key === 'color' && <ColorDot color={value} />}{drawerValueLabel(dimension.key, value)}
                     </button>
                   );
                 })}
@@ -66,7 +67,7 @@ export function FamilyDrawers({ drawers }: { drawers: StorefrontProduct[] }) {
             <li key={drawer.id} className="space-y-2">
               <ProductCard product={drawer} fresh={harvestedWithinDay(drawer, now)} priority={index < 3} sizes="(max-width: 1279px) 50vw, 30vw" />
               <p className="px-1 text-sm">
-                <span className="block font-extrabold text-ink">{drawerTitle(drawer, drawers) || drawer.name}</span>
+                <span className="flex items-center font-extrabold text-ink"><ColorDot color={drawer.variant?.color} />{drawerTitle(drawer, drawers) || drawer.variant?.label || `per ${drawer.unit}`}</span>
                 <span className="font-semibold text-ink-soft">{formatPrice(drawer.retail_price)} / {drawer.unit}</span>
                 {drawer.variant?.min_order_qty ? <span className="block text-xs font-bold text-ink-mute">Minimum {drawer.variant.min_order_qty} {drawer.unit}</span> : null}
               </p>

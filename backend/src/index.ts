@@ -59,7 +59,7 @@ import { DEFAULT_ASSISTANT_MODEL, sdkStreamingClient } from './assistant/agent.j
 import { createAssistantRouter, loopbackShopApi } from './assistant/router.js';
 import { DEFAULT_GEMINI_FALLBACKS, DEFAULT_GEMINI_MODEL } from './assistant/gemini.js';
 import {
-  VARIANT_COLUMNS, familyMatchesQuery, familySchema, minimumOf, minimumProblem, publicVariant, tierMinimumsFrom, variantUpdateSchema,
+  VARIANT_COLUMNS, displayName, familyMatchesQuery, familySchema, minimumOf, minimumProblem, publicVariant, tierMinimumsFrom, variantUpdateSchema,
   type CatalogVariantRow, type FamilyRow,
 } from './catalog-variants.js';
 
@@ -1166,7 +1166,8 @@ app.get('/products', async (req, res) => {
   const cabinets = matchedFamilies.flatMap((family) => {
     const drawers = selectedProducts.filter(({ product }) => product.catalog_product_id
       && catalogById.get(product.catalog_product_id)?.family_id === family.id);
-    if (!drawers.length) return [];
+    // A family with one option is just a product; no need for a separate card.
+    if (drawers.length < 2) return [];
     const cheapest = drawers.reduce((best, current) => (Number(current.product.retail_price) < Number(best.product.retail_price) ? current : best));
     return [{
       id: family.id,
@@ -1233,7 +1234,8 @@ app.get('/products', async (req, res) => {
 function storefrontItem(product: Record<string, any>, distance: number | null, variant: ReturnType<typeof publicVariant>) {
   return {
     id: product.id,
-    name: englishName(product.name),
+    // Only the product's name ("Apple"); class, grade, colour and the rest travel in variant.
+    name: displayName(englishName(product.name), variant),
     category: product.category ?? '',
     unit: product.unit,
     retail_price: product.retail_price,
@@ -3615,7 +3617,7 @@ app.patch('/admin/catalog/:id/variant', requirePerm('catalog.manage'), async (re
     return res.status(400).json({ error: parsed.success ? 'Invalid catalog product ID.' : parsed.error.flatten() });
   }
   const { data, error } = await db.from('catalog_products')
-    .update(parsed.data).eq('id', id.data).select('id, name, unit, family_id, variety, tier, grade, origin, size_class, cultivation, condition, min_order_qty, pack_options').maybeSingle();
+    .update(parsed.data).eq('id', id.data).select('id, name, unit, family_id, color, variety, tier, grade, origin, size_class, cultivation, condition, min_order_qty, pack_options').maybeSingle();
   if (error) {
     if (error.code === '23503') return res.status(400).json({ error: 'That product family does not exist.' });
     console.error('Could not update drawer settings:', error.message);

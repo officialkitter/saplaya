@@ -148,9 +148,10 @@ export function packChoices(product: Pick<StorefrontProduct, 'unit' | 'variant'>
   return packs.length ? packs.map((pack) => ({ qty: pack.qty, label: pack.label })) : sizeOptions(product.unit);
 }
 
-export type DrawerDimension = 'variety' | 'tier' | 'grade' | 'origin' | 'size_class' | 'cultivation' | 'condition';
+export type DrawerDimension = 'color' | 'variety' | 'tier' | 'grade' | 'origin' | 'size_class' | 'cultivation' | 'condition';
 
 export const DRAWER_DIMENSIONS: { key: DrawerDimension; label: string }[] = [
+  { key: 'color', label: 'Colour' },
   { key: 'variety', label: 'Variety' },
   { key: 'tier', label: 'Class' },
   { key: 'grade', label: 'Grade' },
@@ -164,7 +165,25 @@ const VALUE_LABELS: Record<string, string> = {
   essential: 'Essential', classic: 'Classic', premium: 'Premium',
   small: 'Small', medium: 'Medium', large: 'Large',
   organic: 'Organic', conventional: 'Conventional', fresh: 'Fresh', dried: 'Dried',
+  red: 'Red', green: 'Green', yellow: 'Yellow', orange: 'Orange', purple: 'Purple', white: 'White', black: 'Black', brown: 'Brown', mixed: 'Mixed colours',
 };
+
+/** Colour dot for colour options; "mixed" shows the colours together. */
+export const COLOR_SWATCH: Record<string, string> = {
+  red: '#C62828', green: '#2E7D32', yellow: '#FFD54F', orange: '#EF6C00', purple: '#6A1B9A', white: '#FFFFFF', black: '#212121', brown: '#6D4C41',
+  mixed: 'conic-gradient(#C62828 0 33%, #2E7D32 0 66%, #FFD54F 0)',
+};
+
+/** The option in a few words, e.g. "Red · Grade A"; empty for a product without options. */
+export function optionLabel(product: Pick<StorefrontProduct, 'variant'>): string {
+  return product.variant?.label ?? '';
+}
+
+/** "Apple (Red · Grade A)" where one line has to say everything (assistant, lists, page titles). */
+export function labeledName(product: Pick<StorefrontProduct, 'name' | 'variant'>): string {
+  const label = optionLabel(product);
+  return label ? `${product.name} (${label})` : product.name;
+}
 
 export function drawerValue(product: Pick<StorefrontProduct, 'name' | 'variant'>, key: DrawerDimension): string | null {
   if (key === 'grade') return productGrade(product);

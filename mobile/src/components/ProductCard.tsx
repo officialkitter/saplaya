@@ -10,6 +10,7 @@ import { useCurrency } from '../lib/currency';
 import { quickAddQuantity } from '../lib/volume';
 import { useFly } from '../store/FlyContext';
 import ProductImage from './ProductImage';
+import { optionLabel } from '../lib/variants';
 
 export default function ProductCard({ product, index, wide, onPress }: { product: Product; index: number; wide?: boolean; onPress: () => void }) {
   const [revealed, setRevealed] = useState(false);
@@ -53,7 +54,7 @@ export default function ProductCard({ product, index, wide, onPress }: { product
             style={styles.body}
           >
             <Text numberOfLines={2} style={styles.name}>{product.name}</Text>
-            <Text style={styles.description}>{product.category} · sold per {product.unit}</Text>
+            <Text style={styles.description}>{optionLabel(product) || product.category} · sold per {product.unit}</Text>
             <Text style={[styles.price, { color: tierTheme.accent }]}>
               {price === null ? 'Confirmed at checkout' : formatPrice(price)}
               <Text style={styles.unit}> / {product.unit}</Text>

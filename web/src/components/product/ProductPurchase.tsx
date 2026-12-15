@@ -23,10 +23,10 @@ import {
   packagedUnitPrice,
   productGrade,
   sizeAllowed,
-  type PackageId,
-} from '@/lib/product-variants';
+  type PackageId, optionLabel } from '@/lib/product-variants';
 import type { StorefrontProduct } from '@/lib/storefront-contract';
 import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
+import { ColorDot } from './ColorDot';
 import { Stars } from './Stars';
 
 function formatQty(qty: number) {
@@ -62,7 +62,6 @@ export function ProductPurchase({ product, grades, rating }: {
   const complete = useMemo(() => drawersComplete(grades), [grades]);
   const dimensions = useMemo(() => (family && complete ? drawerDimensions(grades) : []), [complete, family, grades]);
   const facts = [
-    product.variant?.origin ? `From ${product.variant.origin}` : null,
     product.variant?.cultivation ? drawerValueLabel('cultivation', product.variant.cultivation) : null,
     product.variant?.condition ? drawerValueLabel('condition', product.variant.condition) : null,
   ].filter(Boolean).join(' · ');
@@ -93,6 +92,11 @@ export function ProductPurchase({ product, grades, rating }: {
         {product.category}
       </Link>
       <h1 className="mt-1 font-display text-2xl font-extrabold text-ink sm:text-3xl">{product.name}</h1>
+      {optionLabel(product) && (
+        <p className="mt-1 flex items-center text-base font-bold text-ink-soft">
+          <ColorDot color={product.variant?.color} />{optionLabel(product)}
+        </p>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
         {rating && rating.count > 0 ? (
           <a href="#reviews" className="inline-flex items-center gap-2 font-bold text-ink-soft hover:text-leaf-deep">
@@ -128,12 +132,13 @@ export function ProductPurchase({ product, grades, rating }: {
               {dimension.values.map((value) => {
                 const target = drawerFor(grades, product, dimension.key, value);
                 const label = drawerValueLabel(dimension.key, value);
+                const dot = dimension.key === 'color' ? <ColorDot color={value} /> : null;
                 if (value === currentValue) {
-                  return <span key={value} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{label}</span>;
+                  return <span key={value} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{dot}{label}</span>;
                 }
                 return target ? (
                   <Link key={value} href={`/products/${encodeURIComponent(target.id)}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink hover:border-leaf">
-                    {label}
+                    {dot}{label}
                     <span className="ml-2 font-semibold text-ink-mute">{formatPrice(target.retail_price)}</span>
                   </Link>
                 ) : null;
@@ -148,12 +153,12 @@ export function ProductPurchase({ product, grades, rating }: {
           <legend className="text-sm font-extrabold text-ink">Options</legend>
           <div className="mt-2 flex flex-wrap gap-2">
             {grades.map((option) => {
-              const label = drawerTitle(option, grades) || option.name;
+              const label = drawerTitle(option, grades) || optionLabel(option) || `per ${option.unit}`;
               return option.id === product.id ? (
-                <span key={option.id} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{label}</span>
+                <span key={option.id} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white"><ColorDot color={option.variant?.color} />{label}</span>
               ) : (
                 <Link key={option.id} href={`/products/${encodeURIComponent(option.id)}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink hover:border-leaf">
-                  {label}
+                  <ColorDot color={option.variant?.color} />{label}
                   <span className="ml-2 font-semibold text-ink-mute">{formatPrice(option.retail_price)} / {option.unit}</span>
                 </Link>
               );

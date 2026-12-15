@@ -67,3 +67,12 @@ test('drawer settings reject repeated pack sizes and unknown grades', () => {
   assert.equal(variantUpdateSchema.safeParse({ pack_options: [{ label: '5', qty: 5, kind: 'bundle' }, { label: 'five', qty: 5, kind: 'bundle' }] }).success, false);
   assert.equal(variantUpdateSchema.safeParse({ grade: 'A', min_order_qty: 10, pack_options: [{ label: 'Fungu of 10', qty: 10, kind: 'bundle' }] }).success, true);
 });
+
+test('shoppers see only the family name, with options in a short label', async () => {
+  const { displayName, variantLabel } = await import('../src/catalog-variants.js');
+  const variant = publicVariant({ ...row, variety: null, color: 'red', tier: 'premium', grade: 'A', origin: 'Bukoba' }, { id: 'f1', name: 'Apple', local_name: 'Tufaha' });
+  assert.equal(displayName('Apple, Red - Grade A', variant), 'Apple');
+  assert.equal(variant?.label, 'Red · Premium · Grade A · From Bukoba');
+  assert.equal(displayName('Basil', null), 'Basil');
+  assert.equal(variantLabel({ color: 'mixed', variety: 'Ripe', tier: null, grade: null, size_class: 'large', origin: null }), 'Mixed · Ripe · Large');
+});

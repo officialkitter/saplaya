@@ -9,7 +9,7 @@ import { useCustomerSession } from '@/lib/customer-session';
 import { useGlobalMarket } from '@/lib/global-market';
 import { cn, formatTZS } from '@/lib/format';
 import { usePackagePercentages } from '@/lib/packages';
-import { isPackageId } from '@/lib/product-variants';
+import { isPackageId, labeledName } from '@/lib/product-variants';
 import { isStorefrontProduct } from '@/lib/storefront';
 import { getCheckoutToken } from '@/lib/storefront-auth';
 import { IntelligenceMark } from './IntelligenceMark';
@@ -281,7 +281,7 @@ export function AssistantWidget() {
           memory,
           ...(tiers.length ? { tier } : {}),
           session_id: window.sessionStorage.getItem(SESSION_KEY) ?? undefined,
-          basket: cart.lines.map((line) => ({ product_id: line.product.id, qty: line.qty, ...(line.pkg ? { pkg: line.pkg } : {}), name: line.product.name, unit: line.product.unit })),
+          basket: cart.lines.map((line) => ({ product_id: line.product.id, qty: line.qty, ...(line.pkg ? { pkg: line.pkg } : {}), name: labeledName(line.product), unit: line.product.unit })),
         }),
       });
       if (!response.ok || !response.body) {
@@ -613,7 +613,7 @@ export function AssistantWidget() {
             {cart.lines.length > 0 && (
               <p className="flex items-center gap-1.5 truncate border-t border-line px-4 py-2 text-xs text-ink-soft">
                 <ShoppingBasket size={14} aria-hidden className="shrink-0 text-ink" />
-                <span className="truncate">{cart.lines.slice(0, 3).map((line) => `${line.qty} ${line.product.unit} ${line.product.name}`).join(', ')}{cart.lines.length > 3 ? ` +${cart.lines.length - 3}` : ''}</span>
+                <span className="truncate">{cart.lines.slice(0, 3).map((line) => `${line.qty} ${line.product.unit} ${labeledName(line.product)}`).join(', ')}{cart.lines.length > 3 ? ` +${cart.lines.length - 3}` : ''}</span>
                 <span className="ml-auto shrink-0 font-bold text-ink">≈ {formatTZS(estimate)}</span>
               </p>
             )}

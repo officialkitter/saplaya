@@ -13,7 +13,7 @@ import CelebrationModal from '../components/CelebrationModal';
 import { unlockedVolumeTier } from '../lib/volume';
 import ProductImage from '../components/ProductImage';
 import { fetchFamilyDrawers } from '../lib/api';
-import { drawerFacts, drawerTitle, minimumQty } from '../lib/variants';
+import { COLOR_SWATCH, drawerFacts, drawerTitle, minimumQty, optionLabel } from '../lib/variants';
 
 const H = Dimensions.get('window').height;
 
@@ -104,6 +104,12 @@ export default function ProductDetailScreen({ route, navigation }: any) {
         </View>
 
         <Text numberOfLines={2} style={styles.name}>{product.name}</Text>
+        {optionLabel(product) ? (
+          <View style={styles.optionRow}>
+            {(COLOR_SWATCH[product.variant?.color ?? ''] ?? []).map((swatch, index) => <View key={index} style={[styles.dot, { backgroundColor: swatch }]} />)}
+            <Text numberOfLines={1} style={styles.optionLabel}>{optionLabel(product)}</Text>
+          </View>
+        ) : null}
         <Text style={[styles.price, { color: tierTheme.accent }]}>
           {unitPrice === null ? 'Final price at checkout' : formatPrice(unitPrice)} <Text style={styles.unit}>per {product.unit}</Text>
         </Text>
@@ -119,7 +125,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
         {drawers.length > 1 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityLabel="Options">
             {drawers.map((drawer) => {
-              const active = drawer.id === product.id || drawer.name === product.name;
+              const active = drawer.id === product.id;
               return (
                 <Pressable
                   key={drawer.id}
@@ -231,6 +237,9 @@ const styles = StyleSheet.create({
   badge: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#E8F5E9', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20 },
   badgeText: { flexShrink: 1, color: colors.green, fontWeight: '800', fontSize: 13 },
   name: { fontSize: 26, fontWeight: '900', color: colors.ink, marginTop: 10 },
+  optionRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+  dot: { width: 14, height: 14, borderRadius: 7, marginRight: 4, borderWidth: 1, borderColor: 'rgba(0,0,0,0.15)' },
+  optionLabel: { fontSize: 16, fontWeight: '700', color: colors.muted, marginLeft: 2, flexShrink: 1 },
   price: { fontSize: 21, fontWeight: '800', color: colors.green, marginTop: 4 },
   unit: { fontSize: 14, color: colors.muted, fontWeight: '500' },
   sheetTall: { height: '58%' },

@@ -12,6 +12,7 @@ import { userFacingMessage } from '@/lib/user-facing-error';
 /** Drawer settings stored on a catalog product. */
 export type VariantFields = {
   family_id?: string | null;
+  color?: 'red' | 'green' | 'yellow' | 'orange' | 'purple' | 'white' | 'black' | 'brown' | 'mixed' | null;
   variety?: string | null;
   tier?: 'essential' | 'classic' | 'premium' | null;
   grade?: 'A' | 'B' | 'C' | null;
@@ -44,7 +45,7 @@ export function VariantEditor({ item, onClose, onSaved }: {
   const [tiers, setTiers] = useState<Tiers>({});
   const [familyId, setFamilyId] = useState('');
   const [newFamily, setNewFamily] = useState({ name: '', local_name: '' });
-  const [fields, setFields] = useState({ variety: '', tier: '', grade: '', origin: '', size_class: '', cultivation: '', condition: '', min_order_qty: '' });
+  const [fields, setFields] = useState({ color: '', variety: '', tier: '', grade: '', origin: '', size_class: '', cultivation: '', condition: '', min_order_qty: '' });
   const [packs, setPacks] = useState<Pack[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -53,6 +54,7 @@ export function VariantEditor({ item, onClose, onSaved }: {
     setFamilyId(item.family_id ?? '');
     setNewFamily({ name: '', local_name: '' });
     setFields({
+      color: item.color ?? '',
       variety: item.variety ?? '',
       tier: item.tier ?? '',
       grade: item.grade ?? '',
@@ -102,6 +104,7 @@ export function VariantEditor({ item, onClose, onSaved }: {
       }
       const body: VariantFields = {
         family_id: family,
+        color: (blank(fields.color) as VariantFields['color']) ?? null,
         variety: blank(fields.variety),
         tier: (blank(fields.tier) as VariantFields['tier']) ?? null,
         grade: (blank(fields.grade) as VariantFields['grade']) ?? null,
@@ -162,7 +165,12 @@ export function VariantEditor({ item, onClose, onSaved }: {
         )}
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Variety"><Input value={fields.variety} onChange={set('variety')} placeholder="Red" maxLength={40} /></Field>
+          <Field label="Colour">
+            <Select value={fields.color} onChange={set('color')}>
+              <option value="">Not set</option><option value="red">Red</option><option value="green">Green</option><option value="yellow">Yellow</option><option value="orange">Orange</option><option value="purple">Purple</option><option value="white">White</option><option value="black">Black</option><option value="brown">Brown</option><option value="mixed">Mixed colours</option>
+            </Select>
+          </Field>
+          <Field label="Variety"><Input value={fields.variety} onChange={set('variety')} placeholder="Gala" maxLength={40} /></Field>
           <Field label="Class">
             <Select value={fields.tier} onChange={set('tier')}>
               <option value="">Not set</option><option value="essential">Essential</option><option value="classic">Classic</option><option value="premium">Premium</option>

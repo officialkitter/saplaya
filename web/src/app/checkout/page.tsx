@@ -12,7 +12,7 @@ import { availableDailyDeliveryWindows, dailyDeliveryDay } from '@/lib/delivery-
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { CheckoutAccountBanner } from '@/components/account/CheckoutAccountBanner';
 import { SmartImage } from '@/components/ui/SmartImage';
-import { PACKAGES, PACKAGE_IDS, isPackageId, packagedUnitPrice, type PackageId } from '@/lib/product-variants';
+import { PACKAGES, PACKAGE_IDS, isPackageId, packagedUnitPrice, type PackageId, optionLabel } from '@/lib/product-variants';
 import { usePackagePercentages } from '@/lib/packages';
 import { PaymentPanel } from '@/components/checkout/PaymentPanel';
 import { PushWaiting, type PushPayment } from '@/components/checkout/PushWaiting';
@@ -297,6 +297,7 @@ export default function CheckoutPage() {
                     <SmartImage src={product.image_url ?? ''} alt={product.name} className="h-20 w-20 shrink-0 rounded-2xl" />
                     <div className="min-w-0 flex-1">
                       <h2 className="break-words font-bold">{product.name}</h2>
+                      {optionLabel(product) && <p className="text-sm font-semibold text-ink-soft">{optionLabel(product)}</p>}
                       <p className="text-sm text-ink-mute">{product.category} · {unitPrice === null ? 'Price confirmed at checkout' : `${formatTZS(unitPrice)} per ${product.unit}`}</p>
                       <span className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-extrabold" style={{ color: lineTheme.accent, backgroundColor: lineTheme.soft }}>
                         {lineTheme.label} price
