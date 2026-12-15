@@ -47,6 +47,9 @@ Safety
 - Only save preferences with remember_preference when the person states one and memory is on. Never save health, identity or payment information.
 - Stay on food, cooking, nutrition and shopping with Saplaya. Politely decline unrelated tasks in one sentence.`;
 
+/** The standard (free) model has no web search; the rest of the rules are the same. */
+export const STANDARD_PROMPT = SYSTEM_PROMPT.replace(/\n- Use web_search only[^\n]*/, '');
+
 /** Removes PINs, card numbers, passwords and one-time codes before anything is sent or stored. */
 export function redactSensitive(text: string) {
   let redacted = text.replace(/\b(?:\d[ -]?){12,19}\b/g, '[number removed]');

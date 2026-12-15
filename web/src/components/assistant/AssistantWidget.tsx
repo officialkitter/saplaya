@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Ear, EarOff, Mail, Mic, Phone, SendHorizontal, ShoppingBasket, Sparkles, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Check, Ear, EarOff, Lock, Mail, Mic, Phone, SendHorizontal, ShoppingBasket, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useStorefrontCart } from '@/lib/cart';
@@ -11,6 +11,7 @@ import { usePackagePercentages } from '@/lib/packages';
 import { isPackageId } from '@/lib/product-variants';
 import { isStorefrontProduct } from '@/lib/storefront';
 import { getCheckoutToken } from '@/lib/storefront-auth';
+import { IntelligenceMark } from './IntelligenceMark';
 
 type ConfirmCard = {
   lines: { name: string; qty: number; unit: string; unit_price: number; line_total: number; package?: string }[];
@@ -26,6 +27,7 @@ type Entry =
   | { id: number; kind: 'handoff'; handoff: Handoff }
   | { id: number; kind: 'error'; text: string };
 
+type Tier = { id: 'standard' | 'pro'; name: string; available: boolean; coming_soon?: boolean };
 type NewEntry = Entry extends infer E ? (E extends unknown ? Omit<E, 'id'> : never) : never;
 
 const NAME = 'Saplaya Intelligence';
@@ -110,15 +112,6 @@ function chime() {
   } catch { /* sound is optional */ }
 }
 
-function Orb({ active = false, size = 'sm' }: { active?: boolean; size?: 'sm' | 'lg' }) {
-  return (
-    <span className={cn('relative grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-sun to-sun-deep text-ink shadow-[0_6px_18px_-6px_rgba(255,179,0,0.9)]', size === 'lg' ? 'h-14 w-14' : 'h-8 w-8')}>
-      {active && <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-sun/60" />}
-      <Sparkles size={size === 'lg' ? 24 : 15} aria-hidden className="relative" />
-    </span>
-  );
-}
-
 export function AssistantWidget() {
   const pathname = usePathname() ?? '/';
   const router = useRouter();
@@ -126,6 +119,9 @@ export function AssistantWidget() {
   const session = useCustomerSession();
   const percentages = usePackagePercentages();
   const [available, setAvailable] = useState(false);
+  const [tiers, setTiers] = useState<Tier[]>([]);
+  const [tier, setTier] = useState<Tier['id']>('standard');
+  const [tierNote, setTierNote] = useState(false);
   const [open, setOpen] = useState(false);
   const [memory, setMemory] = useState(false);
   const [speak, setSpeak] = useState(true);
@@ -155,7 +151,10 @@ export function AssistantWidget() {
     if (!url) return;
     let live = true;
     fetch(`${url}/assistant/status`).then((response) => response.json()).then((body) => {
-      if (live) setAvailable(body?.available === true);
+      if (!live) return;
+      setAvailable(body?.available === true);
+      if (Array.isArray(body?.tiers)) setTiers(body.tiers);
+      if (body?.default_tier === 'pro' || body?.default_tier === 'standard') setTier(body.default_tier);
     }).catch(() => {});
     try {
       const prefs = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}');
@@ -275,6 +274,7 @@ export function AssistantWidget() {
           text,
           language: navigator.language || undefined,
           memory,
+          ...(tiers.length ? { tier } : {}),
           session_id: window.sessionStorage.getItem(SESSION_KEY) ?? undefined,
           basket: cart.lines.map((line) => ({ product_id: line.product.id, qty: line.qty, ...(line.pkg ? { pkg: line.pkg } : {}), name: line.product.name, unit: line.product.unit })),
         }),
@@ -326,7 +326,7 @@ export function AssistantWidget() {
         setBusy(false);
       }
     }
-  }, [applyAction, cart.lines, memory, push, savePrefs, say, stopSpeaking]);
+  }, [applyAction, cart.lines, memory, push, savePrefs, say, stopSpeaking, tier, tiers.length]);
 
   const stopWake = useCallback(() => {
     wakeWantedRef.current = false;
@@ -498,7 +498,7 @@ export function AssistantWidget() {
             className="fixed bottom-[calc(9rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 flex max-h-[min(38rem,calc(100dvh-11rem))] flex-col overflow-hidden rounded-3xl border border-sun/40 bg-white shadow-[0_24px_60px_-20px_rgba(20,40,20,0.45)] sm:left-6 sm:right-auto sm:w-[24rem] lg:bottom-28"
           >
             <header className="flex items-center gap-1 px-3 pb-2 pt-3 sm:px-4">
-              <Orb active={listening || speaking} />
+              <IntelligenceMark size={34} active={listening || speaking} />
               <h2 className="ml-1.5 min-w-0 flex-1 truncate font-display text-sm font-extrabold tracking-tight sm:text-[15px]">{NAME}</h2>
               {canListen && (
                 <button
@@ -519,12 +519,31 @@ export function AssistantWidget() {
                 <X size={17} aria-hidden />
               </button>
             </header>
+            {tiers.length > 1 && (
+              <div className="flex gap-1.5 px-4 pb-1.5" role="radiogroup" aria-label="Model">
+                {tiers.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={tier === option.id}
+                    aria-disabled={!option.available}
+                    onClick={() => { if (option.available) { setTier(option.id); setTierNote(false); } else setTierNote(true); }}
+                    className={cn('inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold transition', tier === option.id ? 'border-ink bg-ink text-white' : option.available ? 'border-line text-ink-soft hover:border-sun' : 'border-dashed border-line text-ink-mute')}
+                  >
+                    {option.id === 'pro' ? 'Pro' : 'Standard'}
+                    {!option.available && <><Lock size={10} aria-hidden /><span>{option.coming_soon ? 'Soon' : 'Off'}</span></>}
+                  </button>
+                ))}
+              </div>
+            )}
+            {tierNote && <p className="px-4 pb-1 text-[11px] font-semibold text-ink-mute">Pro, with more features, is coming soon as a subscription.</p>}
             {handsFree && <p className="px-4 pb-1 text-[11px] font-semibold text-ink-mute">{micBlocked ? 'Allow the microphone to use hands-free.' : 'Say “Saplaya” to talk, while this page is open.'}</p>}
 
             <div ref={scrollRef} className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
               {entries.length === 0 && !listening && (
                 <div className="flex flex-col items-center py-4 text-center">
-                  <Orb size="lg" />
+                  <IntelligenceMark size={60} />
                   <p className="mt-3 font-display text-lg font-extrabold text-ink">How can I help?</p>
                   <div className="mt-4 flex w-full flex-col gap-2">
                     {SUGGESTIONS.map((suggestion) => (
@@ -625,13 +644,14 @@ export function AssistantWidget() {
         aria-label={open ? `Close ${NAME}` : `Talk to ${NAME}`}
         title={NAME}
         className={cn(
-          'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex h-12 w-12 items-center justify-center gap-2 rounded-full font-display font-extrabold text-ink shadow-[0_10px_24px_-8px_rgba(255,179,0,0.95)] ring-2 ring-white sm:left-6 sm:h-14 sm:w-auto sm:justify-start sm:pl-3 sm:pr-5 lg:bottom-8',
-          listening ? 'bg-red-600 text-white' : 'bg-gradient-to-br from-sun to-sun-deep',
+          'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-[18px] font-display font-extrabold text-ink shadow-[0_12px_28px_-10px_rgba(20,60,20,0.7)] sm:left-6 sm:rounded-full sm:border sm:border-sun/60 sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 lg:bottom-8',
+          listening && 'sm:border-red-300',
         )}
       >
-        <span className="relative grid h-8 w-8 place-items-center">
-          {(handsFree && wakeActive) && <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-white/50" />}
-          {listening ? <Mic size={22} aria-hidden className="animate-pulse" /> : <Sparkles size={22} aria-hidden />}
+        <span className="relative">
+          <IntelligenceMark size={52} active={listening || (handsFree && wakeActive)} className="sm:hidden" />
+          <IntelligenceMark size={42} active={listening || (handsFree && wakeActive)} className="hidden sm:inline-block" />
+          {listening && <span aria-hidden className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-white ring-2 ring-white"><Mic size={11} /></span>}
         </span>
         <span className="hidden sm:inline">{NAME}</span>
       </motion.button>

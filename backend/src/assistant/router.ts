@@ -2,7 +2,8 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { createRateLimiter } from '../public-forms.js';
-import { contextNote, redactSensitive, runTurn, type BetaMessageParam, type StreamingClient } from './agent.js';
+import { contextNote, redactSensitive, runTurn, STANDARD_PROMPT, type BetaMessageParam, type StreamingClient } from './agent.js';
+import { runGeminiTurn, type GeminiContent, type GeminiFetch } from './gemini.js';
 import { PACKAGE_VALUES, type BasketLine, type MemoryStore, type ShopApi, type ToolState } from './tools.js';
 
 type Middleware = (req: Request, res: Response, next: NextFunction) => unknown;
@@ -11,9 +12,13 @@ type AssistantRequest = Request & { userId?: string; isAnonymous?: boolean };
 type Deps = {
   db: SupabaseClient;
   requireUser: Middleware;
-  /** Null when no Claude credentials are configured; the assistant then reports itself unavailable. */
+  /** Saplaya Intelligence Pro (Claude). Null when no Claude credentials are configured. */
   client: StreamingClient | null;
   model: string;
+  /** Pro is a paid tier; until subscriptions launch it stays off in production. Defaults to on. */
+  proEnabled?: boolean;
+  /** Standard Saplaya Intelligence (Gemini), free for everyone. Null when no Gemini key is configured. */
+  standard?: { apiKey: string; model: string; fetchImpl?: GeminiFetch } | null;
   /** Calls the shop API with the shopper's bearer token. */
   shopApi: (token: string) => ShopApi;
   limiter?: (key: string) => { allowed: boolean; retryAfter: number };
@@ -30,6 +35,8 @@ export const turnInput = z.object({
   /** The browser or device language (BCP 47), a hint only. Replies follow the language the person uses. */
   language: z.string().trim().max(35).regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/).optional().catch(undefined),
   memory: z.boolean().default(false),
+  /** Which Saplaya Intelligence model to use. Defaults to the standard one when it is configured. */
+  tier: z.enum(['standard', 'pro']).optional(),
   basket: z.array(z.object({
     product_id: z.string().uuid(),
     qty: z.number().positive().max(10000),
@@ -50,10 +57,15 @@ const ACCOUNT_ERRORS = new Set([
 export function isAccountProblem(error: unknown) {
   const status = (error as { status?: unknown } | null)?.status;
   return status === 401 || status === 402 || status === 403
+    || (status === 400 && error instanceof Error && /API_KEY_INVALID|API key not valid/i.test(error.message))
     || (error instanceof Error && ACCOUNT_ERRORS.has(error.name));
 }
 
-type StoredState ={ turn?: number; lastQuote?: ToolState['lastQuote'] };
+type Tier = 'standard' | 'pro';
+/** engine: which model wrote the stored history (older sessions were all Claude). */
+type StoredState = { turn?: number; lastQuote?: ToolState['lastQuote']; engine?: Tier };
+
+export const TIER_NAMES: Record<Tier, string> = { standard: 'Saplaya Intelligence', pro: 'Saplaya Intelligence Pro' };
 
 const LANG_TAG = /<lang>\s*([A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)\s*<\/lang>\s*/;
 /** Text that could still grow into a full language tag, so it is held back until it does or does not. */
@@ -90,26 +102,36 @@ export function languageTagFilter(onText: (delta: string) => void, onLanguage: (
   };
 }
 
-export function createAssistantRouter({ db, requireUser, client, model, shopApi, limiter, now = Date.now }: Deps) {
+export function createAssistantRouter({ db, requireUser, client, model, proEnabled = true, standard = null, shopApi, limiter, now = Date.now }: Deps) {
   const router = Router();
   const limit = limiter ?? createRateLimiter({ windowMs: 60_000, perKey: 20, global: 600 });
   let lastCleanup = 0;
-  /** While the Claude account rejects the key (on hold, unpaid, revoked), hide the assistant instead of failing each shopper. */
-  let pausedUntil = 0;
-  const isAvailable = () => client !== null && now() >= pausedUntil;
+  /** While a provider rejects its key (on hold, unpaid, revoked), hide that model instead of failing each shopper. */
+  const pausedUntil: Record<Tier, number> = { standard: 0, pro: 0 };
+  const tierAvailable = (tier: Tier) => now() >= pausedUntil[tier] && (tier === 'standard' ? standard !== null : client !== null && proEnabled);
+  const isAvailable = () => tierAvailable('standard') || tierAvailable('pro');
 
   router.get('/assistant/status', (_req, res) => {
-    res.json({ available: isAvailable() });
+    res.json({
+      available: isAvailable(),
+      default_tier: standard ? 'standard' : 'pro',
+      tiers: [
+        { id: 'standard', name: TIER_NAMES.standard, available: tierAvailable('standard') },
+        { id: 'pro', name: TIER_NAMES.pro, available: tierAvailable('pro'), coming_soon: !proEnabled },
+      ],
+    });
   });
 
   router.post('/assistant/turn', requireUser, async (req: AssistantRequest, res) => {
-    if (!client || !isAvailable()) return res.status(503).json({ error: 'The assistant is not available right now.' });
     const userId = req.userId!;
     const rate = limit(userId);
     if (!rate.allowed) return res.status(429).json({ error: 'Too many messages. Please wait a moment.' });
     const parsed = turnInput.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid message.' });
     const input = parsed.data;
+    const tier: Tier = input.tier ?? (standard ? 'standard' : 'pro');
+    if (tier === 'pro' && !proEnabled) return res.status(403).json({ error: `${TIER_NAMES.pro} is coming soon.`, code: 'pro_coming_soon' });
+    if (!tierAvailable(tier)) return res.status(503).json({ error: 'The assistant is not available right now.' });
     const token = req.headers.authorization!.replace(/^Bearer\s+/i, '');
     const signedIn = req.isAnonymous !== true;
     const memoryEnabled = input.memory && signedIn;
@@ -122,7 +144,7 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
     }
 
     let sessionId: string | null = null;
-    let history: BetaMessageParam[] = [];
+    let history: unknown[] = [];
     let stored: StoredState = {};
     if (input.session_id) {
       const { data, error } = await db.from('assistant_sessions')
@@ -134,10 +156,12 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
         console.error('Could not load assistant session:', error.message);
         return res.status(503).json({ error: 'The assistant is not available right now.' });
       }
-      if (data && Array.isArray(data.messages) && data.messages.length < MAX_STORED_MESSAGES) {
+      const previous = (data?.state ?? {}) as StoredState;
+      // A conversation continues only with the model that wrote it; switching models starts fresh.
+      if (data && Array.isArray(data.messages) && data.messages.length < MAX_STORED_MESSAGES && (previous.engine ?? 'pro') === tier) {
         sessionId = data.id;
-        history = data.messages as BetaMessageParam[];
-        stored = (data.state ?? {}) as StoredState;
+        history = data.messages;
+        stored = previous;
       }
     }
 
@@ -163,13 +187,10 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
     const heard = redactSensitive(input.text);
     const basket: BasketLine[] = input.basket.map((line) => ({ ...line }));
     const state: ToolState = { turn: (stored.turn ?? 0) + 1, basket, lastQuote: stored.lastQuote ?? null, latestUserText: heard };
-    const messages: BetaMessageParam[] = [...history, {
-      role: 'user',
-      content: [
-        { type: 'text', text: contextNote({ basket, signedIn, memoryEnabled, memory, language: input.language, now: new Date(started) }) },
-        { type: 'text', text: heard },
-      ],
-    }];
+    const note = contextNote({ basket, signedIn, memoryEnabled, memory, language: input.language, now: new Date(started) });
+    const messages: unknown[] = tier === 'pro'
+      ? [...history, { role: 'user', content: [{ type: 'text', text: note }, { type: 'text', text: heard }] } satisfies BetaMessageParam]
+      : [...history, { role: 'user', parts: [{ text: note }, { text: heard }] } satisfies GeminiContent];
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -195,22 +216,18 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
     let stopReason = 'error';
     let failure: string | null = null;
     try {
-      const result = await runTurn({
-        client,
-        model,
-        messages,
-        signal: abort.signal,
-        onText: (delta) => stream.push(delta),
-        tools: {
-          api: shopApi(token),
-          state,
-          memory: memoryStore,
-          emit: (event) => {
-            if (event.type === 'action') tools.push(event.action.type);
-            send(event.type, event.type === 'action' ? event.action : event.card);
-          },
+      const toolContext = {
+        api: shopApi(token),
+        state,
+        memory: memoryStore,
+        emit: (event: Parameters<Parameters<typeof runTurn>[0]['tools']['emit']>[0]) => {
+          if (event.type === 'action') tools.push(event.action.type);
+          send(event.type, event.type === 'action' ? event.action : event.card);
         },
-      });
+      };
+      const result = tier === 'pro'
+        ? await runTurn({ client: client!, model, messages: messages as BetaMessageParam[], signal: abort.signal, onText: (delta) => stream.push(delta), tools: toolContext })
+        : await runGeminiTurn({ apiKey: standard!.apiKey, model: standard!.model, fetchImpl: standard!.fetchImpl, system: STANDARD_PROMPT, contents: messages as GeminiContent[], signal: abort.signal, onText: (delta) => stream.push(delta), tools: toolContext });
       stream.flush();
       stopReason = result.stopReason;
       if (result.stopReason === 'refusal') send('text', { delta: 'Sorry, I can not help with that.' });
@@ -218,15 +235,15 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
       failure = abort.signal.aborted ? 'aborted' : (error instanceof Error ? error.name : 'error');
       if (!abort.signal.aborted) {
         if (isAccountProblem(error)) {
-          pausedUntil = now() + ACCOUNT_PAUSE_MS;
-          console.error(`Assistant paused for ${ACCOUNT_PAUSE_MS / 60_000} minutes: the Claude account rejected the API key (${failure}). Check billing and status in the Anthropic Console.`);
+          pausedUntil[tier] = now() + ACCOUNT_PAUSE_MS;
+          console.error(`${TIER_NAMES[tier]} paused for ${ACCOUNT_PAUSE_MS / 60_000} minutes: the provider rejected the API key (${failure}). Check the key, billing and status with the provider.`);
         }
         console.error('Assistant turn failed:', error instanceof Error ? error.message : error);
         send('error', { error: 'Sorry, the assistant is not available right now. You can keep shopping as usual.' });
       }
     }
 
-    const savedState: StoredState = { turn: state.turn, lastQuote: state.lastQuote };
+    const savedState: StoredState = { turn: state.turn, lastQuote: state.lastQuote, engine: tier };
     const record = { user_id: userId, messages, state: savedState, updated_at: new Date(now()).toISOString() };
     const saved = sessionId
       ? await db.from('assistant_sessions').update(record).eq('id', sessionId).eq('user_id', userId).select('id').maybeSingle()

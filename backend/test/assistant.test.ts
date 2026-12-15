@@ -234,7 +234,7 @@ async function turn(base: string, body: unknown) {
 test('the assistant reports itself unavailable without Claude credentials', async () => {
   const { db } = fakeDb();
   await serve(createAssistantRouter({ db, requireUser: asUser('u1'), client: null, model: 'm', shopApi: () => shopApi }), async (base) => {
-    assert.deepEqual(await (await fetch(`${base}/assistant/status`)).json(), { available: false });
+    assert.equal((await (await fetch(`${base}/assistant/status`)).json()).available, false);
     const response = await fetch(`${base}/assistant/turn`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'hi' }) });
     assert.equal(response.status, 503);
   });
@@ -313,11 +313,11 @@ test('an account on hold hides the assistant for a while instead of failing ever
   await serve(createAssistantRouter({ db, requireUser: asUser('u4'), client, model: 'm', shopApi: () => shopApi, now: () => clock }), async (base) => {
     const failed = await turn(base, { text: 'hello' });
     assert.ok(failed.events.some((event) => event.event === 'error'));
-    assert.deepEqual(await (await fetch(`${base}/assistant/status`)).json(), { available: false });
+    assert.equal((await (await fetch(`${base}/assistant/status`)).json()).available, false);
     const blocked = await fetch(`${base}/assistant/turn`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'hello' }) });
     assert.equal(blocked.status, 503);
     clock += 11 * 60 * 1000;
-    assert.deepEqual(await (await fetch(`${base}/assistant/status`)).json(), { available: true });
+    assert.equal((await (await fetch(`${base}/assistant/status`)).json()).available, true);
   });
 });
 
@@ -361,4 +361,68 @@ test('the device language is accepted as a hint and bad values are ignored', asy
   assert.equal(turnInput.parse({ text: 'hi', language: 'sw-TZ' }).language, 'sw-TZ');
   assert.equal(turnInput.parse({ text: 'hi', language: '<script>' }).language, undefined);
   assert.equal(turnInput.parse({ text: 'hi' }).language, undefined);
+});
+
+/** Scripted Gemini: each step is the list of SSE chunks for one request. */
+function geminiFetch(steps: unknown[][], seen: any[] = []) {
+  let call = 0;
+  return async (_url: string, init: { body: string }) => {
+    seen.push(JSON.parse(init.body));
+    const chunks = steps[call++] ?? [];
+    const sseText = chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\r\n\r\n`).join('');
+    return { ok: true, status: 200, body: new Response(sseText).body, text: async () => sseText };
+  };
+}
+const geminiText = (value: string, finishReason?: string) => ({ candidates: [{ content: { role: 'model', parts: [{ text: value }] }, ...(finishReason ? { finishReason } : {}) }] });
+const geminiCall = (name: string, args: unknown) => ({ candidates: [{ content: { role: 'model', parts: [{ functionCall: { id: `c-${name}`, name, args }, thoughtSignature: 'sig' }] } }] });
+
+test('standard model (Gemini): runs tools, keeps signatures, strips the language tag and is the default', async () => {
+  const { db, tables } = fakeDb();
+  const seen: any[] = [];
+  const fetchImpl = geminiFetch([
+    [geminiCall('search_products', { query: 'nyanya' })],
+    [geminiText('<lang>sw</lang>Nyanya ni '), geminiText('TZS 3,500 kwa kilo. Ngapi?', 'STOP')],
+  ], seen);
+  await serve(createAssistantRouter({ db, requireUser: asUser('g1'), client: null, model: 'm', proEnabled: false, standard: { apiKey: 'k', model: 'gemini-test', fetchImpl: fetchImpl as any }, shopApi: () => shopApi }), async (base) => {
+    const status = await (await fetch(`${base}/assistant/status`)).json();
+    assert.equal(status.available, true);
+    assert.equal(status.default_tier, 'standard');
+    assert.deepEqual(status.tiers.map((tier: any) => [tier.id, tier.available, tier.coming_soon ?? false]), [['standard', true, false], ['pro', false, true]]);
+
+    const result = await turn(base, { text: 'Nataka nyanya' });
+    const reply = result.events.filter((event) => event.event === 'text').map((event) => event.data.delta).join('');
+    assert.equal(reply, 'Nyanya ni TZS 3,500 kwa kilo. Ngapi?');
+    assert.ok(result.events.some((event) => event.event === 'lang' && event.data.language === 'sw'));
+    assert.equal(seen.length, 2);
+    assert.ok(!JSON.stringify(seen[0].tools).includes('web_search'), 'no web search on the standard model');
+    assert.doesNotMatch(seen[0].systemInstruction.parts[0].text, /web_search/);
+    const second = seen[1].contents;
+    assert.equal(second[1].parts[0].thoughtSignature, 'sig', 'signature sent back unchanged');
+    assert.equal(second[2].parts[0].functionResponse.id, 'c-search_products');
+    assert.match(JSON.stringify(second[2].parts[0].functionResponse.response), /3500/);
+    assert.equal(tables.assistant_sessions[0].state.engine, 'standard');
+  });
+});
+
+test('Pro is coming soon: requests for it are refused and Claude is never called', async () => {
+  const { db } = fakeDb();
+  const seen: Record<string, unknown>[] = [];
+  const client = scriptedClient([() => [text('should not run')]], seen);
+  await serve(createAssistantRouter({ db, requireUser: asUser('g2'), client, model: 'm', proEnabled: false, standard: null, shopApi: () => shopApi }), async (base) => {
+    assert.equal((await (await fetch(`${base}/assistant/status`)).json()).available, false);
+    const response = await fetch(`${base}/assistant/turn`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'hi', tier: 'pro' }) });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, 'pro_coming_soon');
+    assert.equal(seen.length, 0);
+  });
+});
+
+test('a rejected Gemini key hides the standard model for a while', async () => {
+  const { db } = fakeDb();
+  const fetchImpl = async () => ({ ok: false, status: 400, body: null, text: async () => '{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}' });
+  await serve(createAssistantRouter({ db, requireUser: asUser('g3'), client: null, model: 'm', standard: { apiKey: 'bad', model: 'x', fetchImpl: fetchImpl as any }, shopApi: () => shopApi }), async (base) => {
+    const result = await turn(base, { text: 'hi' });
+    assert.ok(result.events.some((event) => event.event === 'error'));
+    assert.equal((await (await fetch(`${base}/assistant/status`)).json()).available, false);
+  });
 });
