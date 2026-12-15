@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isStorefrontProduct, withoutProtectedPrices, type StorefrontProduct } from './storefront';
 import { orderMode, type VolumeTier } from './volume';
-import { isPackageId, type PackageId } from './product-variants';
+import { isPackageId, type PackageId, minimumQty } from './product-variants';
 import { parseBasketMirror, readSharedCookie, sharedCookieDomain, writeSharedCookie, type BasketMirror, type BasketMirrorLine } from './shared-cookies';
 
 /** pkg is the packaging choice; missing means Essential (the normal price). */
@@ -125,7 +125,7 @@ export function StorefrontCartProvider({ children }: { children: ReactNode }) {
     setLines((current) => {
       const cap = Math.min(product.stock, 10000);
       const existing = current.find((line) => line.product.id === product.id);
-      if (!existing) return [...current, { product, qty: Math.min(cap, step), ...(pkg ? { pkg } : {}) }];
+      if (!existing) return [...current, { product, qty: Math.min(cap, Math.max(step, minimumQty(product))), ...(pkg ? { pkg } : {}) }];
       return current.map((line) => line.product.id === product.id
         ? { ...line, product, qty: Math.min(cap, roundQty(line.qty + step)), ...(options?.pkg ? { pkg } : {}) }
         : line);
@@ -143,7 +143,7 @@ export function StorefrontCartProvider({ children }: { children: ReactNode }) {
         const existing = next.find((line) => line.product.id === product.id);
         next = existing
           ? next.map((line) => (line.product.id === product.id ? { product, qty: Math.min(cap, line.qty + qty) } : line))
-          : [...next, { product, qty: Math.min(cap, qty), ...(pkg && pkg !== 'essential' ? { pkg } : {}) }];
+          : [...next, { product, qty: Math.min(cap, Math.max(qty, minimumQty(product))), ...(pkg && pkg !== 'essential' ? { pkg } : {}) }];
       }
       return next;
     });
@@ -151,11 +151,17 @@ export function StorefrontCartProvider({ children }: { children: ReactNode }) {
 
   const setQuantity = useCallback((productId: string, qty: number) => {
     if (!Number.isFinite(qty)) return;
-    setLines((current) => qty <= 0
-      ? current.filter((line) => line.product.id !== productId)
-      : current.map((line) => line.product.id === productId
-        ? { ...line, qty: Math.min(line.product.stock, 10000, Math.max(0.01, qty)) }
-        : line));
+    setLines((current) => {
+      const line = current.find((item) => item.product.id === productId);
+      // Below a drawer's minimum order: stepping down removes the line, stepping up jumps to the minimum.
+      const minimum = line ? minimumQty(line.product) : 0;
+      const next = qty > 0 && qty < minimum ? (line && line.qty > qty ? 0 : minimum) : qty;
+      return next <= 0
+        ? current.filter((item) => item.product.id !== productId)
+        : current.map((item) => item.product.id === productId
+          ? { ...item, qty: Math.min(item.product.stock, 10000, Math.max(0.01, next)) }
+          : item);
+    });
   }, []);
 
   const setPackage = useCallback((productId: string, pkg: PackageId) => {

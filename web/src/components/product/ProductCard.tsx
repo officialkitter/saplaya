@@ -10,7 +10,7 @@ import { useStorefrontCart } from '@/lib/cart';
 import { useLists } from '@/lib/lists';
 import { listContainsProduct } from '@/lib/lists-model';
 import { basketTarget, cardDescription } from '@/lib/product-card';
-import { gradeLabel } from '@/lib/product-variants';
+import { productGrade } from '@/lib/product-variants';
 import type { StorefrontProduct } from '@/lib/storefront';
 import { useDismiss } from '@/lib/use-dismiss';
 import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
@@ -117,7 +117,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
   const target = basketTarget(product, qty, preferredMode);
   const canAdd = target > qty;
   const soldOut = product.stock < 1;
-  const grades = [product, ...(variants ?? [])].map((item) => gradeLabel(item.name)).filter((value): value is string => Boolean(value));
+  const grades = [product, ...(variants ?? [])].map((item) => productGrade(item)).filter((value): value is string => Boolean(value));
   const minimum = Math.max(1, product.wholesale_min_qty);
 
   const increase = () => {

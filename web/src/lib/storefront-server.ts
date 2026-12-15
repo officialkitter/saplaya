@@ -60,3 +60,20 @@ export async function fetchStorefrontProduct(id: string, revalidate = 300): Prom
   }
   return withoutProtectedPrices(result);
 }
+
+export type StorefrontFamily = {
+  family: { id: string; name: string; local_name: string | null; category: string | null; description: string | null; image_url: string | null };
+  drawers: StorefrontProduct[];
+};
+
+/** A product family (cabinet) and every drawer in stock; null when it does not exist. */
+export async function fetchStorefrontFamily(id: string, revalidate = 120): Promise<StorefrontFamily | null> {
+  const response = await fetch(storefrontApiUrl(`/families/${encodeURIComponent(id)}`), { next: { revalidate } });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`The storefront API returned ${response.status}.`);
+  const result = await response.json() as Partial<StorefrontFamily>;
+  if (!result?.family || typeof result.family.id !== 'string' || !Array.isArray(result.drawers)) {
+    throw new Error('The storefront API returned an unexpected family response.');
+  }
+  return { family: result.family, drawers: result.drawers.filter(isStorefrontProduct).map(withoutProtectedPrices) };
+}

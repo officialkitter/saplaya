@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { CartLine, Mode, Product } from '../types';
 import { orderMode, volumePrice, volumeTier, type BaseMode } from '../lib/volume';
+import { minimumQty } from '../lib/variants';
 
 type Ctx = {
   mode: Mode;
@@ -36,12 +37,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (found) return prev.map((l) => (l.product.id === product.id
         ? { ...l, qty: Math.min(product.stock, 10000, l.qty + qty) }
         : l));
-      return [...prev, { product, qty: Math.min(product.stock, 10000, qty) }];
+      return [...prev, { product, qty: Math.min(product.stock, 10000, Math.max(qty, minimumQty(product))) }];
     });
   }, []);
 
   const setQty = useCallback((id: string, qty: number) => {
-    setLines((prev) => (qty <= 0 ? prev.filter((l) => l.product.id !== id) : prev.map((l) => (l.product.id === id ? { ...l, qty } : l))));
+    setLines((prev) => {
+      const line = prev.find((l) => l.product.id === id);
+      // Below the minimum order: stepping down removes the line, stepping up jumps to the minimum.
+      const minimum = line ? minimumQty(line.product) : 0;
+      const next = qty > 0 && qty < minimum ? (line && line.qty > qty ? 0 : minimum) : qty;
+      return next <= 0 ? prev.filter((l) => l.product.id !== id) : prev.map((l) => (l.product.id === id ? { ...l, qty: next } : l));
+    });
   }, []);
 
   const clear = useCallback(() => setLines([]), []);

@@ -1,3 +1,31 @@
+/** The drawer a listing sits in: its cabinet (family), attributes, pack sizes and minimum order. */
+export type ProductVariant = {
+  family: { id: string; name: string; local_name: string | null } | null;
+  variety: string | null;
+  tier: 'essential' | 'classic' | 'premium' | null;
+  grade: 'A' | 'B' | 'C' | null;
+  origin: string | null;
+  size_class: 'small' | 'medium' | 'large' | null;
+  cultivation: 'organic' | 'conventional' | null;
+  condition: 'fresh' | 'dried' | null;
+  /** Smallest quantity per order line, in the listing's unit. */
+  min_order_qty: number | null;
+  /** Pack sizes in the listing's unit, smallest first. */
+  packs: { label: string; qty: number; kind: 'piece' | 'bundle' | 'weight' }[];
+};
+
+/** A product family (cabinet) matched by a search, e.g. Apple for "apples". */
+export type StorefrontCabinet = {
+  id: string;
+  name: string;
+  local_name: string | null;
+  category: string | null;
+  image_url: string | null;
+  drawer_count: number;
+  price_from: number;
+  price_from_unit: string;
+};
+
 export type StorefrontProduct = {
   id: string;
   name: string;
@@ -13,6 +41,7 @@ export type StorefrontProduct = {
   harvested_at: string;
   updated_at?: string;
   farm_distance_km?: number | null;
+  variant?: ProductVariant;
 };
 
 export type StorefrontPageData = {
@@ -27,6 +56,8 @@ export type StorefrontPageData = {
   total?: number;
   /** Set when the search was typed in another language and matched through its English meaning. */
   interpretation?: { query: string; terms: string[]; via: string; language?: string } | null;
+  /** Product families matching the search, shown before their drawers. */
+  families?: StorefrontCabinet[];
 };
 
 /** Keeps only well-formed sidebar facts from an API response. */
@@ -40,7 +71,10 @@ export function catalogFacts(data: Partial<StorefrontPageData> | undefined) {
   const total = typeof data?.total === 'number' && Number.isFinite(data.total) ? data.total : null;
   const terms = data?.interpretation?.terms;
   const understood = Array.isArray(terms) && terms.every((term) => typeof term === 'string') && terms.length ? terms.slice(0, 3).join(', ') : null;
-  return { counts, priceRange, total, understood };
+  const cabinets = (Array.isArray(data?.families) ? data.families : []).filter((cabinet): cabinet is StorefrontCabinet =>
+    typeof cabinet?.id === 'string' && typeof cabinet.name === 'string' && typeof cabinet.drawer_count === 'number'
+    && typeof cabinet.price_from === 'number' && typeof cabinet.price_from_unit === 'string').slice(0, 3);
+  return { counts, priceRange, total, understood, cabinets };
 }
 
 export type StorefrontFilters = {
@@ -73,7 +107,16 @@ export function isStorefrontProduct(value: unknown): value is StorefrontProduct 
     && typeof product.harvested_at === 'string'
     && (product.updated_at === undefined || typeof product.updated_at === 'string')
     && (product.farm_distance_km === undefined || product.farm_distance_km === null
-      || (typeof product.farm_distance_km === 'number' && Number.isFinite(product.farm_distance_km)));
+      || (typeof product.farm_distance_km === 'number' && Number.isFinite(product.farm_distance_km)))
+    && (product.variant === undefined || isProductVariant(product.variant));
+}
+
+function isProductVariant(value: unknown): value is ProductVariant {
+  if (typeof value !== 'object' || value === null) return false;
+  const variant = value as Record<string, unknown>;
+  return Array.isArray(variant.packs)
+    && variant.packs.every((pack) => typeof pack?.label === 'string' && typeof pack.qty === 'number' && pack.qty > 0)
+    && (variant.min_order_qty === null || (typeof variant.min_order_qty === 'number' && variant.min_order_qty > 0));
 }
 
 export function isStorefrontPageData(value: unknown): value is StorefrontPageData {

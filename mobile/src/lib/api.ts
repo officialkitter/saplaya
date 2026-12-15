@@ -1,6 +1,6 @@
 import { API_URL, supabase } from './supabase';
 import { getCustomerApiToken } from './customer-auth';
-import { Mode, Product, Promo } from '../types';
+import { Cabinet, Mode, Product, Promo } from '../types';
 import { confirmedOrder } from './payment-confirmation';
 import { safeHttpErrorMessage, UserFacingError } from './user-facing-error';
 import { fetchPublicJson } from './public-request';
@@ -16,7 +16,7 @@ export type ProductFilters = {
   sort?: 'default' | 'price_asc' | 'price_desc' | 'nearby';
 };
 
-export async function fetchProducts(page: number, location?: { lat: number; lng: number }, filters: ProductFilters = {}): Promise<{ items: Product[]; hasMore: boolean; categories?: string[] }> {
+export async function fetchProducts(page: number, location?: { lat: number; lng: number }, filters: ProductFilters = {}): Promise<{ items: Product[]; hasMore: boolean; categories?: string[]; families?: Cabinet[] }> {
   const query = new URLSearchParams({ page: String(page), size: String(PAGE) });
   if (filters.query?.trim()) query.set('q', filters.query.trim());
   if (filters.category) query.set('category', filters.category);
@@ -29,6 +29,13 @@ export async function fetchProducts(page: number, location?: { lat: number; lng:
     query.set('lng', String(location.lng));
   }
   return fetchPublicJson(`${API_URL}/products?${query.toString()}`);
+}
+
+/** Every drawer (option) of a product family that is in stock. */
+export async function fetchFamilyDrawers(familyId: string, location?: { lat: number; lng: number }): Promise<Product[]> {
+  const query = location ? `?lat=${location.lat}&lng=${location.lng}` : '';
+  const result = await fetchPublicJson<{ drawers?: Product[] }>(`${API_URL}/families/${encodeURIComponent(familyId)}${query}`);
+  return Array.isArray(result.drawers) ? result.drawers : [];
 }
 
 export async function fetchPromos(): Promise<Promo[]> {

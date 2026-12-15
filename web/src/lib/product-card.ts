@@ -33,13 +33,16 @@ export function harvestedWithinDay(product: Pick<StorefrontProduct, 'harvested_a
  * The quantity the basket button should set. Retail adds one; in wholesale mode the first tap
  * jumps straight to the wholesale minimum so the wholesale price applies. Never exceeds stock.
  */
-export function basketTarget(product: Pick<StorefrontProduct, 'stock' | 'wholesale_min_qty'>, currentQty: number, preferredMode: 'retail' | 'wholesale') {
+export function basketTarget(product: Pick<StorefrontProduct, 'stock' | 'wholesale_min_qty' | 'variant'>, currentQty: number, preferredMode: 'retail' | 'wholesale') {
   const cap = Math.min(product.stock, 10000);
   if (cap <= 0) return 0;
   const next = preferredMode === 'wholesale'
     ? Math.max(currentQty + 1, Math.max(1, product.wholesale_min_qty))
     : currentQty + 1;
-  return Math.min(cap, next);
+  // A drawer with a minimum order starts at that minimum.
+  const minimum = product.variant?.min_order_qty ?? 0;
+  const target = Math.max(next, minimum);
+  return target > cap ? (currentQty >= cap ? cap : cap >= minimum ? cap : currentQty) : target;
 }
 
 /** Short description until the catalog carries written ones. */

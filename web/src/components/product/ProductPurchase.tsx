@@ -12,10 +12,17 @@ import {
   PACKAGES,
   PACKAGE_FEATURES,
   PACKAGE_IDS,
-  gradeLabel,
+  drawerDimensions,
+  drawerFor,
+  drawerTitle,
+  drawersComplete,
+  drawerValue,
+  drawerValueLabel,
+  minimumQty,
+  packChoices,
   packagedUnitPrice,
+  productGrade,
   sizeAllowed,
-  sizeOptions,
   type PackageId,
 } from '@/lib/product-variants';
 import type { StorefrontProduct } from '@/lib/storefront-contract';
@@ -33,18 +40,32 @@ function formatQty(qty: number) {
  */
 export function ProductPurchase({ product, grades, rating }: {
   product: StorefrontProduct;
-  /** Every listing of this product, one per grade (including this one), sorted A to C. */
+  /**
+   * Every listing of this product including this one: the drawers of its family when the
+   * catalog has one, else one listing per grade (sorted A to C).
+   */
   grades: StorefrontProduct[];
   rating?: { average: number; count: number } | null;
 }) {
   const { add, lines, preferredMode, setQuantity } = useStorefrontCart();
   const { formatPrice } = useGlobalMarket();
   const percentages = usePackagePercentages();
-  const sizes = useMemo(() => sizeOptions(product.unit), [product.unit]);
+  const sizes = useMemo(() => packChoices(product), [product]);
+  const minimum = minimumQty(product);
   const retail = volumePrice(product, 1, 'retail');
-  const firstAllowed = sizes.find((size) => sizeAllowed(size.qty, retail) && size.qty <= product.stock) ?? sizes[0];
+  const firstAllowed = sizes.find((size) => sizeAllowed(size.qty, retail) && size.qty <= product.stock && size.qty >= minimum)
+    ?? sizes.find((size) => sizeAllowed(size.qty, retail) && size.qty <= product.stock) ?? sizes[0];
   const [size, setSize] = useState(firstAllowed.qty);
-  const [packs, setPacks] = useState(1);
+  // Start at the minimum order when the chosen pack is smaller than it.
+  const [packs, setPacks] = useState(() => (minimum > firstAllowed.qty ? Math.ceil(minimum / firstAllowed.qty) : 1));
+  const family = product.variant?.family ?? null;
+  const complete = useMemo(() => drawersComplete(grades), [grades]);
+  const dimensions = useMemo(() => (family && complete ? drawerDimensions(grades) : []), [complete, family, grades]);
+  const facts = [
+    product.variant?.origin ? `From ${product.variant.origin}` : null,
+    product.variant?.cultivation ? drawerValueLabel('cultivation', product.variant.cultivation) : null,
+    product.variant?.condition ? drawerValueLabel('condition', product.variant.condition) : null,
+  ].filter(Boolean).join(' · ');
   const [pkg, setPkg] = useState<PackageId>('essential');
   const [added, setAdded] = useState<number | null>(null);
 
@@ -57,10 +78,11 @@ export function ProductPurchase({ product, grades, rating }: {
   const inBasket = lines.find((line) => line.product.id === product.id);
   const overStock = totalQty > product.stock;
   const tooSmall = lineTotal !== null && lineTotal < MIN_LINE_TOTAL_TZS;
-  const grade = gradeLabel(product.name);
+  const belowMinimum = minimum > 0 && totalQty + 1e-9 < minimum;
+  const grade = productGrade(product);
 
   const addToBasket = () => {
-    if (overStock || tooSmall || product.stock < 1) return;
+    if (overStock || tooSmall || belowMinimum || product.stock < 1) return;
     add(product, { qty: totalQty, pkg });
     setAdded(Date.now());
   };
@@ -90,13 +112,62 @@ export function ProductPurchase({ product, grades, rating }: {
         <span className="ml-1 font-sans text-base font-semibold text-ink-mute">/ {product.unit}</span>
       </p>
       <p className="text-xs font-bold text-ink-mute">{theme.label} price{pkg !== 'essential' ? ` · ${PACKAGES[pkg].label} package` : ''}</p>
+      {(facts || minimum > 0) && (
+        <p className="mt-2 flex flex-wrap gap-2 text-xs font-extrabold">
+          {facts && <span className="rounded-full bg-leaf-soft px-3 py-1 text-leaf-deep">{facts}</span>}
+          {minimum > 0 && <span className="rounded-full bg-sun-soft px-3 py-1 text-ink">Minimum order {formatQty(minimum)} {product.unit}</span>}
+        </p>
+      )}
 
-      {grades.length > 1 && (
+      {dimensions.map((dimension) => {
+        const currentValue = drawerValue(product, dimension.key);
+        return (
+          <fieldset key={dimension.key} className="mt-6">
+            <legend className="text-sm font-extrabold text-ink">{dimension.label}</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {dimension.values.map((value) => {
+                const target = drawerFor(grades, product, dimension.key, value);
+                const label = drawerValueLabel(dimension.key, value);
+                if (value === currentValue) {
+                  return <span key={value} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{label}</span>;
+                }
+                return target ? (
+                  <Link key={value} href={`/products/${encodeURIComponent(target.id)}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink hover:border-leaf">
+                    {label}
+                    <span className="ml-2 font-semibold text-ink-mute">{formatPrice(target.retail_price)}</span>
+                  </Link>
+                ) : null;
+              })}
+            </div>
+          </fieldset>
+        );
+      })}
+
+      {family && !complete && grades.length > 1 && (
+        <fieldset className="mt-6">
+          <legend className="text-sm font-extrabold text-ink">Options</legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {grades.map((option) => {
+              const label = drawerTitle(option, grades) || option.name;
+              return option.id === product.id ? (
+                <span key={option.id} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{label}</span>
+              ) : (
+                <Link key={option.id} href={`/products/${encodeURIComponent(option.id)}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink hover:border-leaf">
+                  {label}
+                  <span className="ml-2 font-semibold text-ink-mute">{formatPrice(option.retail_price)} / {option.unit}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+
+      {!family && grades.length > 1 && (
         <fieldset className="mt-6">
           <legend className="text-sm font-extrabold text-ink">Grade</legend>
           <div className="mt-2 flex flex-wrap gap-2">
             {grades.map((option) => {
-              const label = gradeLabel(option.name) ?? 'Standard';
+              const label = productGrade(option) ?? 'Standard';
               const active = option.id === product.id;
               return active ? (
                 <span key={option.id} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">
@@ -113,9 +184,14 @@ export function ProductPurchase({ product, grades, rating }: {
         </fieldset>
       )}
       {grades.length <= 1 && grade && <p className="mt-4 text-sm font-bold text-ink-soft">Grade {grade}</p>}
+      {product.variant?.family && grades.length > 1 && (
+        <Link href={`/products/family/${encodeURIComponent(product.variant.family.id)}`} className="mt-3 inline-block text-sm font-bold text-leaf-deep underline">
+          Compare all {grades.length} {product.variant.family.name.toLocaleLowerCase('en')} options
+        </Link>
+      )}
 
       <fieldset className="mt-6">
-        <legend className="text-sm font-extrabold text-ink">Size</legend>
+        <legend className="text-sm font-extrabold text-ink">{product.variant?.packs.length ? 'Pack' : 'Size'}</legend>
         <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
           {sizes.map((option) => {
             const allowed = sizeAllowed(option.qty, retail) && option.qty <= product.stock;
@@ -193,7 +269,7 @@ export function ProductPurchase({ product, grades, rating }: {
         <button
           type="button"
           onClick={addToBasket}
-          disabled={product.stock < 1 || overStock || tooSmall}
+          disabled={product.stock < 1 || overStock || tooSmall || belowMinimum}
           className={`inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full border-2 px-6 font-extrabold transition disabled:cursor-not-allowed disabled:border-line disabled:bg-line disabled:text-ink-mute ${inBasket ? 'border-leaf bg-white text-leaf-deep hover:bg-leaf-soft' : 'border-leaf bg-leaf text-white hover:bg-leaf-deep'}`}
         >
           <ShoppingBasket size={20} aria-hidden />
@@ -203,6 +279,8 @@ export function ProductPurchase({ product, grades, rating }: {
       <p className="mt-3 text-sm text-ink-soft" aria-live="polite">
         {overStock
           ? `Only ${formatQty(product.stock)} ${product.unit} available.`
+          : belowMinimum
+            ? `The minimum order is ${formatQty(minimum)} ${product.unit}. Add more packs.`
           : tooSmall
             ? `Each order line starts from ${formatPrice(MIN_LINE_TOTAL_TZS)}.`
             : <>{formatQty(totalQty)} {product.unit} · <strong className="text-ink">{lineTotal === null ? 'priced at checkout' : formatPrice(lineTotal)}</strong></>}

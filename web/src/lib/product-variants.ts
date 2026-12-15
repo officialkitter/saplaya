@@ -1,4 +1,4 @@
-import type { StorefrontProduct } from './storefront-contract';
+import type { ProductVariant, StorefrontProduct } from './storefront-contract';
 
 /* ------------------------------------------------------------------ grades */
 
@@ -8,6 +8,11 @@ const GRADE_PATTERN = /[\s\-–—,/(]*\b(?:grade|daraja)\s*([abc])\b\)?/i;
 export function gradeLabel(name: string): string | null {
   const match = name.match(GRADE_PATTERN);
   return match ? match[1].toUpperCase() : null;
+}
+
+/** The grade from the catalog when set, else from the name. */
+export function productGrade(product: Pick<StorefrontProduct, 'name' | 'variant'>): string | null {
+  return product.variant?.grade ?? gradeLabel(product.name);
 }
 
 /** The product name without its grade, used as the shared title of merged listings. */
@@ -28,12 +33,14 @@ export type ProductFamily = { lead: StorefrontProduct; variants: StorefrontProdu
 export function groupProductFamilies(products: StorefrontProduct[]): ProductFamily[] {
   const families = new Map<string, StorefrontProduct[]>();
   for (const product of products) {
-    const key = gradeLabel(product.name) ? variantKey(product) : `id:${product.id}`;
+    const key = product.variant?.family
+      ? `family:${product.variant.family.id}`
+      : gradeLabel(product.name) ? variantKey(product) : `id:${product.id}`;
     const members = families.get(key);
     if (members) members.push(product); else families.set(key, [product]);
   }
   return [...families.values()].map((members) => {
-    const sorted = [...members].sort((a, b) => (gradeLabel(a.name) ?? 'Z').localeCompare(gradeLabel(b.name) ?? 'Z'));
+    const sorted = [...members].sort((a, b) => (productGrade(a) ?? 'Z').localeCompare(productGrade(b) ?? 'Z') || a.retail_price - b.retail_price);
     return { lead: sorted[0], variants: sorted.slice(1) };
   });
 }
@@ -125,4 +132,82 @@ export function pickFeatured(products: StorefrontProduct[], count = 5, excludeId
       return saving(b) - saving(a) || Date.parse(b.harvested_at) - Date.parse(a.harvested_at);
     })
     .slice(0, count);
+}
+
+/* -------------------------------------------------------- cabinet & drawers */
+
+/** Smallest quantity per basket line: the drawer minimum, else no minimum (0). */
+export function minimumQty(product: Pick<StorefrontProduct, 'variant'>): number {
+  const value = product.variant?.min_order_qty;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/** Pack sizes for the product page: the drawer's configured packs, else the defaults for its unit. */
+export function packChoices(product: Pick<StorefrontProduct, 'unit' | 'variant'>): { qty: number; label: string }[] {
+  const packs = product.variant?.packs ?? [];
+  return packs.length ? packs.map((pack) => ({ qty: pack.qty, label: pack.label })) : sizeOptions(product.unit);
+}
+
+export type DrawerDimension = 'variety' | 'tier' | 'grade' | 'origin' | 'size_class' | 'cultivation' | 'condition';
+
+export const DRAWER_DIMENSIONS: { key: DrawerDimension; label: string }[] = [
+  { key: 'variety', label: 'Variety' },
+  { key: 'tier', label: 'Class' },
+  { key: 'grade', label: 'Grade' },
+  { key: 'size_class', label: 'Size' },
+  { key: 'origin', label: 'Origin' },
+  { key: 'cultivation', label: 'Farming' },
+  { key: 'condition', label: 'State' },
+];
+
+const VALUE_LABELS: Record<string, string> = {
+  essential: 'Essential', classic: 'Classic', premium: 'Premium',
+  small: 'Small', medium: 'Medium', large: 'Large',
+  organic: 'Organic', conventional: 'Conventional', fresh: 'Fresh', dried: 'Dried',
+};
+
+export function drawerValue(product: Pick<StorefrontProduct, 'name' | 'variant'>, key: DrawerDimension): string | null {
+  if (key === 'grade') return productGrade(product);
+  return (product.variant?.[key as keyof ProductVariant] as string | null | undefined) ?? null;
+}
+
+export function drawerValueLabel(key: DrawerDimension, value: string) {
+  if (key === 'grade') return `Grade ${value}`;
+  return VALUE_LABELS[value] ?? value;
+}
+
+/** Dimensions on which the drawers differ, with their values in a stable order. */
+export function drawerDimensions(drawers: StorefrontProduct[]) {
+  return DRAWER_DIMENSIONS.flatMap(({ key, label }) => {
+    const values = [...new Set(drawers.map((drawer) => drawerValue(drawer, key)).filter((value): value is string => Boolean(value)))];
+    return values.length > 1 ? [{ key, label, values: values.sort((a, b) => a.localeCompare(b)) }] : [];
+  });
+}
+
+/**
+ * The drawer to open when a shopper changes one option: it must have the new value and
+ * keeps as many of the current drawer's other options as possible, then the lower price.
+ */
+export function drawerFor(drawers: StorefrontProduct[], current: StorefrontProduct, key: DrawerDimension, value: string) {
+  const candidates = drawers.filter((drawer) => drawerValue(drawer, key) === value);
+  const score = (drawer: StorefrontProduct) => DRAWER_DIMENSIONS
+    .filter((dimension) => dimension.key !== key && drawerValue(drawer, dimension.key) === drawerValue(current, dimension.key)).length;
+  return candidates.sort((a, b) => score(b) - score(a) || a.retail_price - b.retail_price)[0] ?? null;
+}
+
+/** "Red · Grade A · Premium": the options that tell this drawer apart from its siblings. */
+export function drawerTitle(product: StorefrontProduct, drawers: StorefrontProduct[]) {
+  const pool = drawers.length ? drawers : [product];
+  // Any option that is not the same on every drawer, including ones only some drawers have.
+  const keys = DRAWER_DIMENSIONS.filter(({ key }) => new Set(pool.map((drawer) => drawerValue(drawer, key))).size > 1).map(({ key }) => key);
+  return keys.map((key) => {
+    const value = drawerValue(product, key);
+    return value ? drawerValueLabel(key, value) : null;
+  }).filter(Boolean).join(' · ');
+}
+
+/** True when every drawer has a value for every option that varies, so option chips reach all of them. */
+export function drawersComplete(drawers: StorefrontProduct[]) {
+  const dimensions = drawerDimensions(drawers);
+  return dimensions.length > 0 && drawers.every((drawer) => dimensions.every(({ key }) => drawerValue(drawer, key) !== null));
 }

@@ -285,6 +285,23 @@ Each event is saved in `notifications` (`audience = 'customer'`) and pushed thro
 
 `/login` is a chooser. The old `/admin/*` pages and API routes keep working.
 
+## Product families, options, packs and minimum orders
+
+Products can be grouped like a cabinet with drawers:
+
+- **Family (cabinet):** the base product, for example Apple / Tufaha. Searching "apples", "apple" or "tufaha" shows the family first, then each option. Every family has a page at `/products/family/<id>`.
+- **Option (drawer):** each catalog product in the family. Staff set its variety, class (Essential, Classic, Premium), grade (A, B, C), size, origin, farming (organic or conventional) and state (fresh or dried).
+- **Packs:** the sizes shoppers pick, in the product's own unit, for example "1 apple" = 1, "Fungu of 5" = 5, "2 kg" = 2. Without packs, the standard sizes for the unit are shown.
+- **Minimum order:** the smallest quantity per order line, in the product's unit (for example 10 pieces or 2 kg). There is also an optional minimum line value in TZS for each class.
+
+Set these in **Admin → Catalog → Options** on any product. Class minimums are in the same window and need the settings permission.
+
+Minimums are checked by the API before any payment starts (quote, online payment, cash on delivery and staff-assisted orders). The website, the app and the Saplaya assistant also apply them. Farm stock, prices and order records work exactly as before: quantities stay in each product's unit.
+
+The class of an option describes the product. The Essential, Classic and Premium *package* chosen at checkout is how it is packed, and it is still priced by the package percentages.
+
+The migration `20261216090000_product_families_and_variants.sql` added the tables and set up apples as the first family.
+
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.
 - The mobile account migration revokes direct client execution of the legacy `place_order()` RPC. The backend verifies Pesapal status, then creates the order using the server-priced checkout snapshot in one transaction.

@@ -1,18 +1,20 @@
 'use client';
 
-import { Apple, Search, SlidersHorizontal, Sprout, X } from 'lucide-react';
+import { Apple, ChevronRight, Search, SlidersHorizontal, Sprout, X } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FeaturedProducts, pickFeatured } from '@/components/product/FeaturedProducts';
 import { ProductCard } from '@/components/product/ProductCard';
 import { PromoBanner } from '@/components/product/PromoBanner';
 import { ModeSlide } from '@/components/landing/ModeSlide';
 import { PageHero } from '@/components/ui/PageHero';
+import { SmartImage } from '@/components/ui/SmartImage';
 import { useStorefrontCart } from '@/lib/cart';
 import { cn } from '@/lib/format';
 import { useGlobalMarket } from '@/lib/global-market';
 import { MARKET_LABEL, siteHref } from '@/lib/market-brand';
 import { harvestedWithinDay } from '@/lib/product-card';
-import { gradeLabel, groupProductFamilies } from '@/lib/product-variants';
+import { groupProductFamilies, productGrade } from '@/lib/product-variants';
 import { isStorefrontProduct, useStorefrontProducts, withoutProtectedPrices, type StorefrontFilters, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront';
 import { ReviewsTicker } from './ReviewsTicker';
 
@@ -106,7 +108,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
   }, [filters.query, filters.category]);
 
   const visible = useMemo(() => products.filter((product) =>
-    (!extras.has('graded') || gradeLabel(product.name) !== null)
+    (!extras.has('graded') || productGrade(product) !== null)
     && (!extras.has('savings') || product.wholesale_price < product.retail_price)), [products, extras]);
   const families = useMemo(() => groupProductFamilies(visible), [visible]);
   const featured = useMemo(() => pickFeatured(products, 5), [products]);
@@ -270,6 +272,34 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
                   <ProductCard product={focus} fresh={harvestedWithinDay(focus, now)} priority onCategory={(value) => { setCategory(value); setFocus(null); }} />
                 </div>
               </section>
+            )}
+
+            {!loading && !error && facts.cabinets.length > 0 && (
+              <ul aria-label="Products with several options" className="mb-6 space-y-3">
+                {facts.cabinets.map((cabinet) => (
+                  <li key={cabinet.id}>
+                    <Link
+                      href={`/products/family/${encodeURIComponent(cabinet.id)}`}
+                      className="flex items-center gap-4 rounded-3xl border-2 border-sun bg-white p-3 pr-4 shadow-soft transition hover:border-leaf"
+                    >
+                      <span className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-milk">
+                        <SmartImage src={cabinet.image_url ?? undefined} alt={cabinet.name} sizes="80px" className="absolute inset-0 h-full w-full" imgClassName="!object-cover" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-display text-lg font-extrabold text-ink">
+                          {cabinet.name}{cabinet.local_name ? <span className="font-semibold text-ink-soft"> / {cabinet.local_name}</span> : null}
+                        </span>
+                        <span className="block text-sm font-semibold text-ink-soft">
+                          {cabinet.drawer_count} {cabinet.drawer_count === 1 ? 'option' : 'options'} · from {market.formatPrice(cabinet.price_from)} / {cabinet.price_from_unit}
+                        </span>
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-sm font-extrabold text-leaf-deep">
+                        <span className="hidden sm:inline">See all</span> <ChevronRight size={18} aria-hidden />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             )}
 
             {loading && !products.length ? (

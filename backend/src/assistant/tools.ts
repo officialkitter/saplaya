@@ -202,12 +202,35 @@ function productSummary(product: any) {
     wholesale_price_tzs: product.wholesale_price ? money(product.wholesale_price) : undefined,
     wholesale_min_qty: product.wholesale_min_qty ? Number(product.wholesale_min_qty) : undefined,
     stock: Number(product.stock),
+    ...variantSummary(product.variant),
   };
+}
+
+/** The drawer this listing is in: its options, pack sizes and minimum order. */
+function variantSummary(variant: any) {
+  if (!variant || typeof variant !== 'object') return {};
+  const options = Object.fromEntries(Object.entries({
+    family: variant.family?.name, variety: variant.variety, class: variant.tier, grade: variant.grade, origin: variant.origin,
+    size: variant.size_class, cultivation: variant.cultivation, condition: variant.condition,
+  }).filter(([, value]) => typeof value === 'string' && value));
+  const packs = Array.isArray(variant.packs) ? variant.packs.map((pack: any) => ({ label: pack.label, qty: Number(pack.qty) })) : [];
+  const minimum = Number(variant.min_order_qty);
+  return {
+    ...(Object.keys(options).length ? { options } : {}),
+    ...(packs.length ? { packs } : {}),
+    ...(Number.isFinite(minimum) && minimum > 0 ? { min_order_qty: minimum } : {}),
+  };
+}
+
+function minimumFailure(product: any, qty: number): ToolOutcome | null {
+  const minimum = Number(product?.variant?.min_order_qty);
+  if (!Number.isFinite(minimum) || minimum <= 0 || qty + 1e-9 >= minimum) return null;
+  return fail(`The minimum order for ${product.name} is ${minimum} ${product.unit}. Ask whether they want ${minimum} ${product.unit}, or suggest another option.`);
 }
 
 /** Fields the browser basket needs; protected tier prices are never sent. */
 function basketProduct(product: any) {
-  const keep = ['id', 'supplier_id', 'name', 'description', 'category', 'unit', 'retail_price', 'wholesale_price', 'wholesale_min_qty', 'bulk_price', 'mega_bulk_price', 'stock', 'image_url', 'harvested_at', 'updated_at', 'farm_distance_km'];
+  const keep = ['id', 'supplier_id', 'name', 'description', 'category', 'unit', 'retail_price', 'wholesale_price', 'wholesale_min_qty', 'bulk_price', 'mega_bulk_price', 'stock', 'image_url', 'harvested_at', 'updated_at', 'farm_distance_km', 'variant'];
   return Object.fromEntries(keep.filter((key) => key in product).map((key) => [key, product[key]]));
 }
 
@@ -268,7 +291,10 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       const { status, body } = await api(`/products?q=${encodeURIComponent(input.query)}&size=10`);
       if (status >= 400) return fail('The catalog could not be searched right now.');
       const items = (body?.items ?? []).filter((item: any) => Number(item.stock) > 0).slice(0, 10).map(productSummary);
-      return json({ query: input.query, count: items.length, items });
+      const families = (Array.isArray(body?.families) ? body.families : []).map((family: any) => ({
+        name: family.name, local_name: family.local_name ?? undefined, choices: Number(family.drawer_count), price_from_tzs: money(family.price_from), unit: family.price_from_unit,
+      }));
+      return json({ query: input.query, count: items.length, ...(families.length ? { families } : {}), items });
     }
     case 'get_product': {
       const loaded = await loadProduct(api, input.product_id);
@@ -284,6 +310,8 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       if (next > Number(product.stock)) {
         return fail(`Only ${Number(product.stock)} ${product.unit} of ${product.name} is in stock${current ? ` and ${current} is already in the basket` : ''}.`);
       }
+      const belowMinimum = minimumFailure(product, next);
+      if (belowMinimum) return belowMinimum;
       upsertLine(state, { product_id: product.id, qty: next, pkg: input.package ?? state.basket.find((line) => line.product_id === product.id)?.pkg, name: product.name, unit: product.unit });
       ctx.emit({ type: 'action', action: { type: 'add', product: basketProduct(product), qty: input.qty, ...(input.package ? { pkg: input.package } : {}) } });
       return json({ added: { name: product.name, qty: input.qty, unit: product.unit, price_tzs: money(product.retail_price), package: input.package ?? 'essential' }, basket_qty_now: next });
@@ -295,6 +323,8 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
         const loaded = await loadProduct(api, input.product_id);
         if ('error' in loaded) return fail(loaded.error!);
         if (input.qty > Number(loaded.product.stock)) return fail(`Only ${Number(loaded.product.stock)} ${loaded.product.unit} is in stock.`);
+        const belowMinimum = minimumFailure(loaded.product, input.qty);
+        if (belowMinimum) return belowMinimum;
       }
       line.qty = input.qty;
       state.basket = state.basket.filter((item) => item.qty > 0);

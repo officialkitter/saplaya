@@ -15,6 +15,32 @@ export type Product = {
   stock: number;
   image_url: string | null;
   harvested_at: string;
+  /** The drawer this listing sits in (family, options, packs, minimum order), when configured. */
+  variant?: ProductVariant;
+};
+
+export type ProductVariant = {
+  family: { id: string; name: string; local_name: string | null } | null;
+  variety: string | null;
+  tier: 'essential' | 'classic' | 'premium' | null;
+  grade: 'A' | 'B' | 'C' | null;
+  origin: string | null;
+  size_class: 'small' | 'medium' | 'large' | null;
+  cultivation: 'organic' | 'conventional' | null;
+  condition: 'fresh' | 'dried' | null;
+  min_order_qty: number | null;
+  packs: { label: string; qty: number; kind: 'piece' | 'bundle' | 'weight' }[];
+};
+
+/** A product family matched by a search, e.g. Apple for "apples". */
+export type Cabinet = {
+  id: string;
+  name: string;
+  local_name: string | null;
+  drawer_count: number;
+  price_from: number;
+  price_from_unit: string;
+  image_url: string | null;
 };
 
 export type Promo = {

@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { Dimensions, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Dimensions, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
@@ -12,6 +12,8 @@ import { useCurrency } from '../lib/currency';
 import CelebrationModal from '../components/CelebrationModal';
 import { unlockedVolumeTier } from '../lib/volume';
 import ProductImage from '../components/ProductImage';
+import { fetchFamilyDrawers } from '../lib/api';
+import { drawerFacts, drawerTitle, minimumQty } from '../lib/variants';
 
 const H = Dimensions.get('window').height;
 
@@ -27,9 +29,27 @@ export default function ProductDetailScreen({ route, navigation }: any) {
   const { fly } = useFly();
   const insets = useSafeAreaInsets();
 
-  const minQty = baseMode === 'wholesale' ? product.wholesale_min_qty : 1;
+  const minimum = minimumQty(product);
+  const minQty = Math.max(baseMode === 'wholesale' ? product.wholesale_min_qty : 1, minimum);
   const [qty, setQty] = useState(minQty);
   const [qtyText, setQtyText] = useState(String(minQty));
+  const [drawers, setDrawers] = useState<Product[]>([]);
+  const packs = product.variant?.packs ?? [];
+  const facts = drawerFacts(product);
+  const familyId = product.variant?.family?.id;
+
+  // A different option opens in this same screen: start again from its minimum.
+  useEffect(() => {
+    setQty(minQty);
+    setQtyText(String(minQty));
+  }, [product.id, minQty]);
+
+  useEffect(() => {
+    if (!familyId) { setDrawers([]); return; }
+    let live = true;
+    fetchFamilyDrawers(familyId).then((items) => { if (live) setDrawers(items); }).catch(() => { if (live) setDrawers([]); });
+    return () => { live = false; };
+  }, [familyId]);
   const unitPrice = priceOf(product, qty);
   const tier = tierOf(product, qty);
   const tierTheme = volumeTheme(tier);
@@ -57,7 +77,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
   return (
     <View style={[styles.root, { backgroundColor: tierTheme.background }]}>
       {/* Product photo */}
-      <View style={styles.hero}>
+      <View style={[styles.hero, (drawers.length > 1 || packs.length > 0) && styles.heroShort]}>
         <ProductImage
           uri={product.image_url}
           name={product.name}
@@ -76,7 +96,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
         from={{ translateY: H * 0.48 }}
         animate={{ translateY: 0 }}
         transition={{ type: 'spring', damping: 16, stiffness: 120 }}
-        style={[styles.sheet, { backgroundColor: tierTheme.surface, borderTopColor: tierTheme.accent, borderTopWidth: tier === 'retail' || tier === 'wholesale' ? 0 : 4, paddingBottom: Math.max(insets.bottom, 18) }]}
+        style={[styles.sheet, (drawers.length > 1 || packs.length > 0) && styles.sheetTall, { backgroundColor: tierTheme.surface, borderTopColor: tierTheme.accent, borderTopWidth: tier === 'retail' || tier === 'wholesale' ? 0 : 4, paddingBottom: Math.max(insets.bottom, 18) }]}
       >
         <View style={[styles.badge, { backgroundColor: tierTheme.soft }]}>
           <MaterialCommunityIcons name="barley" size={18} color={tierTheme.icon} />
@@ -90,6 +110,50 @@ export default function ProductDetailScreen({ route, navigation }: any) {
         <Text style={styles.orderTotal}>
           {unitPrice === null ? 'Total confirmed at checkout' : `Order total · ${formatPrice(unitPrice * qty)}`}
         </Text>
+        {(facts || minimum > 0) ? (
+          <Text style={styles.facts} numberOfLines={1}>
+            {[facts, minimum > 0 ? `Minimum order ${minimum} ${product.unit}` : ''].filter(Boolean).join(' · ')}
+          </Text>
+        ) : null}
+
+        {drawers.length > 1 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityLabel="Options">
+            {drawers.map((drawer) => {
+              const active = drawer.id === product.id || drawer.name === product.name;
+              return (
+                <Pressable
+                  key={drawer.id}
+                  onPress={() => { if (!active) navigation.setParams({ product: drawer }); }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[styles.chip, active && { backgroundColor: colors.green, borderColor: colors.green }]}
+                >
+                  <Text numberOfLines={1} style={[styles.chipText, active && { color: colors.white }]}>{drawerTitle(drawer, drawers)}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        {packs.length > 0 && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} accessibilityLabel="Packs">
+            {packs.map((pack) => {
+              const target = Math.max(pack.qty, minQty);
+              const active = qty === target;
+              return (
+                <Pressable
+                  key={pack.label}
+                  onPress={() => { updateQuantity(target); setQtyText(String(target)); }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[styles.chip, active && { backgroundColor: colors.yellow, borderColor: colors.yellow }]}
+                >
+                  <Text numberOfLines={1} style={styles.chipText}>{pack.label}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
 
         <View style={styles.actions}>
           <View style={[styles.stepper, { backgroundColor: tierTheme.soft }]}>
@@ -169,6 +233,12 @@ const styles = StyleSheet.create({
   name: { fontSize: 26, fontWeight: '900', color: colors.ink, marginTop: 10 },
   price: { fontSize: 21, fontWeight: '800', color: colors.green, marginTop: 4 },
   unit: { fontSize: 14, color: colors.muted, fontWeight: '500' },
+  sheetTall: { height: '58%' },
+  heroShort: { height: '44%' },
+  facts: { color: colors.green, fontWeight: '800', fontSize: 13, marginTop: 6 },
+  chips: { gap: 8, paddingTop: 10, paddingRight: 8 },
+  chip: { minHeight: 38, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 19, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.white, maxWidth: 220 },
+  chipText: { fontWeight: '800', fontSize: 13, color: colors.ink },
   orderTotal: { color: colors.muted, fontWeight: '700', fontSize: 14, marginTop: 3 },
   actions: { flexDirection: 'row', gap: 10, marginTop: 'auto', marginBottom: 4, alignItems: 'center' },
   stepper: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F1F8E9', borderRadius: radius.lg, padding: 4 },

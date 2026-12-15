@@ -58,6 +58,10 @@ import Anthropic from '@anthropic-ai/sdk';
 import { DEFAULT_ASSISTANT_MODEL, sdkStreamingClient } from './assistant/agent.js';
 import { createAssistantRouter, loopbackShopApi } from './assistant/router.js';
 import { DEFAULT_GEMINI_FALLBACKS, DEFAULT_GEMINI_MODEL } from './assistant/gemini.js';
+import {
+  VARIANT_COLUMNS, familyMatchesQuery, familySchema, minimumOf, minimumProblem, publicVariant, tierMinimumsFrom, variantUpdateSchema,
+  type CatalogVariantRow, type FamilyRow,
+} from './catalog-variants.js';
 
 const {
   SUPABASE_URL,
@@ -1118,6 +1122,7 @@ app.get('/products', async (req, res) => {
   const catalogIds = [...new Set(products.map((product) => product.catalog_product_id).filter((id): id is string => !!id))];
   const suppliers: { id: string; latitude: number | null; longitude: number | null; status: string }[] = [];
   const approvedCatalogIds = new Set<string>();
+  const catalogById = new Map<string, CatalogVariantRow>();
   const lookupBatchSize = 100;
   for (let offset = 0; offset < Math.max(supplierIds.length, catalogIds.length); offset += lookupBatchSize) {
     const supplierBatch = supplierIds.slice(offset, offset + lookupBatchSize);
@@ -1127,7 +1132,7 @@ app.get('/products', async (req, res) => {
         ? db.from('suppliers').select('id, latitude, longitude, status').in('id', supplierBatch)
         : Promise.resolve({ data: [], error: null }),
       catalogBatch.length
-        ? db.from('catalog_products').select('id, price_approved').in('id', catalogBatch)
+        ? db.from('catalog_products').select(VARIANT_COLUMNS).in('id', catalogBatch)
         : Promise.resolve({ data: [], error: null }),
     ]);
     if (supplierError || catalogError) {
@@ -1135,8 +1140,12 @@ app.get('/products', async (req, res) => {
       return res.status(500).json({ error: 'Could not load available products.' });
     }
     suppliers.push(...(supplierData ?? []));
-    for (const item of catalogData ?? []) if (item.price_approved) approvedCatalogIds.add(item.id);
+    for (const item of (catalogData ?? []) as CatalogVariantRow[]) {
+      catalogById.set(item.id, item);
+      if (item.price_approved) approvedCatalogIds.add(item.id);
+    }
   }
+  const families = await activeFamilies();
   const selectedProducts = selectStorefrontProducts(
     products, suppliers, approvedCatalogIds,
     hasCustomerLocation ? { lat: latitude, lng: longitude } : null,
@@ -1152,6 +1161,30 @@ app.get('/products', async (req, res) => {
     sort: filters.sort,
   };
   let results = searchStorefrontProducts(selectedProducts, { ...searchFilters, query: filters.q });
+  // "Apples" finds the Apple cabinet first, then every drawer in it, then anything else that matched.
+  const matchedFamilies = filters.q ? families.filter((family) => familyMatchesQuery(family, filters.q!)) : [];
+  const cabinets = matchedFamilies.flatMap((family) => {
+    const drawers = selectedProducts.filter(({ product }) => product.catalog_product_id
+      && catalogById.get(product.catalog_product_id)?.family_id === family.id);
+    if (!drawers.length) return [];
+    const cheapest = drawers.reduce((best, current) => (Number(current.product.retail_price) < Number(best.product.retail_price) ? current : best));
+    return [{
+      id: family.id,
+      name: family.name,
+      local_name: family.local_name,
+      category: family.category ?? null,
+      image_url: family.image_url ?? drawers.find(({ product }) => product.image_url)?.product.image_url ?? null,
+      drawer_count: drawers.length,
+      price_from: Number(cheapest.product.retail_price),
+      price_from_unit: String(cheapest.product.unit),
+      drawers,
+    }];
+  });
+  if (cabinets.length) {
+    const drawerListings = searchStorefrontProducts(cabinets.flatMap((cabinet) => cabinet.drawers), searchFilters);
+    const seen = new Set(drawerListings.map(({ product }) => product.id));
+    results = [...drawerListings, ...results.filter(({ product }) => !seen.has(product.id))];
+  }
   let interpretation: SearchInterpretation | null = null;
   if (filters.q && results.length === 0) {
     // Nothing matched as typed: try the shopper's words in Swahili or, through Google, any language.
@@ -1164,21 +1197,12 @@ app.get('/products', async (req, res) => {
     results = searchStorefrontProducts(interpreted.results, searchFilters);
     interpretation = interpreted.interpretation;
   }
-  const items = results.slice(page * size, (page + 1) * size).map(({ product, distance }) => ({
-    id: product.id,
-    name: englishName(product.name),
-    category: product.category ?? '',
-    unit: product.unit,
-    retail_price: product.retail_price,
-    wholesale_price: product.wholesale_price,
-    wholesale_min_qty: product.wholesale_min_qty,
-    ...publicTierPrices(),
-    stock: product.stock,
-    image_url: product.image_url,
-    harvested_at: product.harvested_at,
-    updated_at: product.updated_at,
-    farm_distance_km: distance === null ? null : Number(distance.toFixed(2)),
-  }));
+  const variantOf = (product: { catalog_product_id: string | null }) => {
+    const row = product.catalog_product_id ? catalogById.get(product.catalog_product_id) : undefined;
+    return publicVariant(row, row?.family_id ? families.find((family) => family.id === row.family_id) : null);
+  };
+  const items = results.slice(page * size, (page + 1) * size)
+    .map(({ product, distance }) => storefrontItem(product, distance, variantOf(product)));
   // Sidebar facts for the Market page: counts per category and the retail price range, across
   // every listed product (not only this page), so the filters describe the whole catalog.
   const categoryCounts: Record<string, number> = {};
@@ -1201,8 +1225,117 @@ app.get('/products', async (req, res) => {
     price_range: highestPrice > 0 ? { min: lowestPrice, max: highestPrice } : null,
     total: results.length,
     interpretation,
+    families: cabinets.map(({ drawers: _drawers, ...cabinet }) => cabinet),
   });
 });
+
+/** One storefront listing as shoppers see it (no farm or confidential price fields). */
+function storefrontItem(product: Record<string, any>, distance: number | null, variant: ReturnType<typeof publicVariant>) {
+  return {
+    id: product.id,
+    name: englishName(product.name),
+    category: product.category ?? '',
+    unit: product.unit,
+    retail_price: product.retail_price,
+    wholesale_price: product.wholesale_price,
+    wholesale_min_qty: product.wholesale_min_qty,
+    ...publicTierPrices(),
+    stock: product.stock,
+    image_url: product.image_url,
+    harvested_at: product.harvested_at,
+    updated_at: product.updated_at,
+    farm_distance_km: distance === null ? null : Number(distance.toFixed(2)),
+    ...(variant ? { variant } : {}),
+  };
+}
+
+async function activeFamilies(): Promise<FamilyRow[]> {
+  const { data, error } = await db.from('product_families')
+    .select('id, name, local_name, category, description, image_url')
+    .eq('active', true)
+    .order('name');
+  if (error) {
+    // Families only add grouping; the market keeps working without them.
+    console.error('Could not load product families:', error.message);
+    return [];
+  }
+  return data ?? [];
+}
+
+/** A cabinet and its drawers: every live listing of every catalog product in the family. */
+app.get('/families/:id', async (req, res) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(404).json({ error: 'Product not found.' });
+  const lat = req.query.lat === undefined ? null : Number(req.query.lat);
+  const lng = req.query.lng === undefined ? null : Number(req.query.lng);
+  const location = lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)
+    && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+  const { data: family, error: familyError } = await db.from('product_families')
+    .select('id, name, local_name, category, description, image_url')
+    .eq('id', id.data).eq('active', true).maybeSingle();
+  if (familyError) {
+    console.error('Could not load a product family:', familyError.message);
+    return res.status(500).json({ error: 'Could not load this product.' });
+  }
+  if (!family) return res.status(404).json({ error: 'Product not found.' });
+  const { data: catalogRows, error: catalogError } = await db.from('catalog_products')
+    .select(VARIANT_COLUMNS).eq('family_id', family.id).eq('price_approved', true);
+  if (catalogError) {
+    console.error('Could not load family drawers:', catalogError.message);
+    return res.status(500).json({ error: 'Could not load this product.' });
+  }
+  const rows = (catalogRows ?? []) as CatalogVariantRow[];
+  if (!rows.length) return res.json({ family, drawers: [] });
+  const { data: listings, error: listingError } = await db.from('products')
+    .select('*').eq('active', true).gt('stock', 0).in('catalog_product_id', rows.map((row) => row.id));
+  if (listingError) {
+    console.error('Could not load family listings:', listingError.message);
+    return res.status(500).json({ error: 'Could not load this product.' });
+  }
+  const supplierIds = [...new Set((listings ?? []).map((listing) => listing.supplier_id))];
+  const { data: suppliers, error: supplierError } = supplierIds.length
+    ? await db.from('suppliers').select('id, latitude, longitude, status').in('id', supplierIds)
+    : { data: [], error: null };
+  if (supplierError) {
+    console.error('Could not load family farms:', supplierError.message);
+    return res.status(500).json({ error: 'Could not load this product.' });
+  }
+  const selected = selectStorefrontProducts(listings ?? [], suppliers ?? [], new Set(rows.map((row) => row.id)), location);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const drawers = selected.map(({ product, distance }) => storefrontItem(product, distance, publicVariant(byId.get(product.catalog_product_id!), family)));
+  res.set('Cache-Control', 'public, max-age=60');
+  return res.json({ family, drawers });
+});
+
+/**
+ * Checks each basket line against its drawer's minimum order and the tier minimum value.
+ * Lines are the products that will actually be ordered, with their final unit prices.
+ */
+async function basketMinimumProblem(lines: { product_id: string; qty: number; unit_price: number }[]): Promise<string | null | Error> {
+  if (!lines.length) return null;
+  const { data: products, error } = await db.from('products')
+    .select('id, name, unit, catalog_product_id').in('id', lines.map((line) => line.product_id));
+  if (error) return new Error(error.message);
+  const catalogIds = [...new Set((products ?? []).map((product) => product.catalog_product_id).filter((id): id is string => !!id))];
+  if (!catalogIds.length) return null;
+  const [{ data: catalogRows, error: catalogError }, { data: settings, error: settingsError }] = await Promise.all([
+    db.from('catalog_products').select('id, tier, min_order_qty').in('id', catalogIds),
+    db.from('platform_settings').select('tier_min_order_value').eq('id', 'primary').maybeSingle(),
+  ]);
+  if (catalogError || settingsError) return new Error(catalogError?.message ?? settingsError?.message);
+  const tierMinimums = tierMinimumsFrom(settings?.tier_min_order_value);
+  for (const line of lines) {
+    const product = products?.find((candidate) => candidate.id === line.product_id);
+    const row = catalogRows?.find((candidate) => candidate.id === product?.catalog_product_id);
+    if (!product || !row) continue;
+    const problem = minimumProblem({
+      name: englishName(product.name), unit: product.unit, qty: line.qty, unitPrice: line.unit_price,
+      minOrderQty: minimumOf(row), tier: row.tier,
+    }, tierMinimums);
+    if (problem) return problem;
+  }
+  return null;
+}
 
 app.get('/products/:id', async (req, res) => {
   const id = z.string().uuid().safeParse(req.params.id);
@@ -1227,7 +1360,7 @@ app.get('/products/:id', async (req, res) => {
       .maybeSingle(),
     product.catalog_product_id
       ? db.from('catalog_products')
-        .select('id, price_approved')
+        .select(VARIANT_COLUMNS)
         .eq('id', product.catalog_product_id)
         .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -1248,21 +1381,14 @@ app.get('/products/:id', async (req, res) => {
   );
   if (!selected) return res.status(404).json({ error: 'Product not found.' });
 
-  const item = selected.product;
-  return res.json({
-    id: item.id,
-    name: englishName(item.name),
-    category: item.category ?? '',
-    unit: item.unit,
-    retail_price: item.retail_price,
-    wholesale_price: item.wholesale_price,
-    wholesale_min_qty: item.wholesale_min_qty,
-    ...publicTierPrices(),
-    stock: item.stock,
-    image_url: item.image_url,
-    harvested_at: item.harvested_at,
-    updated_at: item.updated_at,
-  });
+  const catalogRow = catalogResult.data as CatalogVariantRow | null;
+  let family: FamilyRow | null = null;
+  if (catalogRow?.family_id) {
+    const { data } = await db.from('product_families').select('id, name, local_name').eq('id', catalogRow.family_id).eq('active', true).maybeSingle();
+    family = data;
+  }
+  const { farm_distance_km: _distance, ...item } = storefrontItem(selected.product, null, publicVariant(catalogRow, family));
+  return res.json(item);
 });
 
 app.get('/promos', async (_req, res) => {
@@ -1633,6 +1759,12 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
     subtotal += Math.round(unitPrice * item.qty);
     distance = Math.max(distance, selected.distance);
   }
+  const quoteMinimum = await basketMinimumProblem(quotedItems);
+  if (quoteMinimum instanceof Error) {
+    console.error('Could not check order minimums for a quote:', quoteMinimum.message);
+    return res.status(500).json({ error: 'Could not prepare your delivery quote.' });
+  }
+  if (quoteMinimum) return res.status(409).json({ error: quoteMinimum, code: 'minimum_order' });
   const mode = basketOrderMode(items, selectedProductsForMode);
   if (!validDeliveryWindow(mode, deliveryWindow)) {
     return res.status(409).json({ error: deliveryWindowMismatch(mode), mode });
@@ -1814,6 +1946,12 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
     pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price, ...(item.package ? { package: item.package } : {}) });
     subtotal += Math.round(price * item.qty);
   }
+  const lineMinimum = await basketMinimumProblem(pricedItems);
+  if (lineMinimum instanceof Error) {
+    console.error('Could not check order minimums:', lineMinimum.message);
+    return res.status(500).json({ error: 'Could not validate the basket.' });
+  }
+  if (lineMinimum) return res.status(409).json({ error: lineMinimum, code: 'minimum_order' });
 
   const { data: deliverySettings, error: settingsError } = await db
     .from('platform_settings')
@@ -2018,6 +2156,12 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
     pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price, ...(item.package ? { package: item.package } : {}) });
     subtotal += Math.round(price * item.qty);
   }
+  const lineMinimum = await basketMinimumProblem(pricedItems);
+  if (lineMinimum instanceof Error) {
+    console.error('Could not check order minimums:', lineMinimum.message);
+    return res.status(500).json({ error: 'Could not validate the basket.' });
+  }
+  if (lineMinimum) return res.status(409).json({ error: lineMinimum, code: 'minimum_order' });
 
   const { data: deliverySettings, error: settingsError } = await db
     .from('platform_settings')
@@ -3418,6 +3562,83 @@ app.delete('/admin/catalog/:id', requirePerm('catalog.manage'), async (req: Auth
   }
   if (!data) return res.status(404).json({ error: 'Catalog product not found.' });
   return res.json({ id: data.id, removed: true });
+});
+
+/* Cabinets (product families), drawer settings and tier minimums. */
+app.get('/admin/families', requirePerm('catalog.manage'), async (_req: AuthedRequest, res: Response) => {
+  const [{ data: families, error }, { data: settings, error: settingsError }] = await Promise.all([
+    db.from('product_families').select('*').order('name'),
+    db.from('platform_settings').select('tier_min_order_value').eq('id', 'primary').maybeSingle(),
+  ]);
+  if (error || settingsError) {
+    console.error('Could not load product families:', error?.message ?? settingsError?.message);
+    return res.status(500).json({ error: 'Could not load product families.' });
+  }
+  return res.json({ items: families ?? [], tier_min_order_value: tierMinimumsFrom(settings?.tier_min_order_value) });
+});
+
+app.post('/admin/families', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const parsed = familySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const { data, error } = await db.from('product_families').insert(parsed.data).select('*').single();
+  if (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'A product family with this name already exists.' });
+    console.error('Could not add a product family:', error.message);
+    return res.status(500).json({ error: 'Could not add this product family.' });
+  }
+  return res.status(201).json(data);
+});
+
+app.patch('/admin/families/:id', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  const parsed = familySchema.partial().safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    return res.status(400).json({ error: parsed.success ? 'Invalid product family ID.' : parsed.error.flatten() });
+  }
+  const { data, error } = await db.from('product_families')
+    .update({ ...parsed.data, updated_at: new Date().toISOString() })
+    .eq('id', id.data).select('*').maybeSingle();
+  if (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'A product family with this name already exists.' });
+    console.error('Could not update a product family:', error.message);
+    return res.status(500).json({ error: 'Could not update this product family.' });
+  }
+  if (!data) return res.status(404).json({ error: 'Product family not found.' });
+  return res.json(data);
+});
+
+/** Drawer settings for one catalog product: family, attributes, pack sizes and minimum order. */
+app.patch('/admin/catalog/:id/variant', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  const parsed = variantUpdateSchema.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    return res.status(400).json({ error: parsed.success ? 'Invalid catalog product ID.' : parsed.error.flatten() });
+  }
+  const { data, error } = await db.from('catalog_products')
+    .update(parsed.data).eq('id', id.data).select('id, name, unit, family_id, variety, tier, grade, origin, size_class, cultivation, condition, min_order_qty, pack_options').maybeSingle();
+  if (error) {
+    if (error.code === '23503') return res.status(400).json({ error: 'That product family does not exist.' });
+    console.error('Could not update drawer settings:', error.message);
+    return res.status(500).json({ error: 'Could not update this product.' });
+  }
+  if (!data) return res.status(404).json({ error: 'Catalog product not found.' });
+  return res.json(data);
+});
+
+app.put('/admin/tier-minimums', requirePerm('settings.manage'), async (req: AuthedRequest, res: Response) => {
+  const parsed = z.object({
+    essential: z.number().int().min(0).max(100_000_000).optional(),
+    classic: z.number().int().min(0).max(100_000_000).optional(),
+    premium: z.number().int().min(0).max(100_000_000).optional(),
+  }).strict().safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const value = tierMinimumsFrom(parsed.data);
+  const { error } = await db.from('platform_settings').update({ tier_min_order_value: value }).eq('id', 'primary');
+  if (error) {
+    console.error('Could not save tier minimums:', error.message);
+    return res.status(500).json({ error: 'Could not save tier minimums.' });
+  }
+  return res.json({ tier_min_order_value: value });
 });
 
 app.post('/admin/catalog-proposals/:id/review', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {

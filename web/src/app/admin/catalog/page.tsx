@@ -2,9 +2,10 @@
 
 import { userFacingMessage } from '@/lib/user-facing-error';
 import Image from 'next/image';
-import { Check, ImagePlus, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, ImagePlus, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Guarded, PageHeader, Panel } from '@/components/admin/Guard';
+import { VariantEditor, type VariantFields } from '@/components/admin/VariantEditor';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/Bits';
 import { Field, Input } from '@/components/ui/Fields';
@@ -29,7 +30,7 @@ type CatalogItem = {
   mega_bulk_price?: number | null;
   image_url: string | null;
   price_approved: boolean;
-};
+} & VariantFields;
 
 type PriceProposal = {
   id: string;
@@ -77,6 +78,7 @@ function SharedCatalog() {
   const [editing, setEditing] = useState<CatalogItem | 'new' | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [removing, setRemoving] = useState<CatalogItem | null>(null);
+  const [optionsFor, setOptionsFor] = useState<CatalogItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -364,6 +366,7 @@ function SharedCatalog() {
                 </dl>
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
                   <Button variant="soft" size="sm" className="w-full" onClick={() => startEdit(item)} icon={<Pencil size={16} />}>Edit</Button>
+                  <Button variant="soft" size="sm" className="w-full" onClick={() => setOptionsFor(item)} icon={<Layers size={16} />}>Options</Button>
                   {item.price_approved && <Button variant="danger" size="sm" className="w-full" disabled={saving} onClick={() => setRemoving(item)} icon={<Trash2 size={16} />}>Remove</Button>}
                 </div>
               </li>
@@ -390,7 +393,7 @@ function SharedCatalog() {
                         <SmartImage src={item.image_url ?? ''} alt={item.name} className="h-12 w-12 shrink-0 rounded-xl" />
                         <div>
                           <p className="font-bold">{item.name}</p>
-                          <p className="text-xs text-ink-mute">{item.category} · per {item.unit}</p>
+                          <p className="text-xs text-ink-mute">{item.category} · per {item.unit}{item.family_id ? ' · in a family' : ''}{item.min_order_qty ? ` · min ${item.min_order_qty} ${item.unit}` : ''}</p>
                         </div>
                       </div>
                     </td>
@@ -406,6 +409,7 @@ function SharedCatalog() {
                     <td className="px-3 py-3 text-right">
                       <div className="flex justify-end gap-2">
                         <Button variant="soft" onClick={() => startEdit(item)} icon={<Pencil size={16} />}>Edit</Button>
+                        <Button variant="soft" onClick={() => setOptionsFor(item)} icon={<Layers size={16} />}>Options</Button>
                         {item.price_approved && <Button variant="danger" disabled={saving} onClick={() => setRemoving(item)} icon={<Trash2 size={16} />}>Remove</Button>}
                       </div>
                     </td>
@@ -472,6 +476,11 @@ function SharedCatalog() {
           </div>
         )}
       </Modal>
+      <VariantEditor
+        item={optionsFor}
+        onClose={() => setOptionsFor(null)}
+        onSaved={(id, fields) => setItems((current) => current.map((entry) => (entry.id === id ? { ...entry, ...fields } : entry)))}
+      />
       <Modal open={removing !== null} onClose={() => { if (!saving) setRemoving(null); }} title="Remove approved product?">
         {removing && (
           <div className="space-y-4">

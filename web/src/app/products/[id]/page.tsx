@@ -18,6 +18,7 @@ import {
   PACKAGE_FEATURES,
   baseProductName,
   gradeLabel,
+  packChoices,
   pickFeatured,
   siblingGrades,
   sizeAllowed,
@@ -26,6 +27,7 @@ import {
 import { publicMetadata, SITE_URL } from '@/lib/seo';
 import { catalogFacts, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront-contract';
 import {
+  fetchStorefrontFamily,
   fetchStorefrontPage,
   fetchStorefrontProduct,
   StorefrontProductNotFoundError,
@@ -93,11 +95,20 @@ function describe(product: StorefrontProduct) {
 
 function overviewRows(product: StorefrontProduct, grades: StorefrontProduct[]) {
   const harvested = harvestLabel(product.harvested_at);
-  const smallest = sizeOptions(product.unit).find((size) => sizeAllowed(size.qty, product.retail_price));
+  const smallest = packChoices(product).find((size) => sizeAllowed(size.qty, product.retail_price));
   const gradeList = grades.map((item) => gradeLabel(item.name)).filter(Boolean);
   return [
     { label: 'Category', value: product.category || 'Fresh produce' },
-    { label: 'Grade', value: gradeList.length ? gradeList.join(', ') : 'Standard' },
+    { label: 'Grade', value: product.variant?.grade ?? (gradeList.length ? gradeList.join(', ') : 'Standard') },
+    ...(product.variant?.family ? [{ label: 'Family', value: [product.variant.family.name, product.variant.family.local_name].filter(Boolean).join(' / ') }] : []),
+    ...(product.variant?.variety ? [{ label: 'Variety', value: product.variant.variety }] : []),
+    ...(product.variant?.tier ? [{ label: 'Class', value: product.variant.tier.charAt(0).toUpperCase() + product.variant.tier.slice(1) }] : []),
+    ...(product.variant?.origin ? [{ label: 'Origin', value: product.variant.origin }] : []),
+    ...(product.variant?.size_class ? [{ label: 'Size', value: product.variant.size_class.charAt(0).toUpperCase() + product.variant.size_class.slice(1) }] : []),
+    ...(product.variant?.cultivation ? [{ label: 'Farming', value: product.variant.cultivation === 'organic' ? 'Organic' : 'Conventional' }] : []),
+    ...(product.variant?.condition ? [{ label: 'State', value: product.variant.condition === 'dried' ? 'Dried' : 'Fresh' }] : []),
+    ...(product.variant?.packs.length ? [{ label: 'Packs', value: product.variant.packs.map((pack) => pack.label).join(', ') }] : []),
+    ...(product.variant?.min_order_qty ? [{ label: 'Minimum order', value: `${product.variant.min_order_qty} ${product.unit}` }] : []),
     { label: 'Sold per', value: product.unit },
     { label: 'Smallest pack', value: smallest?.label ?? `1 ${product.unit}` },
     { label: 'Retail price', value: `${tzs(product.retail_price)} / ${product.unit}` },
@@ -141,10 +152,12 @@ export default async function ProductPage({ params }: ProductPageProps) {
     );
   }
 
-  const [sameName, sameCategory, catalog] = await Promise.all([
-    gradeLabel(product.name) ? safePage(40, 0, { query: baseProductName(product.name) }) : Promise.resolve(null),
+  const familyId = product.variant?.family?.id;
+  const [sameName, sameCategory, catalog, family] = await Promise.all([
+    !familyId && gradeLabel(product.name) ? safePage(40, 0, { query: baseProductName(product.name) }) : Promise.resolve(null),
     product.category ? safePage(16, 0, { category: product.category }) : Promise.resolve(null),
     safePage(40, 0, {}),
+    familyId ? fetchStorefrontFamily(familyId).catch((error) => { console.error('Could not load product family:', error); return null; }) : Promise.resolve(null),
   ]);
 
   // One listing per grade, best grade first; the current listing always represents its own grade.
@@ -155,7 +168,10 @@ export default async function ProductPage({ params }: ProductPageProps) {
     seenGrades.add(grade);
     return true;
   });
-  const grades = [product, ...otherGrades].sort((a, b) => (gradeLabel(a.name) ?? 'Z').localeCompare(gradeLabel(b.name) ?? 'Z'));
+  // With a catalog family, every drawer is an option (this listing stands for its own drawer).
+  const grades = family?.drawers.length
+    ? [product, ...family.drawers.filter((drawer) => drawer.id !== product.id && drawer.name !== product.name)]
+    : [product, ...otherGrades].sort((a, b) => (gradeLabel(a.name) ?? 'Z').localeCompare(gradeLabel(b.name) ?? 'Z'));
   const gradeIds = new Set(grades.map((item) => item.id));
   const relatedPool = [...(sameCategory?.items ?? []), ...(catalog?.items ?? [])];
   const related = relatedPool

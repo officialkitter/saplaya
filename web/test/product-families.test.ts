@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { basketTarget } from '../src/lib/product-card';
+import { drawerDimensions, drawerFor, drawerTitle, drawersComplete, groupProductFamilies, minimumQty, packChoices } from '../src/lib/product-variants';
+import type { ProductVariant, StorefrontProduct } from '../src/lib/storefront-contract';
+
+const family = { id: 'f-apple', name: 'Apple', local_name: 'Tufaha' };
+function drawer(id: string, name: string, price: number, variant: Partial<ProductVariant>): StorefrontProduct {
+  return {
+    id, name, category: 'Fruit', unit: 'Head', retail_price: price, wholesale_price: price - 100, wholesale_min_qty: 10,
+    bulk_price: null, mega_bulk_price: null, stock: 100, image_url: null, harvested_at: '2026-12-01T00:00:00Z',
+    variant: { family, variety: null, tier: null, grade: null, origin: null, size_class: null, cultivation: null, condition: null, min_order_qty: null, packs: [], ...variant },
+  };
+}
+const redA = drawer('1', 'Apple, Red - Grade A', 2000, { variety: 'Red', grade: 'A' });
+const redB = drawer('2', 'Apple, Red - Grade B', 1500, { variety: 'Red', grade: 'B' });
+const greenB = drawer('3', 'Apple, Green - Grade B', 1500, { variety: 'Green', grade: 'B', packs: [{ label: 'Fungu of 5', qty: 5, kind: 'bundle' }, { label: '1 apple', qty: 1, kind: 'piece' }] });
+
+test('drawers of one family share one market card, best grade first', () => {
+  const groups = groupProductFamilies([redB, greenB, redA]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].lead.id, '1');
+});
+
+test('switching one option keeps the others where possible', () => {
+  const drawers = [redA, redB, greenB];
+  assert.deepEqual(drawerDimensions(drawers).map((dimension) => dimension.key), ['variety', 'grade']);
+  assert.equal(drawerFor(drawers, redA, 'variety', 'Green')?.id, '3');
+  assert.equal(drawerFor(drawers, greenB, 'variety', 'Red')?.id, '2');
+  assert.equal(drawersComplete(drawers), true);
+  assert.equal(drawerTitle(greenB, drawers), 'Green · Grade B');
+});
+
+test('drawers with partly filled options fall back to a list of titles', () => {
+  const essential = drawer('4', 'Apple - Essential', 8000, { tier: 'essential' });
+  assert.equal(drawersComplete([greenB, essential]), false);
+  assert.equal(drawerTitle(essential, [greenB, essential]), 'Essential');
+});
+
+test('configured packs replace the default sizes and minimums lift the first add', () => {
+  assert.deepEqual(packChoices(greenB).map((pack) => pack.label), ['Fungu of 5', '1 apple']);
+  assert.equal(packChoices(redA).length, 5);
+  const premium = drawer('5', 'Apple - Premium', 15000, { tier: 'premium', min_order_qty: 2 });
+  assert.equal(minimumQty(premium), 2);
+  assert.equal(basketTarget(premium, 0, 'retail'), 2);
+  assert.equal(basketTarget(premium, 2, 'retail'), 3);
+  assert.equal(basketTarget({ ...premium, stock: 1 }, 0, 'retail'), 0);
+});
