@@ -243,7 +243,11 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
           console.error(`${TIER_NAMES[tier]} paused for ${ACCOUNT_PAUSE_MS / 60_000} minutes: the provider rejected the API key (${failure}). Check the key, billing and status with the provider.`);
         }
         console.error('Assistant turn failed:', error instanceof Error ? error.message : error);
-        send('error', { error: 'Sorry, the assistant is not available right now. You can keep shopping as usual.' });
+        const status = (error as { status?: unknown } | null)?.status;
+        const busy = status === 429 || status === 503 || status === 504 || status === 529;
+        send('error', { error: busy
+          ? 'Saplaya Intelligence is busy right now. Please try again in a minute.'
+          : 'Sorry, the assistant is not available right now. You can keep shopping as usual.' });
       }
     }
 
