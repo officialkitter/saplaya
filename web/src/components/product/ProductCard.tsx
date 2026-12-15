@@ -60,7 +60,7 @@ function AddToListPopover({ product, onClose }: { product: StorefrontProduct; on
 }
 
 /** Round photo icons: frosted, soft shadow, readable on any photo. */
-const iconButton = 'relative grid h-11 w-11 place-items-center rounded-full shadow-lg ring-1 ring-black/5 backdrop-blur-md transition duration-200 motion-safe:hover:scale-110 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-leaf';
+const iconButton = 'relative grid h-10 w-10 place-items-center rounded-full shadow-[0_4px_14px_rgba(0,0,0,0.28)] ring-1 ring-black/10 sm:h-11 sm:w-11 transition duration-200 motion-safe:hover:scale-110 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-leaf';
 
 function formatQty(qty: number) {
   return Number.isInteger(qty) ? String(qty) : qty.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
@@ -175,34 +175,34 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
         onClick={() => onCategory?.(product.category)}
         disabled={!onCategory}
         aria-label={onCategory ? `Show only ${product.category}` : `Category: ${product.category}`}
-        className="absolute left-3 top-3 z-20 max-w-[60%] truncate rounded-full bg-sun/95 px-3 py-1.5 text-xs font-extrabold text-ink shadow-lg backdrop-blur-md transition motion-safe:hover:scale-105 disabled:cursor-default disabled:hover:scale-100"
+        className="absolute left-2.5 top-2.5 z-20 max-w-[calc(100%-4.25rem)] truncate rounded-full sm:left-3 sm:top-3 sm:max-w-[calc(100%-5rem)] bg-sun/95 px-3 py-1.5 text-xs font-extrabold text-ink shadow-lg backdrop-blur-md transition motion-safe:hover:scale-105 disabled:cursor-default disabled:hover:scale-100"
       >
         {product.category}
       </button>
 
       {/* Icon 2, top-right: save to a list or the wishlist. */}
-      <div ref={listRef} className="absolute right-3 top-3 z-30">
+      <div ref={listRef} className="absolute right-2.5 top-2.5 z-30 sm:right-3 sm:top-3">
         <button
           type="button"
-          className={`${iconButton} ${saved ? 'bg-leaf text-white hover:bg-leaf-deep' : 'bg-white/85 text-ink hover:text-leaf-deep'}`}
+          className={`${iconButton} bg-white ${saved ? 'text-red-500' : 'text-leaf-deep hover:text-leaf'}`}
           aria-label={saved ? `${product.name} is saved. Add to another list` : `Save ${product.name} to a list or wishlist`}
           aria-haspopup="menu"
           aria-expanded={listOpen}
           onClick={() => setListOpen((value) => !value)}
         >
-          {saved ? <Check size={19} aria-hidden /> : <Plus size={19} aria-hidden />}
+          <Heart size={19} strokeWidth={2.4} aria-hidden className={saved ? 'fill-red-500' : undefined} />
         </button>
         <AnimatePresence>{listOpen && <AddToListPopover product={product} onClose={closeList} />}</AnimatePresence>
       </div>
 
       {/* Icon 3, bottom-right: add to basket (replaces the old button). */}
-      <div className="absolute bottom-3 right-3 z-30">
+      <div className="absolute bottom-2.5 right-2.5 z-30 sm:bottom-3 sm:right-3">
         <button
           type="button"
           onClick={increase}
           disabled={!canAdd}
           aria-label={soldOut ? `${product.name} is out of stock` : qty > 0 ? `Add more ${product.name}, ${formatQty(qty)} ${product.unit} in basket` : `Add ${product.name} to basket`}
-          className={`${iconButton} h-12 w-12 ${qty > 0 ? 'bg-white text-leaf-deep ring-2 ring-leaf hover:bg-leaf-soft' : 'bg-leaf text-white hover:bg-leaf-deep'} disabled:cursor-not-allowed disabled:bg-white/80 disabled:text-ink-mute disabled:hover:scale-100`}
+          className={`${iconButton} h-11 w-11 sm:h-12 sm:w-12 ${qty > 0 ? 'bg-white text-leaf-deep ring-2 ring-leaf hover:bg-leaf-soft' : 'bg-leaf text-white hover:bg-leaf-deep'} disabled:cursor-not-allowed disabled:bg-white/80 disabled:text-ink-mute disabled:hover:scale-100`}
         >
           <ShoppingBasket size={21} aria-hidden />
           {qty > 0 && (
@@ -231,7 +231,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
 
       {/* Details: slide up on hover / tap / keyboard focus; leave room for the basket icon. */}
       <div
-        className={`absolute inset-x-2 bottom-2 z-20 rounded-2xl bg-white/95 p-3 pr-16 shadow-lift backdrop-blur-md transition duration-300 ease-out motion-reduce:transition-none ${shown} group-focus-within:translate-y-0 group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100`}
+        className={`absolute inset-x-2 bottom-2 z-20 rounded-2xl bg-white/95 p-2.5 pr-14 shadow-lift sm:p-3 sm:pr-16 backdrop-blur-md transition duration-300 ease-out motion-reduce:transition-none ${shown} group-focus-within:translate-y-0 group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100`}
       >
         <h3 className="line-clamp-2 break-words font-display text-[15px] font-extrabold leading-snug text-ink [overflow-wrap:anywhere] sm:text-base">
           <Link href={href} tabIndex={-1} className="hover:text-leaf-deep">{product.name}</Link>
@@ -258,7 +258,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
               <span aria-live="polite" className="min-w-[2.5rem] text-center text-xs font-extrabold">{formatQty(qty)} {product.unit}</span>
             </span>
           )}
-          <Link href={href} className="inline-flex items-center gap-1 text-xs font-extrabold text-leaf-deep hover:underline">
+          <Link href={href} className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-extrabold text-leaf-deep hover:underline">
             View details <ArrowRight size={13} aria-hidden />
           </Link>
         </div>

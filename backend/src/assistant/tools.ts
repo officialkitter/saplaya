@@ -185,8 +185,9 @@ export function basketKey(lines: BasketLine[]) {
 export function isExplicitYes(text: string) {
   const normalized = text.trim().toLocaleLowerCase('en').replace(/[.!,]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!normalized || normalized.length > 60) return false;
-  if (/\b(but|lakini|no|hapana|wait|subiri|change|badilisha|not)\b/.test(normalized)) return false;
-  return /^(yes|yeah|yep|yes please|ndiyo|ndio|naam|confirm|confirmed|go ahead|place (the|my) order|order it|sawa|ndiyo tafadhali|yes go ahead)( please| tafadhali)?$/.test(normalized);
+  if (/\b(but|lakini|no|hapana|wait|subiri|change|badilisha|not|non|mais|pero|aber|nein|não|nao)\b/.test(normalized)) return false;
+  if (/(لكن|لا|但是|不|ではない|लेकिन|नहीं)/.test(normalized)) return false;
+  return /^(yes|yeah|yep|yes please|ndiyo|ndio|naam|confirm|confirmed|go ahead|place (the|my) order|order it|sawa|ndiyo tafadhali|yes go ahead|oui|d'accord|sí|si|sim|ja|sì|yego|haa|haan|हाँ|हां|نعم|أجل|是|是的|好|好的|确认|はい|네|예|да|evet|ndio sawa)( please| tafadhali| s'il vous plaît| por favor| bitte)?$/.test(normalized);
 }
 
 const money = (value: unknown) => Math.round(Number(value) || 0);

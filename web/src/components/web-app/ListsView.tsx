@@ -53,9 +53,9 @@ function ItemRow({ list, item, readOnly }: { list: ShoppingList; item: ListItem;
   const [noteOpen, setNoteOpen] = useState(Boolean(item.note));
   return (
     <Reorder.Item value={item} dragListener={false} dragControls={controls} as="li" className="rounded-2xl border border-line bg-white p-3">
-      <div className="flex items-center gap-2">
+      <div className="flex items-start gap-2">
         {!readOnly && (
-          <button type="button" aria-label={`Drag to reorder ${item.name}`} onPointerDown={(event) => controls.start(event)} className="grid h-11 w-8 shrink-0 cursor-grab touch-none place-items-center text-ink-mute active:cursor-grabbing">
+          <button type="button" aria-label={`Drag to reorder ${item.name}`} onPointerDown={(event) => controls.start(event)} className="-ml-1 grid h-11 w-7 shrink-0 cursor-grab touch-none place-items-center text-ink-mute active:cursor-grabbing">
             <GripVertical size={18} aria-hidden />
           </button>
         )}
@@ -65,12 +65,12 @@ function ItemRow({ list, item, readOnly }: { list: ShoppingList; item: ListItem;
           disabled={readOnly}
           onChange={(event) => updateItem(list.id, item.id, { checked: event.target.checked })}
           aria-label={`Got ${item.name}`}
-          className="h-6 w-6 shrink-0 accent-leaf"
+          className="mt-2.5 h-6 w-6 shrink-0 accent-leaf"
         />
-        <div className="min-w-0 flex-1">
-          <p className={cn('break-words font-bold text-ink', item.checked && 'text-ink-mute line-through')}>{item.name}</p>
+        <div className="min-w-0 flex-1 pt-2">
+          <p className={cn('break-words font-bold leading-snug text-ink', item.checked && 'text-ink-mute line-through')}>{item.name}</p>
           {!item.product_id && <p className="text-xs text-ink-mute">Not in the catalog</p>}
-        </div>
+          <div className="mt-2 flex items-center gap-2">
         <label className="sr-only" htmlFor={`qty-${item.id}`}>Quantity of {item.name}</label>
         <input
           id={`qty-${item.id}`}
@@ -80,14 +80,16 @@ function ItemRow({ list, item, readOnly }: { list: ShoppingList; item: ListItem;
           disabled={readOnly}
           value={item.qty}
           onChange={(event) => { const qty = Number(event.target.value); if (qty > 0) updateItem(list.id, item.id, { qty }); }}
-          className="h-11 w-20 rounded-xl border border-line px-2 text-right"
+          className="h-10 w-20 rounded-xl border border-line px-2 text-right"
         />
-        <span className="w-10 shrink-0 truncate text-sm text-ink-soft">{item.unit}</span>
+        <span className="min-w-0 max-w-[6rem] truncate text-sm text-ink-soft">{item.unit}</span>
         {!readOnly && (
-          <>
-            <button type="button" aria-label={`${noteOpen ? 'Hide' : 'Add'} note for ${item.name}`} aria-expanded={noteOpen} onClick={() => setNoteOpen((value) => !value)} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-ink-soft hover:bg-leaf-soft"><Pencil size={16} aria-hidden /></button>
-            <button type="button" aria-label={`Remove ${item.name}`} onClick={() => removeItem(list.id, item.id)} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-red-700 hover:bg-red-50"><Trash2 size={16} aria-hidden /></button>
-          </>
+          <button type="button" aria-label={`${noteOpen ? 'Hide' : 'Add'} note for ${item.name}`} aria-expanded={noteOpen} onClick={() => setNoteOpen((value) => !value)} className="ml-auto grid h-10 w-10 shrink-0 place-items-center rounded-xl text-ink-soft hover:bg-leaf-soft"><Pencil size={16} aria-hidden /></button>
+        )}
+          </div>
+        </div>
+        {!readOnly && (
+          <button type="button" aria-label={`Remove ${item.name}`} onClick={() => removeItem(list.id, item.id)} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-red-700 hover:bg-red-50"><Trash2 size={16} aria-hidden /></button>
         )}
       </div>
       {(noteOpen || (readOnly && item.note)) && (
@@ -302,7 +304,7 @@ export function ListsView({ initialListId }: { initialListId?: string | null }) 
 
         {selected.items.some((item) => item.product_id && !item.checked) && (
           <button type="button" disabled={converting} onClick={() => void toBasket()} className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-leaf px-5 font-extrabold text-white shadow-soft disabled:opacity-60 sm:w-auto">
-            {converting ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <ShoppingBasket size={18} aria-hidden />} Add list to basket at today’s prices
+            {converting ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <ShoppingBasket size={18} aria-hidden />} Add all to basket
           </button>
         )}
         <AnimatePresence>

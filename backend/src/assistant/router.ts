@@ -27,8 +27,8 @@ const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const turnInput = z.object({
   session_id: z.string().uuid().optional(),
   text: z.string().trim().min(1).max(1000),
-  /** Language the shopper speaks into the microphone. Replies are always in English. */
-  language: z.enum(['en', 'sw']).default('en'),
+  /** The browser or device language (BCP 47), a hint only. Replies follow the language the person uses. */
+  language: z.string().trim().max(35).regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/).optional().catch(undefined),
   memory: z.boolean().default(false),
   basket: z.array(z.object({
     product_id: z.string().uuid(),
@@ -54,6 +54,41 @@ export function isAccountProblem(error: unknown) {
 }
 
 type StoredState ={ turn?: number; lastQuote?: ToolState['lastQuote'] };
+
+const LANG_TAG = /<lang>\s*([A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)\s*<\/lang>\s*/;
+/** Text that could still grow into a full language tag, so it is held back until it does or does not. */
+const PARTIAL_TAG = /<(?:l(?:a(?:n(?:g(?:>[A-Za-z0-9\s-]{0,20}(?:<(?:\/(?:l(?:a(?:n(?:g)?)?)?)?)?)?)?)?)?)?)?$/;
+
+/**
+ * Removes the <lang>xx</lang> tag the model starts each reply with, reporting the language once
+ * per tag. Everything else passes through as it streams.
+ */
+export function languageTagFilter(onText: (delta: string) => void, onLanguage: (language: string) => void) {
+  let pending = '';
+  const emit = (text: string) => { if (text) onText(text); };
+  return {
+    push(delta: string) {
+      pending += delta;
+      for (let match = LANG_TAG.exec(pending); match; match = LANG_TAG.exec(pending)) {
+        emit(pending.slice(0, match.index));
+        onLanguage(match[1]);
+        pending = pending.slice(match.index + match[0].length);
+      }
+      const partial = PARTIAL_TAG.exec(pending);
+      if (partial && pending.length - partial.index < 40) {
+        emit(pending.slice(0, partial.index));
+        pending = pending.slice(partial.index);
+      } else {
+        emit(pending);
+        pending = '';
+      }
+    },
+    flush() {
+      emit(pending);
+      pending = '';
+    },
+  };
+}
 
 export function createAssistantRouter({ db, requireUser, client, model, shopApi, limiter, now = Date.now }: Deps) {
   const router = Router();
@@ -148,6 +183,13 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
     res.on('close', () => { if (!res.writableEnded) abort.abort(); });
 
     send('heard', { text: heard });
+    const stream = languageTagFilter(
+      (delta) => {
+        if (firstTextMs === null) firstTextMs = now() - started;
+        send('text', { delta });
+      },
+      (language) => send('lang', { language }),
+    );
     let firstTextMs: number | null = null;
     const tools: string[] = [];
     let stopReason = 'error';
@@ -158,10 +200,7 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
         model,
         messages,
         signal: abort.signal,
-        onText: (delta) => {
-          if (firstTextMs === null) firstTextMs = now() - started;
-          send('text', { delta });
-        },
+        onText: (delta) => stream.push(delta),
         tools: {
           api: shopApi(token),
           state,
@@ -172,6 +211,7 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
           },
         },
       });
+      stream.flush();
       stopReason = result.stopReason;
       if (result.stopReason === 'refusal') send('text', { delta: 'Sorry, I can not help with that.' });
     } catch (error) {

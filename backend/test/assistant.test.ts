@@ -332,3 +332,33 @@ test('memory stays off for guests even when requested, and can be deleted', asyn
     assert.equal(tables.assistant_sessions.length, 0);
   });
 });
+
+test('the reply language tag is removed from the stream and reported, even when split across chunks', async () => {
+  const { languageTagFilter } = await import('../src/assistant/router.js');
+  for (const chunks of [['<lang>sw</lang>Nyanya ni TZS 3,500.'], ['<la', 'ng>s', 'w</la', 'ng> Nyanya', ' ni TZS 3,500.'], ['<', 'lang>sw<', '/lang>', 'Nyanya ni TZS 3,500.']]) {
+    let text = '';
+    const languages: string[] = [];
+    const filter = languageTagFilter((delta) => { text += delta; }, (language) => languages.push(language));
+    chunks.forEach((chunk) => filter.push(chunk));
+    filter.flush();
+    assert.equal(text, 'Nyanya ni TZS 3,500.', JSON.stringify(chunks));
+    assert.deepEqual(languages, ['sw']);
+  }
+  let plain = '';
+  const filter = languageTagFilter((delta) => { plain += delta; }, () => assert.fail('no tag'));
+  ['Tomatoes are ', 'TZS 3,500 < TZS 4,000.'].forEach((chunk) => filter.push(chunk));
+  filter.flush();
+  assert.equal(plain, 'Tomatoes are TZS 3,500 < TZS 4,000.');
+});
+
+test('yes in other languages confirms; hesitation in other languages does not', () => {
+  for (const yes of ['oui', 'sí', 'ja', 'نعم', '好的', 'हाँ', 'yego']) assert.equal(isExplicitYes(yes), true, yes);
+  for (const no of ['non', 'oui mais', 'لا', 'नहीं']) assert.equal(isExplicitYes(no), false, no);
+});
+
+test('the device language is accepted as a hint and bad values are ignored', async () => {
+  const { turnInput } = await import('../src/assistant/router.js');
+  assert.equal(turnInput.parse({ text: 'hi', language: 'sw-TZ' }).language, 'sw-TZ');
+  assert.equal(turnInput.parse({ text: 'hi', language: '<script>' }).language, undefined);
+  assert.equal(turnInput.parse({ text: 'hi' }).language, undefined);
+});
