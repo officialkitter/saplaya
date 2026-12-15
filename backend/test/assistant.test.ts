@@ -4,7 +4,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import type { AddressInfo } from 'node:net';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { redactSensitive, runTurn, SYSTEM_PROMPT, type BetaMessageParam, type StreamingClient } from '../src/assistant/agent.js';
-import { createAssistantRouter } from '../src/assistant/router.js';
+import { createAssistantRouter, isAccountProblem } from '../src/assistant/router.js';
 import { basketKey, findHelpArticle, isExplicitYes, runTool, toolDefinitions, type AssistantEvent, type ShopApi, type ToolContext, type ToolState } from '../src/assistant/tools.js';
 
 const TOMATO = '11111111-1111-4111-8111-111111111111';
@@ -299,6 +299,25 @@ test('a PIN typed to the assistant is never stored or sent to the model', async 
     assert.doesNotMatch(JSON.stringify(result.events), /4821/);
     assert.doesNotMatch(JSON.stringify(seen), /4821/);
     assert.doesNotMatch(JSON.stringify(tables.assistant_sessions), /4821/);
+  });
+});
+
+test('an account on hold hides the assistant for a while instead of failing every shopper', async () => {
+  const { db } = fakeDb();
+  let clock = 1_000_000;
+  class OrganizationOnHoldError extends Error { status = 400; override name = 'OrganizationOnHoldError'; }
+  const client: StreamingClient = { stream: () => ({ on: () => {}, finalMessage: async () => { throw new OrganizationOnHoldError('on hold'); } }) };
+  assert.equal(isAccountProblem(new OrganizationOnHoldError('x')), true);
+  assert.equal(isAccountProblem(Object.assign(new Error('x'), { status: 401 })), true);
+  assert.equal(isAccountProblem(Object.assign(new Error('x'), { status: 529 })), false);
+  await serve(createAssistantRouter({ db, requireUser: asUser('u4'), client, model: 'm', shopApi: () => shopApi, now: () => clock }), async (base) => {
+    const failed = await turn(base, { text: 'hello' });
+    assert.ok(failed.events.some((event) => event.event === 'error'));
+    assert.deepEqual(await (await fetch(`${base}/assistant/status`)).json(), { available: false });
+    const blocked = await fetch(`${base}/assistant/turn`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'hello' }) });
+    assert.equal(blocked.status, 503);
+    clock += 11 * 60 * 1000;
+    assert.deepEqual(await (await fetch(`${base}/assistant/status`)).json(), { available: true });
   });
 });
 

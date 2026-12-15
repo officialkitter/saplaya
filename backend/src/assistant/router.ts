@@ -39,19 +39,36 @@ export const turnInput = z.object({
   })).max(100).default([]),
 });
 
-type StoredState = { turn?: number; lastQuote?: ToolState['lastQuote'] };
+const ACCOUNT_PAUSE_MS = 10 * 60 * 1000;
+const ACCOUNT_ERRORS = new Set([
+  'AuthenticationError', 'PermissionDeniedError', 'PaymentRequiredError', 'OrganizationOnHoldError',
+  'LinkedOrganizationBillingUnavailableError', 'LinkedOrganizationSpendLimitReachedError',
+  'EnforcedSpendLimitReachedError', 'ContractSpendLimitReachedError',
+]);
+
+/** Errors that will not go away on retry: the key or the account behind it is not usable. */
+export function isAccountProblem(error: unknown) {
+  const status = (error as { status?: unknown } | null)?.status;
+  return status === 401 || status === 402 || status === 403
+    || (error instanceof Error && ACCOUNT_ERRORS.has(error.name));
+}
+
+type StoredState ={ turn?: number; lastQuote?: ToolState['lastQuote'] };
 
 export function createAssistantRouter({ db, requireUser, client, model, shopApi, limiter, now = Date.now }: Deps) {
   const router = Router();
   const limit = limiter ?? createRateLimiter({ windowMs: 60_000, perKey: 20, global: 600 });
   let lastCleanup = 0;
+  /** While the Claude account rejects the key (on hold, unpaid, revoked), hide the assistant instead of failing each shopper. */
+  let pausedUntil = 0;
+  const isAvailable = () => client !== null && now() >= pausedUntil;
 
   router.get('/assistant/status', (_req, res) => {
-    res.json({ available: client !== null });
+    res.json({ available: isAvailable() });
   });
 
   router.post('/assistant/turn', requireUser, async (req: AssistantRequest, res) => {
-    if (!client) return res.status(503).json({ error: 'The assistant is not available right now.' });
+    if (!client || !isAvailable()) return res.status(503).json({ error: 'The assistant is not available right now.' });
     const userId = req.userId!;
     const rate = limit(userId);
     if (!rate.allowed) return res.status(429).json({ error: 'Too many messages. Please wait a moment.' });
@@ -160,6 +177,10 @@ export function createAssistantRouter({ db, requireUser, client, model, shopApi,
     } catch (error) {
       failure = abort.signal.aborted ? 'aborted' : (error instanceof Error ? error.name : 'error');
       if (!abort.signal.aborted) {
+        if (isAccountProblem(error)) {
+          pausedUntil = now() + ACCOUNT_PAUSE_MS;
+          console.error(`Assistant paused for ${ACCOUNT_PAUSE_MS / 60_000} minutes: the Claude account rejected the API key (${failure}). Check billing and status in the Anthropic Console.`);
+        }
         console.error('Assistant turn failed:', error instanceof Error ? error.message : error);
         send('error', { error: 'Sorry, the assistant is not available right now. You can keep shopping as usual.' });
       }
