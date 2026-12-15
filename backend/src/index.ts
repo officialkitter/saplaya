@@ -57,7 +57,7 @@ import { createGoogleTranslator, englishName, interpretSearch, type SearchInterp
 import Anthropic from '@anthropic-ai/sdk';
 import { DEFAULT_ASSISTANT_MODEL, sdkStreamingClient } from './assistant/agent.js';
 import { createAssistantRouter, loopbackShopApi } from './assistant/router.js';
-import { DEFAULT_GEMINI_MODEL } from './assistant/gemini.js';
+import { DEFAULT_GEMINI_FALLBACKS, DEFAULT_GEMINI_MODEL } from './assistant/gemini.js';
 
 const {
   SUPABASE_URL,
@@ -953,7 +953,11 @@ app.use(createAssistantRouter({
   requireUser,
   // Saplaya Intelligence (standard, free): Gemini.
   standard: process.env.GEMINI_API_KEY?.trim()
-    ? { apiKey: process.env.GEMINI_API_KEY.trim(), model: process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL }
+    ? {
+      apiKey: process.env.GEMINI_API_KEY.trim(),
+      model: process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
+      fallbackModels: process.env.GEMINI_FALLBACK_MODELS?.split(',').map((name) => name.trim()).filter(Boolean) ?? DEFAULT_GEMINI_FALLBACKS,
+    }
     : null,
   // Saplaya Intelligence Pro (subscription, coming soon): Claude. Off until ASSISTANT_PRO_ENABLED=true.
   client: process.env.ANTHROPIC_API_KEY ? sdkStreamingClient(new Anthropic()) : null,

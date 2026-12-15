@@ -426,3 +426,33 @@ test('a rejected Gemini key hides the standard model for a while', async () => {
     assert.equal((await (await fetch(`${base}/assistant/status`)).json()).available, false);
   });
 });
+
+test('an overloaded Gemini model falls back to the next one for the whole turn', async () => {
+  const { db } = fakeDb();
+  const urls: string[] = [];
+  let call = 0;
+  const fetchImpl = async (url: string) => {
+    urls.push(url);
+    call += 1;
+    if (url.includes('busy-model')) return { ok: false, status: 503, body: null, text: async () => '{"error":{"code":503}}' };
+    const chunks = call === 2 ? [geminiCall('search_products', { query: 'tomatoes' })] : [geminiText('<lang>en</lang>Tomatoes are TZS 3,500 per kg.', 'STOP')];
+    const sseText = chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('');
+    return { ok: true, status: 200, body: new Response(sseText).body, text: async () => sseText };
+  };
+  await serve(createAssistantRouter({ db, requireUser: asUser('g4'), client: null, model: 'm', standard: { apiKey: 'k', model: 'busy-model', fallbackModels: ['spare-model'], fetchImpl: fetchImpl as any }, shopApi: () => shopApi }), async (base) => {
+    const result = await turn(base, { text: 'tomatoes?', place: 'Area D, Dodoma, Tanzania', time_zone: 'Africa/Dar_es_Salaam' });
+    const reply = result.events.filter((event) => event.event === 'text').map((event) => event.data.delta).join('');
+    assert.equal(reply, 'Tomatoes are TZS 3,500 per kg.');
+    assert.deepEqual(urls.map((url) => url.includes('busy-model') ? 'busy' : 'spare'), ['busy', 'spare', 'spare'], 'second step stays on the working model');
+  });
+});
+
+test('the context carries the shopper location and local time, never an assumed city', async () => {
+  const { contextNote } = await import('../src/assistant/agent.js');
+  const base = { basket: [], signedIn: false, memoryEnabled: false, memory: {}, now: new Date('2026-12-15T09:00:00Z') };
+  const withPlace = contextNote({ ...base, place: 'Area D, Dodoma, Tanzania', timeZone: 'Africa/Dar_es_Salaam' });
+  assert.match(withPlace, /Shopper's location: Area D, Dodoma, Tanzania/);
+  assert.doesNotMatch(withPlace, /Dar es Salaam/);
+  assert.match(contextNote({ ...base, timeZone: 'Europe/Berlin' }), /location: not shared/);
+  assert.match(contextNote({ ...base, timeZone: 'Not/AZone' }), /local time/);
+});

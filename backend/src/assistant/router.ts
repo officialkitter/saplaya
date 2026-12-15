@@ -18,7 +18,7 @@ type Deps = {
   /** Pro is a paid tier; until subscriptions launch it stays off in production. Defaults to on. */
   proEnabled?: boolean;
   /** Standard Saplaya Intelligence (Gemini), free for everyone. Null when no Gemini key is configured. */
-  standard?: { apiKey: string; model: string; fetchImpl?: GeminiFetch } | null;
+  standard?: { apiKey: string; model: string; fallbackModels?: string[]; fetchImpl?: GeminiFetch } | null;
   /** Calls the shop API with the shopper's bearer token. */
   shopApi: (token: string) => ShopApi;
   limiter?: (key: string) => { allowed: boolean; retryAfter: number };
@@ -35,6 +35,10 @@ export const turnInput = z.object({
   /** The browser or device language (BCP 47), a hint only. Replies follow the language the person uses. */
   language: z.string().trim().max(35).regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/).optional().catch(undefined),
   memory: z.boolean().default(false),
+  /** The delivery place the shopper set or allowed us to detect. */
+  place: z.string().trim().max(160).optional().catch(undefined),
+  /** The device IANA time zone, so times are the shopper's own. */
+  time_zone: z.string().max(64).regex(/^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)*$/).optional().catch(undefined),
   /** Which Saplaya Intelligence model to use. Defaults to the standard one when it is configured. */
   tier: z.enum(['standard', 'pro']).optional(),
   basket: z.array(z.object({
@@ -187,7 +191,7 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
     const heard = redactSensitive(input.text);
     const basket: BasketLine[] = input.basket.map((line) => ({ ...line }));
     const state: ToolState = { turn: (stored.turn ?? 0) + 1, basket, lastQuote: stored.lastQuote ?? null, latestUserText: heard };
-    const note = contextNote({ basket, signedIn, memoryEnabled, memory, language: input.language, now: new Date(started) });
+    const note = contextNote({ basket, signedIn, memoryEnabled, memory, language: input.language, place: input.place ? redactSensitive(input.place) : undefined, timeZone: input.time_zone, now: new Date(started) });
     const messages: unknown[] = tier === 'pro'
       ? [...history, { role: 'user', content: [{ type: 'text', text: note }, { type: 'text', text: heard }] } satisfies BetaMessageParam]
       : [...history, { role: 'user', parts: [{ text: note }, { text: heard }] } satisfies GeminiContent];
@@ -227,7 +231,7 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
       };
       const result = tier === 'pro'
         ? await runTurn({ client: client!, model, messages: messages as BetaMessageParam[], signal: abort.signal, onText: (delta) => stream.push(delta), tools: toolContext })
-        : await runGeminiTurn({ apiKey: standard!.apiKey, model: standard!.model, fetchImpl: standard!.fetchImpl, system: STANDARD_PROMPT, contents: messages as GeminiContent[], signal: abort.signal, onText: (delta) => stream.push(delta), tools: toolContext });
+        : await runGeminiTurn({ apiKey: standard!.apiKey, model: standard!.model, fallbackModels: standard!.fallbackModels, fetchImpl: standard!.fetchImpl, system: STANDARD_PROMPT, contents: messages as GeminiContent[], signal: abort.signal, onText: (delta) => stream.push(delta), tools: toolContext });
       stream.flush();
       stopReason = result.stopReason;
       if (result.stopReason === 'refusal') send('text', { delta: 'Sorry, I can not help with that.' });

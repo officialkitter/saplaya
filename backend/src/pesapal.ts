@@ -310,11 +310,20 @@ export function ipnAcknowledgement(
 
 export async function getTransactionStatus(orderTrackingId: string): Promise<PesapalTransactionStatus> {
   const token = await getAccessToken();
-  const response = await request<PesapalResponse>(
-    `/api/Transactions/GetTransactionStatus?orderTrackingId=${encodeURIComponent(orderTrackingId)}`,
-    token,
-  );
-  return response as PesapalTransactionStatus;
+  try {
+    const response = await request<PesapalResponse>(
+      `/api/Transactions/GetTransactionStatus?orderTrackingId=${encodeURIComponent(orderTrackingId)}`,
+      token,
+    );
+    return response as PesapalTransactionStatus;
+  } catch (error) {
+    // For a checkout the shopper never paid, Pesapal answers with an error saying "Pending Payment".
+    // That is a status, not a failure: the payment is simply still waiting.
+    if (error instanceof PesapalApiError && /pending payment/i.test(error.message)) {
+      return { order_tracking_id: orderTrackingId, payment_status_description: 'PENDING' } as PesapalTransactionStatus;
+    }
+    throw error;
+  }
 }
 
 export function isPaymentCompleted(status: PesapalTransactionStatus): boolean {

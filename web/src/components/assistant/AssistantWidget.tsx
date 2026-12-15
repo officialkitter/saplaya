@@ -1,11 +1,12 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Ear, EarOff, Lock, Mail, Mic, Phone, SendHorizontal, ShoppingBasket, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Check, Ear, EarOff, Mail, Mic, Phone, SendHorizontal, ShoppingBasket, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useStorefrontCart } from '@/lib/cart';
 import { useCustomerSession } from '@/lib/customer-session';
+import { useGlobalMarket } from '@/lib/global-market';
 import { cn, formatTZS } from '@/lib/format';
 import { usePackagePercentages } from '@/lib/packages';
 import { isPackageId } from '@/lib/product-variants';
@@ -117,6 +118,7 @@ export function AssistantWidget() {
   const router = useRouter();
   const cart = useStorefrontCart();
   const session = useCustomerSession();
+  const market = useGlobalMarket();
   const percentages = usePackagePercentages();
   const [available, setAvailable] = useState(false);
   const [tiers, setTiers] = useState<Tier[]>([]);
@@ -273,6 +275,8 @@ export function AssistantWidget() {
         body: JSON.stringify({
           text,
           language: navigator.language || undefined,
+          place: market.placeName ? [market.placeName, market.countryName].filter(Boolean).join(', ').slice(0, 160) : undefined,
+          time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
           memory,
           ...(tiers.length ? { tier } : {}),
           session_id: window.sessionStorage.getItem(SESSION_KEY) ?? undefined,
@@ -326,7 +330,7 @@ export function AssistantWidget() {
         setBusy(false);
       }
     }
-  }, [applyAction, cart.lines, memory, push, savePrefs, say, stopSpeaking, tier, tiers.length]);
+  }, [applyAction, cart.lines, market.countryName, market.placeName, memory, push, savePrefs, say, stopSpeaking, tier, tiers.length]);
 
   const stopWake = useCallback(() => {
     wakeWantedRef.current = false;
@@ -529,15 +533,19 @@ export function AssistantWidget() {
                     aria-checked={tier === option.id}
                     aria-disabled={!option.available}
                     onClick={() => { if (option.available) { setTier(option.id); setTierNote(false); } else setTierNote(true); }}
-                    className={cn('inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold transition', tier === option.id ? 'border-ink bg-ink text-white' : option.available ? 'border-line text-ink-soft hover:border-sun' : 'border-dashed border-line text-ink-mute')}
+                    className={cn(
+                      'inline-flex min-h-8 items-center rounded-full px-3.5 text-[11px] font-extrabold transition',
+                      option.id === 'pro'
+                        ? cn('bg-[#111311] font-display uppercase tracking-[0.22em] text-[#D4AF37] ring-1 ring-[#D4AF37]/60 hover:ring-[#D4AF37]', tier === 'pro' && 'ring-2')
+                        : tier === option.id ? 'border border-ink bg-ink text-white' : 'border border-line text-ink-soft hover:border-sun',
+                    )}
                   >
                     {option.id === 'pro' ? 'Pro' : 'Standard'}
-                    {!option.available && <><Lock size={10} aria-hidden /><span>{option.coming_soon ? 'Soon' : 'Off'}</span></>}
                   </button>
                 ))}
               </div>
             )}
-            {tierNote && <p className="px-4 pb-1 text-[11px] font-semibold text-ink-mute">Pro, with more features, is coming soon as a subscription.</p>}
+            {tierNote && <p role="status" className="px-4 pb-1 text-[11px] font-semibold tracking-wide text-ink-soft">Pro is coming soon.</p>}
             {handsFree && <p className="px-4 pb-1 text-[11px] font-semibold text-ink-mute">{micBlocked ? 'Allow the microphone to use hands-free.' : 'Say “Saplaya” to talk, while this page is open.'}</p>}
 
             <div ref={scrollRef} className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
@@ -621,7 +629,7 @@ export function AssistantWidget() {
 
             <details className="border-t border-line px-4 py-1.5 text-[11px] text-ink-mute">
               <summary className="cursor-pointer font-bold">Privacy</summary>
-              <p className="mt-1">Your browser turns speech into text. Chats are deleted after 30 days. Saplaya never asks for your PIN or password.</p>
+              <p className="mt-1">Your browser turns speech into text. Your delivery area, if set, helps answers fit where you are. Chats are deleted after 30 days. Saplaya never asks for your PIN or password.</p>
               {session.status === 'signed_in' && (
                 <label className="mt-1.5 flex items-center gap-2">
                   <input type="checkbox" checked={memory} onChange={(event) => setMemory(event.target.checked)} />

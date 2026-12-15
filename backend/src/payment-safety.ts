@@ -17,6 +17,8 @@ import type { PaymentGateway, SettlementResult, StoredPayment } from './payments
 export const AUTO_SETTLE_WINDOW_MS = 48 * 60 * 60 * 1000;
 export const MIN_AGE_MS = 2 * 60 * 1000;
 export const RECHECK_AFTER_MS = 4 * 60 * 1000;
+/** Payments older than the auto-settle window are checked every 6 hours. */
+export const OLD_RECHECK_AFTER_MS = 6 * 60 * 60 * 1000;
 export const BATCH_SIZE = 40;
 
 export type PendingPayment = StoredPayment & { created_at: string; last_checked_at: string | null };
@@ -57,7 +59,12 @@ export async function reconcilePendingPayments({ db, gateway, settle, now = Date
     return summary;
   }
   const due = ((data ?? []) as PendingPayment[])
-    .filter((payment) => !payment.last_checked_at || at - Date.parse(payment.last_checked_at) >= RECHECK_AFTER_MS)
+    .filter((payment) => {
+      if (!payment.last_checked_at) return true;
+      // Old, abandoned checkouts are asked about far less often than fresh ones.
+      const old = at - Date.parse(payment.created_at) > AUTO_SETTLE_WINDOW_MS;
+      return at - Date.parse(payment.last_checked_at) >= (old ? OLD_RECHECK_AFTER_MS : RECHECK_AFTER_MS);
+    })
     .slice(0, BATCH_SIZE);
 
   for (const payment of due) {

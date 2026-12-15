@@ -1,7 +1,13 @@
 import { runTool, toolDefinitions, type ToolContext } from './tools.js';
 
-/** The standard (free) Saplaya Intelligence model. Override with GEMINI_MODEL. */
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+/** The standard (free) Saplaya Intelligence model: fast and generally available. Override with GEMINI_MODEL. */
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
+/** Tried in order when the main model is overloaded, rate limited or slow. Override with GEMINI_FALLBACK_MODELS. */
+export const DEFAULT_GEMINI_FALLBACKS = ['gemini-3.6-flash', 'gemini-3.8-flash'];
+/** Statuses worth trying another model for: rate limits, overload and server errors. */
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+/** How long to wait for a model to start answering before trying the next one. */
+const FIRST_BYTE_MS = 20_000;
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -79,6 +85,8 @@ async function* readEvents(body: ReadableStream<Uint8Array>) {
 export type GeminiTurnInput = {
   apiKey: string;
   model: string;
+  /** Other models to try, in order, when one is overloaded or slow. */
+  fallbackModels?: string[];
   system: string;
   /** Full history including the new user message. Appended to in place. */
   contents: GeminiContent[];
@@ -93,29 +101,57 @@ export type GeminiTurnInput = {
  * One turn with Gemini: stream the reply, run any function calls, loop until the model answers.
  * The model's parts are stored unchanged (thought signatures included), as Gemini requires.
  */
-export async function runGeminiTurn({ apiKey, model, system, contents, tools, onText, signal, fetchImpl, maxIterations = 8 }: GeminiTurnInput) {
+export async function runGeminiTurn({ apiKey, model, fallbackModels = [], system, contents, tools, onText, signal, fetchImpl, maxIterations = 8 }: GeminiTurnInput) {
   const doFetch: GeminiFetch = fetchImpl ?? ((url, init) => fetch(url, init) as any);
+  const models = [model, ...fallbackModels.filter((name) => name && name !== model)];
+  /** Index of the model in use; once one answers, the rest of the turn stays with it. */
+  let active = 0;
+
+  /** Starts a streamed request, moving to the next model on overload, rate limits or a slow start. */
+  const open = async (body: string) => {
+    let lastError: GeminiError | null = null;
+    for (; active < models.length; active += 1) {
+      const attempt = new AbortController();
+      const relay = () => attempt.abort();
+      signal?.addEventListener('abort', relay, { once: true });
+      const slow = setTimeout(() => attempt.abort(), FIRST_BYTE_MS);
+      try {
+        const response = await doFetch(`${API_BASE}/models/${encodeURIComponent(models[active])}:streamGenerateContent?alt=sse`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body,
+          signal: attempt.signal,
+        });
+        if (response.ok && response.body) return response.body;
+        const detail = await response.text().catch(() => '');
+        lastError = new GeminiError(`Gemini ${models[active]} failed (${response.status}): ${detail.slice(0, 300)}`, response.status);
+        if (!RETRYABLE.has(response.status)) throw lastError;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        if (error instanceof GeminiError && !RETRYABLE.has(error.status)) throw error;
+        lastError = error instanceof GeminiError ? error : new GeminiError(`Gemini ${models[active]} did not answer in time.`, 504);
+      } finally {
+        clearTimeout(slow);
+        signal?.removeEventListener('abort', relay);
+      }
+      console.error('Saplaya Intelligence is trying another model:', lastError?.message);
+    }
+    throw lastError ?? new GeminiError('No Gemini model is available.', 503);
+  };
+
   let text = '';
   for (let iteration = 0; iteration < maxIterations; iteration += 1) {
-    const response = await doFetch(`${API_BASE}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents,
-        tools: geminiTools(),
-        generationConfig: { maxOutputTokens: 2048, temperature: 0.6 },
-      }),
-      signal,
-    });
-    if (!response.ok || !response.body) {
-      const detail = await response.text().catch(() => '');
-      throw new GeminiError(`Gemini request failed (${response.status}): ${detail.slice(0, 300)}`, response.status);
-    }
+    const responseBody = await open(JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents,
+      tools: geminiTools(),
+      // Low thinking keeps spoken replies quick; 2048 leaves room for both thinking and the answer.
+      generationConfig: { maxOutputTokens: 2048, temperature: 0.6, thinkingConfig: { thinkingLevel: 'low' } },
+    }));
 
     const parts: GeminiPart[] = [];
     let finishReason = '';
-    for await (const chunk of readEvents(response.body)) {
+    for await (const chunk of readEvents(responseBody)) {
       const candidate = chunk?.candidates?.[0];
       if (candidate?.finishReason) finishReason = candidate.finishReason;
       for (const part of (candidate?.content?.parts ?? []) as GeminiPart[]) {

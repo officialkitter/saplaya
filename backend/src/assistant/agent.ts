@@ -35,6 +35,7 @@ What you help with
 Facts
 - Every Saplaya price, stock level, delivery charge, delivery time and order status you mention must come from a tool result in this conversation. If no tool gives it, say you do not know and offer to connect the person with the Saplaya team.
 - Never invent facts about farms, farmers, freshness, organic status or delivery times. Farm names are not shared; you may say the produce comes from a nearby farm.
+- The shopper's location comes only from the context. Use it when it helps (delivery, local dishes, what is in season) and never name another city. If it is not shared, do not guess one; ask only when it matters.
 
 Basket and orders
 - Use add_to_basket and set_quantity to change the basket. If an amount or product is unclear, ask one short question instead of guessing.
@@ -64,6 +65,10 @@ export type TurnContext = {
   memory: Record<string, string>;
   /** The browser or device language, e.g. "sw-TZ". Only a hint: replies follow the language the person uses. */
   language?: string;
+  /** The delivery place the shopper set or allowed us to detect, e.g. "Area D, Dodoma". */
+  place?: string;
+  /** The shopper's device time zone, e.g. "Africa/Dar_es_Salaam". */
+  timeZone?: string;
   now: Date;
 };
 
@@ -74,8 +79,14 @@ export function contextNote(ctx: TurnContext) {
   const memory = ctx.memoryEnabled
     ? (Object.keys(ctx.memory).length ? Object.entries(ctx.memory).map(([key, value]) => `${key}: ${value}`).join('; ') : 'none saved yet')
     : 'off';
-  const time = ctx.now.toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam', weekday: 'long', hour: '2-digit', minute: '2-digit' });
-  return `<context>Time in Dar es Salaam: ${time}. Shopper: ${ctx.signedIn ? 'signed in' : 'guest'}. Device language: ${ctx.language || 'unknown'} (a hint only; reply in the language the person uses). Basket: ${basket}. Saved preferences (memory ${ctx.memoryEnabled ? 'on' : 'off'}): ${memory}.</context>`;
+  let time: string;
+  try {
+    time = ctx.now.toLocaleString('en-GB', { timeZone: ctx.timeZone || 'Africa/Dar_es_Salaam', weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    time = ctx.now.toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam', weekday: 'long', hour: '2-digit', minute: '2-digit' });
+  }
+  const place = ctx.place ? `Shopper's location: ${ctx.place}.` : 'Shopper\'s location: not shared.';
+  return `<context>Shopper's local time: ${time}. ${place} Shopper: ${ctx.signedIn ? 'signed in' : 'guest'}. Device language: ${ctx.language || 'unknown'} (a hint only; reply in the language the person uses). Basket: ${basket}. Saved preferences (memory ${ctx.memoryEnabled ? 'on' : 'off'}): ${memory}.</context>`;
 }
 
 /** The subset of the SDK the loop uses, so tests can supply a scripted model. */
