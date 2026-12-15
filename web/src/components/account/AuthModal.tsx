@@ -13,6 +13,9 @@ import { useGlobalMarket } from '@/lib/global-market';
 
 type Step = 'choose' | 'phone' | 'code' | 'register';
 
+/** Phone (SMS code) sign-in is switched off for now; Google and guest checkout remain. Set to true to bring it back. */
+const PHONE_SIGN_IN_ENABLED = false;
+
 function GoogleMark() {
   return (
     <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden>
@@ -112,9 +115,11 @@ export function AuthModal() {
                 <Button variant="soft" className="w-full border border-line bg-white text-ink" disabled={busy} onClick={() => run(session.signInWithGoogle)} icon={<GoogleMark />}>
                   Continue with Google
                 </Button>
-                <Button variant="soft" className="w-full" disabled={busy} onClick={() => { setStep('phone'); }} icon={<MessageSquareText size={19} aria-hidden />}>
-                  Continue with phone number
-                </Button>
+                {PHONE_SIGN_IN_ENABLED && (
+                  <Button variant="soft" className="w-full" disabled={busy} onClick={() => { setStep('phone'); }} icon={<MessageSquareText size={19} aria-hidden />}>
+                    Continue with phone number
+                  </Button>
+                )}
               </>
             ) : (
               <p className="text-ink-soft">Customer accounts are being switched on. You can keep shopping and ordering as a guest.</p>

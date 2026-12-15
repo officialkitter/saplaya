@@ -52,6 +52,7 @@ import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
 import { createNotificationsRouter, createNotifier, firebasePushSender, runProductWatch } from './notify.js';
 import { createPublicFormsRouter } from './public-forms.js';
+import { flagPaidWithoutOrder, startPaymentSafetyNet } from './payment-safety.js';
 import { createGoogleTranslator, englishName, interpretSearch, type SearchInterpretation } from './multilingual.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { DEFAULT_ASSISTANT_MODEL, sdkStreamingClient } from './assistant/agent.js';
@@ -152,9 +153,18 @@ const settlementStore: SettlementStore = {
       p_gateway_transaction_id: gatewayId,
     });
     if (error || typeof data !== 'string') {
+      const reason = `Paid, but the order could not be created: ${error?.message ?? 'no order ID'}`;
+      await flagPaidWithoutOrder(db, transactionRef, reason, new Date()).catch((flagError: unknown) => {
+        console.error('Could not flag paid payment for staff:', flagError instanceof Error ? flagError.message : flagError);
+      });
       throw new Error(`Verified payment could not be converted to an order: ${error?.message ?? 'no order ID'}`);
     }
-    notifyOrderEvent(data, 'paid');
+    const { data: assisted } = await db.from('checkout_payments').select('assisted_by').eq('transaction_ref', transactionRef).maybeSingle();
+    if (assisted?.assisted_by) {
+      await db.from('orders').update({ assisted_by: assisted.assisted_by }).eq('id', data);
+    } else {
+      notifyOrderEvent(data, 'paid');
+    }
     return data;
   },
 };
@@ -1459,7 +1469,9 @@ const checkoutFields = z.object({
   lng: z.number().min(-180).max(180).optional(),
   customer: z.object({
     name: z.string().trim().min(1).max(120),
-    email: z.string().trim().email().max(254),
+    /** Optional: many shoppers have no email. Missing or blank becomes an empty string; the phone is required. */
+    email: z.string().trim().max(254).optional().default('')
+      .refine((email) => email === '' || z.string().email().safeParse(email).success, 'Enter a valid email address or leave it empty.'),
     phone: z.string().trim().min(5).max(32),
   }),
   payment_phone: z.string().trim().min(5).max(32).optional(),
@@ -1502,7 +1514,7 @@ function normalizedProductName(name: string) {
   return name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en');
 }
 
-app.post('/checkout/quote', requireUser, async (req, res) => {
+const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
   const parsed = checkoutQuoteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const { mode: _postedMode, delivery_window: deliveryWindow, items, lat, lng, currency } = parsed.data;
@@ -1649,7 +1661,10 @@ app.post('/checkout/quote', requireUser, async (req, res) => {
     payment_currency: paymentQuote.currency,
     exchange_rate: paymentQuote.exchange_rate,
   });
-});
+};
+app.post('/checkout/quote', requireUser, checkoutQuoteHandler);
+/** Employees place orders for customers from the Claims page with the same checks and prices. */
+app.post('/admin/assist/checkout/quote', requirePerm('claims.claim'), checkoutQuoteHandler);
 
 const applicationSchema = z.object({
   farmName: z.string().trim().min(2).max(120),
@@ -1704,7 +1719,7 @@ app.get('/orders', requireUser, async (req: AuthedRequest, res) => {
   })));
 });
 
-app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) => {
+const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
   const parsed = checkoutSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   if (!publicApiBase) {
@@ -1832,6 +1847,7 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
     transaction_ref: transactionRef,
     provider: provider.id,
     customer_id: req.userId,
+    assisted_by: req.member ? req.userId : null,
     mode,
     items: pricedItems,
     delivery_fee: fee,
@@ -1921,13 +1937,16 @@ app.post('/payments/initialize', requireUser, async (req: AuthedRequest, res) =>
     console.error(`${provider.id} payment initialization failed:`, error);
     return res.status(502).json({ error: 'Could not open secure payment checkout. Please try again.' });
   }
-});
+};
+app.post('/payments/initialize', requireUser, paymentInitializeHandler);
+/** Employees place orders for customers from the Claims page with the same checks and prices. */
+app.post('/admin/assist/payments/initialize', requirePerm('claims.claim'), paymentInitializeHandler);
 
 const cashCheckoutSchema = checkoutFields.extend({
   request_key: z.string().min(16).max(120),
 }).superRefine(refineDeliveryWindow);
 
-app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
+const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
   const parsed = cashCheckoutSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const {
@@ -2060,7 +2079,12 @@ app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
     return res.status(503).json({ error: 'Your order was created but could not be displayed. Check your order tracking before retrying.' });
   }
 
-  notifyOrderEvent(orderId, 'placed');
+  if (req.member) {
+    const { error: assistError } = await db.from('orders').update({ assisted_by: req.userId }).eq('id', orderId);
+    if (assistError) console.error('Could not mark assisted order:', assistError.message);
+  } else {
+    notifyOrderEvent(orderId, 'placed');
+  }
   return res.status(201).json({
     order_id: orderId,
     subtotal: Number(savedOrder.subtotal),
@@ -2079,7 +2103,10 @@ app.post('/orders/cash', requireUser, async (req: AuthedRequest, res) => {
       unit_price: Number(item.unit_price),
     })),
   });
-});
+};
+app.post('/orders/cash', requireUser, cashOrderHandler);
+/** Employees place orders for customers from the Claims page with the same checks and prices. */
+app.post('/admin/assist/orders/cash', requirePerm('claims.claim'), cashOrderHandler);
 
 const savedPaymentMethodSchema = z.object({
   label: z.string().trim().min(1).max(40),
@@ -2786,7 +2813,9 @@ const adminOrderItemSchema = z.object({
 
 const adminCreateOrderSchema = z.object({
   customer_name: z.string().trim().min(2).max(120),
-  customer_email: z.string().trim().email().max(254),
+  /** Optional: empty when the customer has no email. */
+  customer_email: z.string().trim().max(254).optional().default('')
+    .refine((email) => email === '' || z.string().email().safeParse(email).success, 'Enter a valid email address or leave it empty.'),
   customer_phone: z.string().trim().min(5).max(32),
   recipient_name: z.string().trim().min(1).max(120).optional(),
   recipient_phone: z.string().trim().regex(/^\+[1-9]\d{7,14}$/).optional(),
@@ -2817,28 +2846,35 @@ app.post('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest,
   const member = req.member!;
 
   const normalizedEmail = parsed.data.customer_email.toLowerCase();
-  const { data: users, error: listError } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (listError) return res.status(503).json({ error: 'Could not look up the customer account.' });
-  let customer = (users.users ?? []).find((user) =>
-    typeof user.email === 'string' && user.email.trim().toLowerCase() === normalizedEmail
-  );
-  if (!customer) {
-    const created = await db.auth.admin.createUser({
-      email: normalizedEmail,
-      email_confirm: true,
-      user_metadata: { full_name: parsed.data.customer_name },
-    });
-    if (created.error || !created.data.user) {
-      return res.status(409).json({ error: 'Could not create or find this customer account.' });
+  // With an email the order goes to that customer's account (created if new). Without one there is
+  // no account to match safely, so the order is recorded as placed by this employee for the customer.
+  let customer: { id: string } | undefined;
+  if (normalizedEmail) {
+    const { data: users, error: listError } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    if (listError) return res.status(503).json({ error: 'Could not look up the customer account.' });
+    customer = (users.users ?? []).find((user) =>
+      typeof user.email === 'string' && user.email.trim().toLowerCase() === normalizedEmail
+    );
+    if (!customer) {
+      const created = await db.auth.admin.createUser({
+        email: normalizedEmail,
+        email_confirm: true,
+        user_metadata: { full_name: parsed.data.customer_name },
+      });
+      if (created.error || !created.data.user) {
+        return res.status(409).json({ error: 'Could not create or find this customer account.' });
+      }
+      customer = created.data.user;
     }
-    customer = created.data.user;
+    await db.from('customer_profiles').upsert({
+      customer_id: customer.id,
+      full_name: parsed.data.customer_name,
+      phone: parsed.data.customer_phone,
+    });
+  } else {
+    customer = { id: req.userId! };
   }
-
-  await db.from('customer_profiles').upsert({
-    customer_id: customer.id,
-    full_name: parsed.data.customer_name,
-    phone: parsed.data.customer_phone,
-  });
+  const assistedWithoutAccount = !normalizedEmail;
 
   const { data: products, error: productError } = await db
     .from('products')
@@ -2913,6 +2949,10 @@ app.post('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest,
   if (orderError || !orderId) {
     console.error('Could not create admin order:', orderError?.message ?? 'Order ID was not returned.');
     return res.status(409).json({ error: 'Could not create this order. Check product stock and prices, then try again.' });
+  }
+  if (assistedWithoutAccount) {
+    const { error: assistError } = await db.from('orders').update({ assisted_by: req.userId }).eq('id', orderId);
+    if (assistError) console.error('Could not mark assisted order:', assistError.message);
   }
   return res.status(201).json({ order_id: orderId, delivery_fee: deliveryFee });
 });
@@ -5028,4 +5068,57 @@ app.put('/admin/settings', requirePerm('settings.manage'), async (req: AuthedReq
 // Mount orders/agents router
 app.use('/api/orders-agents', ordersAgentsRouter);
 
+app.get('/admin/payments/attention', requirePerm('orders.view'), async (_req, res) => {
+  const { data, error } = await db.from('checkout_payments')
+    .select('transaction_ref, provider, amount, currency, customer_name, customer_phone, customer_email, delivery_address, items, created_at, verified_paid_at, settlement_error, assisted_by')
+    .eq('status', 'pending')
+    .not('settlement_error', 'is', null)
+    .order('verified_paid_at', { ascending: false })
+    .limit(100);
+  if (error) return res.status(500).json({ error: 'Could not load payments that need attention.' });
+  res.json({ items: data ?? [] });
+});
+
+const attentionRef = z.string().regex(/^saplaya-[0-9a-f-]{36}$/i);
+
+/** Try again to turn a paid payment into an order, for example after restocking. */
+app.post('/admin/payments/:ref/retry', requirePerm('orders.update_status'), async (req, res) => {
+  const ref = attentionRef.safeParse(req.params.ref);
+  if (!ref.success) return res.status(404).json({ error: 'Payment not found.' });
+  const { data: payment, error } = await db.from('checkout_payments').select(STORED_PAYMENT_COLUMNS).eq('transaction_ref', ref.data).maybeSingle();
+  if (error) return res.status(500).json({ error: 'Could not load the payment.' });
+  if (!payment) return res.status(404).json({ error: 'Payment not found.' });
+  try {
+    const result = await settlePayment(paymentGateway, settlementStore, payment as StoredPayment);
+    if (result.outcome !== 'paid') return res.status(409).json({ error: `The provider reports this payment as ${result.outcome}.` });
+    await db.from('checkout_payments').update({ settlement_error: null }).eq('transaction_ref', ref.data);
+    return res.json({ order_id: result.orderId });
+  } catch (retryError) {
+    const message = retryError instanceof Error ? retryError.message.replace(/^Verified payment could not be converted to an order: /, '') : 'Unknown error';
+    return res.status(409).json({ error: `The order still could not be created: ${message}` });
+  }
+});
+
+const refundSchema = z.object({ note: z.string().trim().min(3).max(300) });
+
+/** Record that the customer was refunded outside Saplaya; the payment leaves the attention list. */
+app.post('/admin/payments/:ref/refunded', requirePerm('orders.update_status'), async (req: AuthedRequest, res) => {
+  const ref = attentionRef.safeParse(req.params.ref);
+  const body = refundSchema.safeParse(req.body);
+  if (!ref.success || !body.success) return res.status(400).json({ error: 'Add a short refund note.' });
+  const { data, error } = await db.from('checkout_payments')
+    .update({ status: 'failed', settlement_error: `Refunded: ${body.data.note}`.slice(0, 500) })
+    .eq('transaction_ref', ref.data)
+    .eq('status', 'pending')
+    .is('order_id', null)
+    .select('transaction_ref')
+    .maybeSingle();
+  if (error) return res.status(500).json({ error: 'Could not record the refund.' });
+  if (!data) return res.status(409).json({ error: 'This payment is no longer waiting for attention.' });
+  res.json({ refunded: true });
+});
+
 app.listen(Number(PORT), () => console.log(`Saplaya API on :${PORT}`));
+if (PAYMENT_PROVIDER_IDS.some((id) => paymentGateway.get(id))) {
+  startPaymentSafetyNet({ db, gateway: paymentGateway, settle: (payment) => settlePayment(paymentGateway, settlementStore, payment) });
+}

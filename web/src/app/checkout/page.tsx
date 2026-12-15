@@ -162,8 +162,11 @@ export default function CheckoutPage() {
     if (!quote) return setError(quoteError || 'Wait for the latest delivery quote before placing your order.');
     const phone = `${phoneDial}${contact.phone.replace(/[^0-9]/g, '').replace(/^0/, '')}`;
     const recipientPhone = `${recipientDial}${recipient.phone.replace(/[^0-9]/g, '').replace(/^0/, '')}`;
-    if (!contact.name.trim() || !contact.phone.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())) {
-      return setError('Enter your name, a valid email address and a reachable phone number.');
+    if (!contact.name.trim() || !contact.phone.trim()) {
+      return setError('Enter your name and a reachable phone number.');
+    }
+    if (contact.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email.trim())) {
+      return setError('Check the email address, or leave it empty.');
     }
     if (quote.delivery_fee > 0 && !acceptedFee) return setError('Accept the quoted delivery charge to continue.');
     if (forSomeoneElse && (!recipient.name.trim() || !/^\+[1-9]\d{7,14}$/.test(recipientPhone))) {
@@ -395,8 +398,8 @@ export default function CheckoutPage() {
           <label className="block text-sm font-bold">Name
             <input value={contact.name} onChange={(event) => setContact((current) => ({ ...current, name: event.target.value }))} placeholder="Enter your full name" autoComplete="name" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
           </label>
-          <label className="block text-sm font-bold">Email
-            <input type="email" value={contact.email} onChange={(event) => setContact((current) => ({ ...current, email: event.target.value }))} placeholder="Enter your email address" autoComplete="email" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
+          <label className="block text-sm font-bold">Email <span className="font-normal text-ink-mute">(optional)</span>
+            <input type="email" value={contact.email} onChange={(event) => setContact((current) => ({ ...current, email: event.target.value }))} placeholder="For your receipt, if you have one" autoComplete="email" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
           </label>
           <div className="grid grid-cols-[112px_1fr] gap-2">
             <div>

@@ -16,6 +16,8 @@ html {
 
 body {
   @apply bg-milk font-body text-ink antialiased;
+  /* Nothing should ever make a phone page scroll sideways; clip (unlike hidden) keeps sticky headers working. */
+  overflow-x: clip;
   -webkit-tap-highlight-color: rgba(46, 125, 50, 0.12);
 }
 

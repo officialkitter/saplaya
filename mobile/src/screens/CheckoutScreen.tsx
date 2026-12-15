@@ -268,12 +268,12 @@ export default function CheckoutScreen({ navigation }: any) {
       return false;
     }
     const fullPhone = phone.trim().startsWith('+') ? phone.trim() : `${phoneDial}${phone.replace(/[^0-9]/g, '').replace(/^0/, '')}`;
-    if (!name.trim() || !email.trim() || !fullPhone) {
-      Alert.alert('Complete your contact details', 'Add your name, email and phone number for the delivery and payment receipt.');
+    if (!name.trim() || !fullPhone) {
+      Alert.alert('Complete your contact details', 'Add your name and a phone number for the delivery.');
       return false;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      Alert.alert('Check your email address', 'Enter a valid email address for the payment receipt.');
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      Alert.alert('Check your email address', 'Enter a valid email address, or leave it empty.');
       return false;
     }
     if (fullPhone.length < 5) {
@@ -520,7 +520,7 @@ export default function CheckoutScreen({ navigation }: any) {
           <CurrencySelector />
           <Text style={styles.subheading}>Who should we contact about this order?</Text>
           <Field label="Full name" placeholder="Enter your full name" value={name} onChangeText={setName} autoComplete="name" editable={!pendingVerification} />
-          <Field label="Email for payment receipt" placeholder="Enter your email address" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" editable={!pendingVerification} />
+          <Field label="Email (optional)" placeholder="For your receipt, if you have one" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" editable={!pendingVerification} />
           <Text style={styles.label}>Phone number</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <CountryCodePicker value={phoneDial} onChange={setPhoneDial} accent={tierTheme.accent} />

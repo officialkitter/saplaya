@@ -32,7 +32,7 @@ export default function CustomerAuthCallbackPage() {
     if (providerError) {
       setError(providerError.includes('cancel') || providerError.includes('denied')
         ? 'Sign-in was cancelled. You can try again or keep shopping as a guest.'
-        : 'Google sign-in could not be completed. Try again or use your phone number.');
+        : 'Google sign-in could not be completed. Try again, or continue as a guest.');
       return;
     }
     const code = params.get('code');

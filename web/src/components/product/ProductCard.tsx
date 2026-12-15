@@ -233,7 +233,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
       <div
         className={`absolute inset-x-2 bottom-2 z-20 rounded-2xl bg-white/95 p-3 pr-16 shadow-lift backdrop-blur-md transition duration-300 ease-out motion-reduce:transition-none ${shown} group-focus-within:translate-y-0 group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100`}
       >
-        <h3 className="line-clamp-2 font-display text-[15px] font-extrabold leading-snug text-ink sm:text-base">
+        <h3 className="line-clamp-2 break-words font-display text-[15px] font-extrabold leading-snug text-ink [overflow-wrap:anywhere] sm:text-base">
           <Link href={href} tabIndex={-1} className="hover:text-leaf-deep">{product.name}</Link>
         </h3>
         <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 font-display text-base font-extrabold" style={{ color: theme.accent }}>

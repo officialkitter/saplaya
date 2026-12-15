@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { CreditCard, ShieldCheck } from 'lucide-react';
+import { CreditCard, ShieldCheck, Smartphone } from 'lucide-react';
+import { StorefrontRequestError, storefrontRequest } from '@/lib/storefront-auth';
 
 type Session = {
   redirect_url: string;
@@ -14,6 +15,7 @@ export default function SecureCheckoutPage() {
   const [session, setSession] = useState<Session | null>(null);
   const [message, setMessage] = useState('Preparing your secure checkout…');
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const [failed, setFailed] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -38,6 +40,34 @@ export default function SecureCheckoutPage() {
     })();
     return () => { active = false; };
   }, []);
+
+  // Watch for the payment in the background: once the shopper approves the phone prompt, the order
+  // is placed and this page moves on by itself, even if the payment window never returns.
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const started = Date.now();
+    const check = async () => {
+      try {
+        const result = await storefrontRequest<{ order_id?: string }>('/payments/confirm', { tx_ref: session.tx_ref, order_tracking_id: session.order_tracking_id });
+        if (!active) return;
+        if (result.order_id) {
+          window.location.assign(`/checkout/payment?tx_ref=${encodeURIComponent(session.tx_ref)}&order_tracking_id=${encodeURIComponent(session.order_tracking_id)}`);
+          return;
+        }
+      } catch (error) {
+        if (!active) return;
+        if (error instanceof StorefrontRequestError && error.status === 402) {
+          setFailed('This payment was not completed. You have not been charged. Go back to checkout to try again.');
+          return;
+        }
+      }
+      if (Date.now() - started < 20 * 60 * 1000) timer = setTimeout(() => { void check(); }, 5000);
+    };
+    timer = setTimeout(() => { void check(); }, 8000);
+    return () => { active = false; if (timer) clearTimeout(timer); };
+  }, [session]);
 
   useEffect(() => {
     const receive = (event: MessageEvent) => {
@@ -72,6 +102,18 @@ export default function SecureCheckoutPage() {
           </div>
           <Link href="/checkout" className="rounded-xl border border-white/80 bg-white/75 px-4 py-2 text-sm font-bold text-ink-soft shadow-sm transition hover:bg-white">Cancel</Link>
         </div>
+        {session && (
+          <div className="border-b border-white/70 bg-sun-soft/60 px-4 py-3 text-sm text-ink sm:px-7">
+            <p className="flex items-center gap-2 font-extrabold"><Smartphone size={17} aria-hidden /> Paying with mobile money</p>
+            <ol className="mt-1.5 list-decimal space-y-0.5 pl-5 text-ink-soft">
+              <li>Choose your mobile money network below and check the phone number.</li>
+              <li>Tap pay. A payment prompt appears on that phone.</li>
+              <li>Enter your mobile money PIN on the phone to approve. Never share the PIN with anyone.</li>
+            </ol>
+            <p className="mt-1.5 text-xs text-ink-mute">Keep this page open. It moves on by itself as soon as the payment is confirmed.</p>
+          </div>
+        )}
+        {failed && <p role="alert" className="border-b border-line bg-red-50 px-4 py-3 text-sm font-bold text-red-800 sm:px-7">{failed}</p>}
         {session ? (
           <iframe
             ref={frameRef}

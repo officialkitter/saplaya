@@ -24,6 +24,7 @@ export type CheckoutRequest = {
   description: string;
   callbackUrl: string;
   webhookUrl: string;
+  /** email is an empty string when the customer has none; the phone number is always present. */
   customer: { name: string; email: string; phone: string };
   deliveryAddress?: string;
   /** "ussd_push": send a PIN prompt to the customer's phone instead of opening a hosted page (Snippe only). */
@@ -290,9 +291,9 @@ export class StripeProvider implements PaymentProvider {
       currency: currency.toLowerCase(),
       'automatic_payment_methods[enabled]': 'true',
       description: request.description,
-      receipt_email: request.customer.email,
       'metadata[transaction_ref]': request.reference,
     });
+    if (request.customer.email) form.set('receipt_email', request.customer.email);
     const intent = await this.call('/payment_intents', {
       method: 'POST',
       body: form,
@@ -432,7 +433,7 @@ export class SnippeProvider implements PaymentProvider {
         customer: {
           name: request.customer.name.slice(0, 200),
           phone: request.customer.phone,
-          email: request.customer.email,
+          ...(request.customer.email ? { email: request.customer.email } : {}),
         },
         redirect_url: callback.toString(),
         webhook_url: request.webhookUrl,
@@ -472,7 +473,7 @@ export class SnippeProvider implements PaymentProvider {
         customer: {
           firstname: (firstname || 'Saplaya').slice(0, 100),
           lastname: (rest.join(' ') || 'Customer').slice(0, 100),
-          email: request.customer.email,
+          ...(request.customer.email ? { email: request.customer.email } : {}),
         },
         webhook_url: request.webhookUrl,
         metadata: { transaction_ref: request.reference },

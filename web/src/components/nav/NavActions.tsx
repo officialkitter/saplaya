@@ -232,9 +232,10 @@ export function AccountControl({ compact = false }: { compact?: boolean }) {
       <button
         type="button"
         onClick={() => openAuth()}
-        className={cn('inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-leaf px-4 text-sm font-extrabold text-white shadow-soft hover:bg-leaf-deep', compact && 'w-full justify-center')}
+        aria-label="Register or log in"
+        className={cn('inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-leaf px-3 text-sm font-extrabold text-white shadow-soft hover:bg-leaf-deep sm:px-4', compact && 'w-full')}
       >
-        <User size={17} aria-hidden /> Register / Log in
+        <User size={17} aria-hidden /> <span className={compact ? undefined : 'hidden sm:inline'}>Register / Log in</span>
       </button>
     );
   }

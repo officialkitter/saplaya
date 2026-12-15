@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { Ban, ClipboardList, DoorOpen, Lock, Plus, Search, ShoppingBag, Truck } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Guarded, PageHeader } from '@/components/admin/Guard';
+import { PaymentsAttention } from '@/components/admin/PaymentsAttention';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, StatusPill } from '@/components/ui/Bits';
 import { Field, Input, Select } from '@/components/ui/Fields';
@@ -186,8 +187,8 @@ function Orders() {
     const items = Object.entries(orderItems)
       .filter(([, qty]) => qty > 0)
       .map(([productId, qty]) => ({ productId, qty }));
-    if (!customerName.trim() || !/^\S+@\S+\.\S+$/.test(customerEmail) || customerPhoneInput.trim().length < 5) {
-      push('Enter the customer name, email and phone.', 'bad');
+    if (!customerName.trim() || (customerEmail.trim() && !/^\S+@\S+\.\S+$/.test(customerEmail)) || customerPhoneInput.trim().length < 5) {
+      push('Enter the customer name and phone. The email is optional but must be valid if given.', 'bad');
       return;
     }
     if ((recipientName.trim() && !/^\+[1-9]\d{7,14}$/.test(recipientPhone))
@@ -243,6 +244,8 @@ function Orders() {
           <Button icon={<Plus size={20} />} onClick={openAddOrder}>Add order</Button>
         ) : undefined}
       />
+
+      {!farmId && <PaymentsAttention />}
 
       <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Order status">
         {tabs.map((t) => {
@@ -373,7 +376,7 @@ function Orders() {
         <div className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Customer name"><Input value={customerName} onChange={(event) => setCustomerName(event.target.value)} placeholder="Full name" /></Field>
-            <Field label="Customer email"><Input type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} placeholder="customer@example.com" /></Field>
+            <Field label="Customer email (optional)"><Input type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} placeholder="customer@example.com" /></Field>
             <Field label="Customer phone"><Input value={customerPhoneInput} onChange={(event) => setCustomerPhoneInput(event.target.value)} placeholder="+255..." /></Field>
             <Field label="Delivery timeframe">
               <Select value={deliveryWindow} onChange={(event) => setDeliveryWindow(event.target.value)}>

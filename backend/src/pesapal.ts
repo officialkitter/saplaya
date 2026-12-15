@@ -242,7 +242,8 @@ export async function submitOrder(order: {
       redirect_mode: 'TOP_WINDOW',
       notification_id: order.ipnId,
       billing_address: {
-        email_address: order.email,
+        // Pesapal needs an email or a phone number; the phone is always sent, so a missing email is left out.
+        ...(order.email ? { email_address: order.email } : {}),
         phone_number: order.phone,
         country_code: 'TZ',
         first_name: firstName,

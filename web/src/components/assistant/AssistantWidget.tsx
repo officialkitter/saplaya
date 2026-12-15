@@ -428,7 +428,7 @@ export function AssistantWidget() {
         whileTap={{ scale: 0.92 }}
         aria-label={open ? 'Close the Saplaya assistant' : 'Ask the Saplaya assistant'}
         title="Ask Saplaya"
-        className={cn('fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex h-14 items-center gap-2 rounded-full pl-4 pr-5 font-bold text-white shadow-[0_10px_24px_-8px_rgba(46,125,50,0.8)] sm:left-6 lg:bottom-8', listening ? 'bg-red-600' : 'bg-leaf hover:bg-leaf-deep')}
+        className={cn('fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex h-12 w-12 items-center justify-center gap-2 rounded-full font-bold sm:h-14 sm:w-auto sm:justify-start sm:pl-4 sm:pr-5 text-white shadow-[0_10px_24px_-8px_rgba(46,125,50,0.8)] sm:left-6 lg:bottom-8', listening ? 'bg-red-600' : 'bg-leaf hover:bg-leaf-deep')}
       >
         <Mic size={22} aria-hidden className={listening ? 'animate-pulse' : undefined} />
         <span className="hidden sm:inline">Ask Saplaya</span>

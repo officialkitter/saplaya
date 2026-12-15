@@ -216,7 +216,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
           <div className="w-full sm:w-80"><ModeSlide wholesale={preferredMode === 'wholesale'} onChange={(wholesale) => setPreferredMode(wholesale ? 'wholesale' : 'retail')} /></div>
         </div>
 
-        <div className="mt-6 grid gap-4 lg:grid-cols-[290px_minmax(0,1fr)] lg:gap-8">
+        <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[290px_minmax(0,1fr)] lg:gap-8">
           <label className="relative block">
             <span className="sr-only">Search the {MARKET_LABEL.en}</span>
             <input
@@ -246,7 +246,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
           </div>
         </div>
 
-        <div className="mt-6 grid gap-8 lg:grid-cols-[290px_minmax(0,1fr)]">
+        <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[290px_minmax(0,1fr)]">
           <aside className="hidden space-y-8 lg:block" aria-label="Filters">
             {filterBlocks}
             {sideExtras}

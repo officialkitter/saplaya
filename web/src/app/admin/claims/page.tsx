@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Ban, CheckCircle2, Clock3, Download, DoorOpen, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Upload } from 'lucide-react';
+import { Ban, CirclePlus, CheckCircle2, Clock3, Download, DoorOpen, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Upload } from 'lucide-react';
 import { Guarded, PageHeader, Panel } from '@/components/admin/Guard';
-import { Button } from '@/components/ui/Button';
+import { Button, LinkButton } from '@/components/ui/Button';
 import { fetchAdmin } from '@/lib/supabase';
-import { useToast } from '@/lib/store';
+import { useMe, useToast } from '@/lib/store';
+import { can } from '@/lib/roles';
 import { userFacingMessage } from '@/lib/user-facing-error';
 import { SmartImage } from '@/components/ui/SmartImage';
 import { useGlobalMarket } from '@/lib/global-market';
@@ -98,6 +99,7 @@ function ClaimFlow({ status }: { status: string }) {
 }
 
 function Claims() {
+  const me = useMe();
   const push = useToast((state) => state.push);
   const { formatPrice } = useGlobalMarket();
   const [available, setAvailable] = useState<ClaimOrder[]>([]);
@@ -291,7 +293,11 @@ function Claims() {
 
   return (
     <>
-      <PageHeader title="Order claims" subtitle="Claim an order in one tap, keep it moving, or release it if you cannot continue." />
+      <PageHeader
+        title="Order claims"
+        subtitle="Claim an order in one tap, keep it moving, or release it if you cannot continue."
+        actions={me && can(me.role, 'claims.claim', me.permissions) ? <LinkButton href="/admin/claims/new" icon={<CirclePlus size={18} />}>New order for a customer</LinkButton> : undefined}
+      />
       <div className="mb-5 flex flex-wrap gap-2">
         <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 font-bold text-ink-soft">
           <Upload size={18} />
