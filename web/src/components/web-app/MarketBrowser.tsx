@@ -211,7 +211,6 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
         <div className="flex flex-wrap items-end justify-between gap-3 pt-8">
           <div>
             <h2 className="font-display text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Fresh Produce Market</h2>
-            <p className="mt-1 text-ink-soft">Everything in stock from Saplaya farms, at {preferredMode === 'wholesale' ? 'wholesale' : 'retail'} prices.</p>
           </div>
           <div className="w-full sm:w-80"><ModeSlide wholesale={preferredMode === 'wholesale'} onChange={(wholesale) => setPreferredMode(wholesale ? 'wholesale' : 'retail')} /></div>
         </div>

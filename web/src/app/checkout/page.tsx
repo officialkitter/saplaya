@@ -371,7 +371,6 @@ export default function CheckoutPage() {
             Use my current location
           </button>
           {market.locationError && <p role="status" className="text-sm text-red-700">{market.locationError}</p>}
-          {market.location && <p className="text-xs text-ink-mute">Coordinates are used to match farms and calculate delivery. They are not shown in the public shop.</p>}
           <DeliveryAddressSearch />
 
           <label className="block text-sm font-bold">Order type
@@ -393,7 +392,6 @@ export default function CheckoutPage() {
               })}
             </select>
           </label>
-          {isDailyDelivery && <p className="text-xs text-ink-mute">Delivery windows are shown in local time.</p>}
 
           <label className="block text-sm font-bold">Name
             <input value={contact.name} onChange={(event) => setContact((current) => ({ ...current, name: event.target.value }))} placeholder="Enter your full name" autoComplete="name" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
@@ -417,7 +415,6 @@ export default function CheckoutPage() {
           {forSomeoneElse && (
             <fieldset className="space-y-3 rounded-xl border border-line p-3">
               <legend className="px-1 text-sm font-bold">Recipient details</legend>
-              <p className="text-xs text-ink-mute">Your receipt stays with you. Delivery goes to the confirmed destination above.</p>
               <label className="block text-sm font-bold">Recipient name
                 <input value={recipient.name} maxLength={120} placeholder="Enter the recipient’s full name" onChange={(event) => setRecipient((current) => ({ ...current, name: event.target.value }))} className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
               </label>

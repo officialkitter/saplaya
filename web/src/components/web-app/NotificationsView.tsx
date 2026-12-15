@@ -39,7 +39,7 @@ export function NotificationsView() {
       <div className="mx-auto max-w-3xl px-4 py-12 text-center">
         <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-leaf-soft text-leaf-deep"><Bell size={28} aria-hidden /></span>
         <h1 className="mt-4 font-display text-3xl font-extrabold">Notifications</h1>
-        <p className="mx-auto mt-2 max-w-md text-ink-soft">Log in to hear when your order is paid, packed and on the way, when a planned order is due, and when wishlist items are back.</p>
+        <p className="mx-auto mt-2 max-w-md text-ink-soft">Log in to get order updates.</p>
         <button type="button" onClick={() => openAuth('Log in to see your notifications.')} className="mt-5 min-h-11 rounded-2xl bg-leaf px-5 font-bold text-white hover:bg-leaf-deep">Register / Log in</button>
       </div>
     );

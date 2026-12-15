@@ -276,7 +276,7 @@ function PlanTab({ options, focusPlan }: { options: DeliveryOption[]; focusPlan:
       <div className="rounded-3xl border border-line bg-white p-6">
         <CalendarDays className="text-leaf" aria-hidden />
         <h2 className="mt-2 font-display text-xl font-extrabold">Plan deliveries ahead</h2>
-        <p className="mt-1 text-ink-soft">Schedule an order for next Tuesday morning, or repeat your shop every week. Log in so we can remind you and keep your plans on every device.</p>
+        <p className="mt-1 text-ink-soft">Log in to schedule or repeat orders.</p>
         <button type="button" onClick={() => openAuth('Log in to plan orders. You can still order now as a guest.')} className="mt-4 min-h-11 rounded-2xl bg-leaf px-5 font-bold text-white">Log in or register</button>
       </div>
     );
@@ -408,7 +408,6 @@ export function OrdersView() {
           </button>
         ))}
       </div>
-      {status === 'guest' && tab !== 'plan' && <p className="mt-3 text-sm text-ink-soft">Showing orders from this browser. Log in to see orders from all your devices and the app.</p>}
       {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
       {reorderNote && <p role="status" className="mt-4 rounded-xl bg-leaf-soft p-3 font-semibold text-leaf-deep">{reorderNote} <Link href="/checkout" className="underline">Go to checkout</Link></p>}
 

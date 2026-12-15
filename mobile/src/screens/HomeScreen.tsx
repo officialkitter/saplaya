@@ -253,7 +253,6 @@ export default function HomeScreen({ navigation }: any) {
       <ModeToggle />
 
       <Text style={[styles.section, { color: tierTheme.accent }]}>Shop by category</Text>
-      <Text style={styles.intro}>Find farm produce and pantry essentials for your home or business, all in one place.</Text>
       <View style={styles.searchPanel}>
         <View style={[styles.searchBar, glassElevated, { borderColor: 'rgba(255,255,255,0.92)', backgroundColor: 'rgba(255,255,255,0.82)' }]}>
           <Ionicons name="search" size={20} color={tierTheme.icon} />

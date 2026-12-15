@@ -39,7 +39,7 @@ export function AccountView() {
       <div className="mx-auto max-w-3xl px-4 py-12 text-center">
         <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-leaf-soft text-leaf-deep"><UserRound size={28} aria-hidden /></span>
         <h1 className="mt-4 font-display text-3xl font-extrabold">Your account</h1>
-        <p className="mx-auto mt-2 max-w-md text-ink-soft">You’re shopping as a guest. Register to keep your orders, lists and planned deliveries on every device. Anything in your basket comes with you.</p>
+        <p className="mx-auto mt-2 max-w-md text-ink-soft">You’re shopping as a guest.</p>
         <button type="button" onClick={() => openAuth()} className="mt-5 min-h-11 rounded-2xl bg-leaf px-5 font-bold text-white hover:bg-leaf-deep">Register / Log in</button>
       </div>
     );

@@ -111,7 +111,6 @@ export function AuthModal() {
           <motion.div key="choose" {...slide} className="space-y-3">
             {available ? (
               <>
-                <p className="text-ink-soft">One account for the Saplaya website and app: your orders, lists and saved addresses in one place.</p>
                 <Button variant="soft" className="w-full border border-line bg-white text-ink" disabled={busy} onClick={() => run(session.signInWithGoogle)} icon={<GoogleMark />}>
                   Continue with Google
                 </Button>
@@ -128,7 +127,6 @@ export function AuthModal() {
             <button type="button" onClick={closeAuth} className="min-h-11 w-full rounded-2xl border border-line font-bold text-ink hover:bg-leaf-soft">
               Continue as guest
             </button>
-            <p className="text-center text-xs text-ink-mute">Guests can browse and order as usual. If you register later, your guest orders move to your account.</p>
           </motion.div>
         )}
 
@@ -159,7 +157,6 @@ export function AuthModal() {
 
         {step === 'register' && (
           <motion.form key="register" {...slide} onSubmit={register} className="space-y-4">
-            <p className="text-ink-soft">Welcome to Saplaya! A few details so farms know who to deliver to.</p>
             <div className="flex items-center gap-4">
               <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-full bg-leaf-soft text-leaf-deep">
                 {/* eslint-disable-next-line @next/next/no-img-element -- user-uploaded avatar preview */}

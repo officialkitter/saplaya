@@ -108,7 +108,6 @@ export function FreshToday({
         {showShoppingMode && (
           <div className="mt-6">
             <ModeSlide wholesale={preferredMode === 'wholesale'} onChange={(wholesale) => setPreferredMode(wholesale ? 'wholesale' : 'retail')} />
-            <p className="mt-3 text-ink-soft">Switch between retail and wholesale. Larger basket quantities unlock the existing volume prices.</p>
           </div>
         )}
         {market.location && (

@@ -65,7 +65,6 @@ export default function OrdersPage() {
     <main className="mx-auto max-w-4xl px-5 py-10">
       <Link href="/" className="text-sm font-bold text-leaf-deep underline">Continue browsing</Link>
       <h1 className="mt-4 font-display text-3xl font-extrabold">Your orders</h1>
-      <p className="mt-2 text-sm text-ink-soft">Guest orders are available in this browser session. Keep this browser’s site data to continue tracking them.</p>
       {ratesLoading ? <p role="status" className="mt-2 text-sm text-ink-mute">Loading exchange rates; prices may appear in TZS.</p> : ratesUnavailable ? <p role="status" className="mt-2 text-sm text-ink-mute">Some exchange rates are unavailable. Current display currency: {currency}.</p> : currency !== 'TZS' ? <p className="mt-2 text-sm text-ink-mute">Converted prices are approximate.</p> : null}
       {error && <div role="alert" className="mt-4 rounded-xl bg-red-50 p-4 text-red-800">{error} <button type="button" className="font-bold underline" onClick={() => setRefresh((value) => value + 1)}>Try again</button></div>}
       {loading && orders.length === 0 ? <p role="status" className="mt-6">Loading your orders…</p> : !error && orders.length === 0 ? (

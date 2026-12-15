@@ -66,7 +66,6 @@ export function PaymentPanel({ options, selectedKey, onSelect, amountLabel, curr
           <span className="font-display text-2xl font-extrabold tabular-nums">{amountLabel ?? 'Calculating…'}</span>
           <span className="rounded-lg bg-milk px-2.5 py-1 text-sm font-bold text-ink-soft">{currency}</span>
         </div>
-        <p className="mt-2 text-xs text-ink-mute">Items and delivery, checked by our server. No hidden charges.</p>
       </Step>
 
       <Step number={2} title="Select payment method">
