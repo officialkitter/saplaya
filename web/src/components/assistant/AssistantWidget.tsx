@@ -500,7 +500,7 @@ export function AssistantWidget() {
             initial={{ opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
-            className="fixed bottom-[calc(9rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 flex max-h-[min(38rem,calc(100dvh-11rem))] flex-col overflow-hidden rounded-3xl border border-[#D4AF37]/35 bg-white shadow-[0_24px_60px_-20px_rgba(20,40,20,0.45)] sm:left-6 sm:right-auto sm:w-[24rem] lg:bottom-28"
+            className="fixed bottom-[calc(9rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 flex max-h-[min(38rem,calc(100dvh-11rem))] flex-col overflow-hidden rounded-3xl border border-sun/60 bg-white shadow-[0_24px_60px_-20px_rgba(20,40,20,0.45)] sm:left-6 sm:right-auto sm:w-[24rem] lg:bottom-28"
           >
             <header className="flex items-center gap-1 px-3 pb-2 pt-3 sm:px-4">
               <IntelligenceMark size={34} active={listening || speaking} />
@@ -537,8 +537,8 @@ export function AssistantWidget() {
                     className={cn(
                       'inline-flex min-h-8 items-center rounded-full px-3.5 text-[11px] font-extrabold transition',
                       option.id === 'pro'
-                        ? cn('bg-[#111311] font-display uppercase tracking-[0.22em] text-[#D4AF37] ring-1 ring-[#D4AF37]/60 hover:ring-[#D4AF37]', tier === 'pro' && 'ring-2')
-                        : tier === option.id ? 'border border-ink bg-ink text-white' : 'border border-line text-ink-soft hover:border-sun',
+                        ? cn('bg-leaf-deep font-display uppercase tracking-[0.22em] text-sun ring-1 ring-sun/70 hover:ring-sun', tier === 'pro' && 'ring-2')
+                        : tier === option.id ? 'border border-leaf bg-leaf text-white' : 'border border-line text-ink-soft hover:border-sun',
                     )}
                   >
                     {option.id === 'pro' ? 'Pro' : 'Standard'}
@@ -564,13 +564,13 @@ export function AssistantWidget() {
                 </div>
               )}
               {entries.map((entry) => {
-                if (entry.kind === 'user') return <p key={entry.id} className="ml-10 rounded-2xl rounded-br-md bg-ink px-3.5 py-2 text-white">{entry.text}</p>;
+                if (entry.kind === 'user') return <p key={entry.id} className="ml-10 rounded-2xl rounded-br-md bg-leaf px-3.5 py-2 text-white">{entry.text}</p>;
                 if (entry.kind === 'assistant') return <p key={entry.id} className="mr-6 whitespace-pre-line rounded-2xl rounded-bl-md bg-sun-soft px-3.5 py-2 leading-relaxed text-ink">{entry.text}</p>;
                 if (entry.kind === 'error') return <p key={entry.id} role="alert" className="rounded-2xl bg-red-50 px-3.5 py-2 text-red-700">{entry.text}</p>;
                 if (entry.kind === 'handoff') {
                   return (
                     <div key={entry.id} className="flex flex-wrap gap-2">
-                      <a href={`tel:${entry.handoff.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 font-bold text-white"><Phone size={14} aria-hidden />{entry.handoff.phone}</a>
+                      <a href={`tel:${entry.handoff.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-1.5 rounded-full bg-leaf px-3 py-1.5 font-bold text-white"><Phone size={14} aria-hidden />{entry.handoff.phone}</a>
                       <a href={`mailto:${entry.handoff.email}?subject=${encodeURIComponent('Help with my Saplaya order')}&body=${encodeURIComponent(entry.handoff.summary)}`} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 font-bold text-ink"><Mail size={14} aria-hidden />{entry.handoff.email}</a>
                     </div>
                   );
@@ -592,7 +592,7 @@ export function AssistantWidget() {
                       <div className="flex justify-between text-base font-extrabold"><dt>Total</dt><dd>{formatTZS(card.amount)}</dd></div>
                     </dl>
                     <div className="mt-3 flex gap-2">
-                      <button type="button" disabled={busy} onClick={() => void send('Yes')} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-ink px-3 py-2 font-bold text-white disabled:opacity-50"><Check size={16} aria-hidden />Continue</button>
+                      <button type="button" disabled={busy} onClick={() => void send('Yes')} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-leaf px-3 py-2 font-bold text-white hover:bg-leaf-deep disabled:opacity-50"><Check size={16} aria-hidden />Continue</button>
                       <button type="button" disabled={busy} onClick={() => setDraft('Change ')} className="flex-1 rounded-full border border-line px-3 py-2 font-bold">Change</button>
                     </div>
                   </div>
@@ -625,7 +625,7 @@ export function AssistantWidget() {
                 </button>
               )}
               <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={1000} placeholder="Ask anything" aria-label={`Message ${NAME}`} className="min-w-0 flex-1 rounded-full border border-line bg-milk px-3.5 py-2 text-sm outline-none focus:border-sun-deep focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sun/50" />
-              <button type="submit" disabled={!draft.trim()} aria-label="Send" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink text-white disabled:opacity-30"><SendHorizontal size={16} aria-hidden /></button>
+              <button type="submit" disabled={!draft.trim()} aria-label="Send" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-leaf text-white hover:bg-leaf-deep disabled:opacity-30"><SendHorizontal size={16} aria-hidden /></button>
             </form>
 
             <details className="border-t border-line px-4 py-1.5 text-[11px] text-ink-mute">
@@ -653,7 +653,7 @@ export function AssistantWidget() {
         aria-label={open ? `Close ${NAME}` : `Talk to ${NAME}`}
         title={NAME}
         className={cn(
-          'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-full font-display font-extrabold tracking-tight text-ink shadow-[0_12px_28px_-10px_rgba(18,63,22,0.75)] sm:left-6 sm:border sm:border-[#D4AF37]/50 sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 lg:bottom-8',
+          'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-full font-display font-extrabold tracking-tight text-ink shadow-[0_12px_28px_-10px_rgba(18,63,22,0.75)] sm:left-6 sm:border sm:border-sun sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 lg:bottom-8',
           listening && 'sm:border-red-300',
         )}
       >

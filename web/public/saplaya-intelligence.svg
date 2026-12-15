@@ -1,16 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
-  <defs>
-    <radialGradient id="disc" cx="38%" cy="32%" r="75%">
-      <stop offset="0%" stop-color="#2E7D32"/>
-      <stop offset="100%" stop-color="#123F16"/>
-    </radialGradient>
-  </defs>
-  <circle cx="50" cy="50" r="47" fill="url(#disc)" stroke="#D4AF37" stroke-width="3"/>
-  <circle cx="50" cy="50" r="41.5" fill="none" stroke="#D4AF37" stroke-opacity="0.45" stroke-width="0.9"/>
+  <circle cx="50" cy="50" r="47" fill="#2E7D32" stroke="#FFD54F" stroke-width="3.5"/>
+  <circle cx="50" cy="50" r="41" fill="none" stroke="#FFD54F" stroke-opacity="0.55" stroke-width="1"/>
   <g fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M45 29 V71"/>
     <path d="M45.6 45.5 C46.2 36 52.5 30.2 61 29.8 C60.5 38.4 54 44.7 45.6 45.5 Z"/>
     <path d="M44.4 56.5 C44 48.2 38.6 41.9 30 41 C30.5 49.2 36 55.7 44.4 56.5 Z"/>
   </g>
-  <text x="66.5" y="71" text-anchor="middle" font-size="14.5" font-weight="700" fill="#D4AF37" font-family="Georgia, 'Times New Roman', serif" letter-spacing="1">AI</text>
+  <text x="66.5" y="71" text-anchor="middle" font-size="14.5" font-weight="700" fill="#FFD54F" font-family="Georgia, 'Times New Roman', serif" letter-spacing="1">AI</text>
 </svg>
