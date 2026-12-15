@@ -1,15 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { deviceTimeZone, suggestCurrency } from './currency-region';
 import { API_URL } from './supabase';
 
-const REGION_CURRENCY: Record<string, string> = {
-  TZ: 'TZS', US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', GB: 'GBP',
-  KE: 'KES', UG: 'UGX', RW: 'RWF', NG: 'NGN', ZA: 'ZAR', GH: 'GHS',
-  IN: 'INR', AE: 'AED', SA: 'SAR', JP: 'JPY', CN: 'CNY', HK: 'HKD',
-  SG: 'SGD', BR: 'BRL', MX: 'MXN', EG: 'EGP', CH: 'CHF', SE: 'SEK',
-  NO: 'NOK', DK: 'DKK', PL: 'PLN', TR: 'TRY', PK: 'PKR', ID: 'IDR',
-  PH: 'PHP', MY: 'MYR', TH: 'THB', VN: 'VND',
-};
+/** Only set when the shopper picks a currency; until then it follows where they are. */
 const CURRENCY_KEY = 'saplaya.display-currency';
 
 type CurrencyContextValue = {
@@ -23,12 +17,6 @@ type CurrencyContextValue = {
 };
 
 const CurrencyContext = createContext<CurrencyContextValue | null>(null);
-
-function localeCurrency(locale: string) {
-  const localeParts = locale.split('-');
-  const region = localeParts[localeParts.length - 1]?.toUpperCase();
-  return (region && REGION_CURRENCY[region]) || 'USD';
-}
 
 function isExchangeRates(value: unknown): value is { base: 'TZS'; rates: Record<string, number>; updated_at: string } {
   if (typeof value !== 'object' || value === null) return false;
@@ -65,7 +53,7 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const detectedLocale = Intl.DateTimeFormat().resolvedOptions().locale || 'en-US';
     setLocale(detectedLocale);
-    const initialCurrency = localeCurrency(detectedLocale);
+    const timeZone = deviceTimeZone();
 
     const preference = AsyncStorage.getItem(CURRENCY_KEY).catch((error: unknown) => {
       console.error('Could not restore display currency preference:', error);
@@ -79,7 +67,9 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
     });
     void Promise.all([preference, exchange]).then(([saved, result]) => {
       if (active) {
-        const selected = saved && /^[A-Z]{3}$/.test(saved) ? saved : initialCurrency;
+        const selected = saved && /^[A-Z]{3}$/.test(saved)
+          ? saved
+          : suggestCurrency({ timeZone, locale: detectedLocale, available: result.rates });
         setRates(result.rates);
         setCurrencyState(result.rates[selected] ? selected : 'TZS');
         setRatesUnavailable(!result.rates[selected]);
@@ -105,7 +95,8 @@ export function CurrencyProvider({ children }: { children: React.ReactNode }) {
     if (typeof rate !== 'number' || !Number.isFinite(rate)) {
       return new Intl.NumberFormat('en-TZ', { style: 'currency', currency: 'TZS', maximumFractionDigits: 0 }).format(amountTzs);
     }
-    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amountTzs * rate);
+    // Shillings are shown without cents.
+    return new Intl.NumberFormat(locale, { style: 'currency', currency, ...(currency === 'TZS' ? { maximumFractionDigits: 0 } : {}) }).format(amountTzs * rate);
   }, [currency, locale, rates]);
 
   const value = useMemo<CurrencyContextValue>(() => ({

@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { deviceTimeZone, localeRegion, suggestCurrency } from './currency-region';
 
 type MarketLocation = { lat: number; lng: number; accuracy: number };
 type ExchangeRates = { base: 'TZS'; rates: Record<string, number>; updated_at: string };
@@ -24,16 +25,8 @@ type MarketContextValue = {
   exchangeRate: number | null;
 };
 
-const REGION_CURRENCY: Record<string, string> = {
-  TZ: 'TZS', US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', GB: 'GBP',
-  KE: 'KES', UG: 'UGX', RW: 'RWF', NG: 'NGN', ZA: 'ZAR', GH: 'GHS',
-  IN: 'INR', AE: 'AED', SA: 'SAR', JP: 'JPY', CN: 'CNY', HK: 'HKD',
-  SG: 'SGD', BR: 'BRL', MX: 'MXN', EG: 'EGP', CH: 'CHF', SE: 'SEK',
-  NO: 'NOK', DK: 'DKK', PL: 'PLN', TR: 'TRY', PK: 'PKR', ID: 'IDR',
-  PH: 'PHP', MY: 'MYR', TH: 'THB', VN: 'VND',
-};
-const DEFAULT_CURRENCY = 'USD';
 const LOCATION_KEY = 'saplaya.market.location';
+/** Only set when the shopper picks a currency; until then the currency follows their location. */
 const CURRENCY_KEY = 'saplaya.market.currency';
 const REGION_ACCENTS: Record<string, string> = {
   TZ: '#2E7D32',
@@ -47,15 +40,6 @@ const REGION_ACCENTS: Record<string, string> = {
 const MARKET_ACCENTS = ['#2E7D32', '#1565C0', '#6A1B9A', '#00695C', '#AD1457', '#4E342E', '#283593', '#00838F'];
 
 const MarketContext = createContext<MarketContextValue | null>(null);
-
-function localeRegion(locale: string): string | null {
-  return locale.split('-').slice(1).find((part) => /^[A-Z]{2}$/.test(part.toUpperCase()))?.toUpperCase() ?? null;
-}
-
-function localeCurrency(locale: string) {
-  const region = localeRegion(locale);
-  return (region && REGION_CURRENCY[region]) || DEFAULT_CURRENCY;
-}
 
 function localeAccent(locale: string): string {
   const region = localeRegion(locale);
@@ -135,6 +119,8 @@ export function GlobalMarketProvider({ children }: { children: ReactNode }) {
   const [countryName, setCountryName] = useState<string | null>(null);
   const [countryCode, setCountryCode] = useState<string | null>(null);
   const locationRequestId = useRef(0);
+  /** True once the shopper has picked a currency themselves. */
+  const chosenCurrency = useRef(false);
 
   const setDeliveryLocation = useCallback((place: { lat: number; lng: number; label: string }) => {
     locationRequestId.current += 1;
@@ -158,6 +144,7 @@ export function GlobalMarketProvider({ children }: { children: ReactNode }) {
       console.error('Cannot select a currency without an available exchange rate:', nextCurrency);
       return;
     }
+    chosenCurrency.current = true;
     setCurrencyState(nextCurrency);
     try {
       window.localStorage.setItem(CURRENCY_KEY, nextCurrency);
@@ -268,15 +255,19 @@ export function GlobalMarketProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       console.error('Could not restore market preferences:', error);
     }
-    const initialCurrency = savedCurrency && /^[A-Z]{3}$/.test(savedCurrency)
-      ? savedCurrency
-      : localeCurrency(detectedLocale);
+    chosenCurrency.current = Boolean(savedCurrency && /^[A-Z]{3}$/.test(savedCurrency));
+    const initialCurrency = chosenCurrency.current
+      ? savedCurrency!
+      : suggestCurrency({ timeZone: deviceTimeZone(), locale: detectedLocale });
     setCurrencyState(initialCurrency);
 
     void loadExchangeRates().then((result) => {
       if (!active) return;
       setRates(result.rates);
-      if (!result.rates[initialCurrency]) {
+      if (!chosenCurrency.current) {
+        setCurrencyState(suggestCurrency({ timeZone: deviceTimeZone(), locale: detectedLocale, available: result.rates }));
+        setRatesUnavailable(false);
+      } else if (!result.rates[initialCurrency]) {
         console.error('No exchange rate is available for the saved currency:', initialCurrency);
         setCurrencyState('TZS');
         setRatesUnavailable(true);
@@ -298,9 +289,16 @@ export function GlobalMarketProvider({ children }: { children: ReactNode }) {
     };
   }, [requestLocation]);
 
+  // A detected location is better evidence than the time zone: follow it until the shopper picks.
+  useEffect(() => {
+    if (!countryCode || chosenCurrency.current) return;
+    setCurrencyState(suggestCurrency({ countryCode, available: ratesLoading ? undefined : rates }));
+  }, [countryCode, rates, ratesLoading]);
+
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === CURRENCY_KEY && event.newValue && rates[event.newValue]) {
+        chosenCurrency.current = true;
         setCurrencyState(event.newValue);
       }
     };
@@ -313,7 +311,8 @@ export function GlobalMarketProvider({ children }: { children: ReactNode }) {
     if (typeof rate !== 'number' || !Number.isFinite(rate)) {
       return new Intl.NumberFormat('en-TZ', { style: 'currency', currency: 'TZS', maximumFractionDigits: 0 }).format(amountTzs);
     }
-    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amountTzs * rate);
+    // Shillings are shown without cents.
+    return new Intl.NumberFormat(locale, { style: 'currency', currency, ...(currency === 'TZS' ? { maximumFractionDigits: 0 } : {}) }).format(amountTzs * rate);
   }, [currency, locale, rates]);
 
   const value = useMemo<MarketContextValue>(() => ({
