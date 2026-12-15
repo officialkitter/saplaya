@@ -31,7 +31,8 @@ type Entry =
 type Tier = { id: 'standard' | 'pro'; name: string; available: boolean; coming_soon?: boolean };
 type NewEntry = Entry extends infer E ? (E extends unknown ? Omit<E, 'id'> : never) : never;
 
-const NAME = 'Saplaya Intelligence';
+/** The assistant's everyday name. The product is Saplaya Intelligence; people simply call it Saplaya. */
+const NAME = 'Saplaya';
 const HIDDEN_PREFIXES = ['/admin', '/staff', '/login', '/auth', '/checkout', '/farmers', '/for-farmers', '/401', '/403', '/server-error'];
 const SESSION_KEY = 'saplaya.assistant.session';
 const PREFS_KEY = 'saplaya.assistant.prefs';
@@ -499,7 +500,7 @@ export function AssistantWidget() {
             initial={{ opacity: 0, y: 16, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
-            className="fixed bottom-[calc(9rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 flex max-h-[min(38rem,calc(100dvh-11rem))] flex-col overflow-hidden rounded-3xl border border-sun/40 bg-white shadow-[0_24px_60px_-20px_rgba(20,40,20,0.45)] sm:left-6 sm:right-auto sm:w-[24rem] lg:bottom-28"
+            className="fixed bottom-[calc(9rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 flex max-h-[min(38rem,calc(100dvh-11rem))] flex-col overflow-hidden rounded-3xl border border-[#D4AF37]/35 bg-white shadow-[0_24px_60px_-20px_rgba(20,40,20,0.45)] sm:left-6 sm:right-auto sm:w-[24rem] lg:bottom-28"
           >
             <header className="flex items-center gap-1 px-3 pb-2 pt-3 sm:px-4">
               <IntelligenceMark size={34} active={listening || speaking} />
@@ -652,7 +653,7 @@ export function AssistantWidget() {
         aria-label={open ? `Close ${NAME}` : `Talk to ${NAME}`}
         title={NAME}
         className={cn(
-          'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-[18px] font-display font-extrabold text-ink shadow-[0_12px_28px_-10px_rgba(20,60,20,0.7)] sm:left-6 sm:rounded-full sm:border sm:border-sun/60 sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 lg:bottom-8',
+          'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-full font-display font-extrabold tracking-tight text-ink shadow-[0_12px_28px_-10px_rgba(18,63,22,0.75)] sm:left-6 sm:border sm:border-[#D4AF37]/50 sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 lg:bottom-8',
           listening && 'sm:border-red-300',
         )}
       >

@@ -69,7 +69,7 @@ type Tier = 'standard' | 'pro';
 /** engine: which model wrote the stored history (older sessions were all Claude). */
 type StoredState = { turn?: number; lastQuote?: ToolState['lastQuote']; engine?: Tier };
 
-export const TIER_NAMES: Record<Tier, string> = { standard: 'Saplaya Intelligence', pro: 'Saplaya Intelligence Pro' };
+export const TIER_NAMES: Record<Tier, string> = { standard: 'Saplaya', pro: 'Saplaya Pro' };
 
 const LANG_TAG = /<lang>\s*([A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*)\s*<\/lang>\s*/;
 /** Text that could still grow into a full language tag, so it is held back until it does or does not. */
@@ -246,7 +246,7 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
         const status = (error as { status?: unknown } | null)?.status;
         const busy = status === 429 || status === 503 || status === 504 || status === 529;
         send('error', { error: busy
-          ? 'Saplaya Intelligence is busy right now. Please try again in a minute.'
+          ? 'Saplaya is busy right now. Please try again in a minute.'
           : 'Sorry, the assistant is not available right now. You can keep shopping as usual.' });
       }
     }

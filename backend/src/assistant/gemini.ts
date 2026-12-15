@@ -134,7 +134,7 @@ export async function runGeminiTurn({ apiKey, model, fallbackModels = [], system
         clearTimeout(slow);
         signal?.removeEventListener('abort', relay);
       }
-      console.error('Saplaya Intelligence is trying another model:', lastError?.message);
+      console.error('Saplaya assistant is trying another model:', lastError?.message);
     }
     throw lastError ?? new GeminiError('No Gemini model is available.', 503);
   };
