@@ -13,6 +13,7 @@ import AuthenticationScreen from '../screens/AuthenticationScreen';
 import LocationPickerScreen from '../screens/LocationPickerScreen';
 import CheckoutScreen from '../screens/CheckoutScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
+import AssistantScreen from '../screens/AssistantScreen';
 import CartTabIcon from '../components/CartTabIcon';
 import { colors, glassElevated, volumeTheme } from '../theme';
 import { useStore } from '../store/StoreContext';
@@ -28,6 +29,7 @@ export type RootStackParamList = {
   Authentication: undefined;
   LocationPicker: undefined;
   Checkout: undefined;
+  Assistant: undefined;
 };
 
 export const navigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -56,6 +58,7 @@ export default function Navigation({
         <Stack.Screen name="Authentication" component={AuthenticationScreen} />
         <Stack.Screen name="LocationPicker" component={LocationPickerScreen} />
         <Stack.Screen name="Checkout" component={CheckoutScreen} />
+        <Stack.Screen name="Assistant" component={AssistantScreen} options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

@@ -8,6 +8,7 @@ import { colors, glassElevated, radius, shadow, volumeTheme } from '../theme';
 import { unlockedVolumeTier, volumeTierLabel } from '../lib/volume';
 import { useCurrency } from '../lib/currency';
 import CelebrationModal from '../components/CelebrationModal';
+import AssistantLauncher from '../components/AssistantLauncher';
 import type { CartLine } from '../types';
 import ProductImage from '../components/ProductImage';
 
@@ -27,6 +28,8 @@ export default function CartScreen({ navigation }: any) {
     if (tier) setUnlocked({ name: line.product.name, tier });
     setQty(line.product.id, qty);
   };
+
+  const openAssistant = () => navigation.getParent('RootStack')?.navigate('Assistant');
 
   const openCheckout = () => {
     const rootNavigation = navigation.getParent('RootStack');
@@ -48,6 +51,7 @@ export default function CartScreen({ navigation }: any) {
         <Pressable style={[styles.cta, { backgroundColor: tierTheme.button }]} onPress={() => navigation.navigate('Home')}>
           <Text style={[styles.ctaText, { color: tierTheme.buttonText }]}>Start shopping</Text>
         </Pressable>
+        <AssistantLauncher onPress={openAssistant} />
       </SafeAreaView>
     );
   }
@@ -114,6 +118,7 @@ export default function CartScreen({ navigation }: any) {
           <Text numberOfLines={2} style={[styles.ctaText, { color: tierTheme.buttonText }]}>Checkout</Text>
         </Pressable>
       </View>
+      <AssistantLauncher onPress={openAssistant} bottom={176} />
     </SafeAreaView>
   );
 }

@@ -63,7 +63,15 @@
           }
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Saplaya uses the microphone so you can talk to the Saplaya assistant.",
+          "speechRecognitionPermission": "Saplaya turns your voice into text so the Saplaya assistant can help you shop.",
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+        }
+      ]
     ],
     "extra": {
       "eas": {

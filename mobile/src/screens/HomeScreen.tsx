@@ -9,11 +9,13 @@ import { fetchProducts, fetchPromos, type ProductFilters } from '../lib/api';
 import { getStartupData } from '../lib/startup';
 import { useDeliveryPlace } from '../lib/location';
 import { ModeBackdrop, ModeToggle } from '../components/ModeToggle';
+import AssistantLauncher from '../components/AssistantLauncher';
 import PromoSlider from '../components/PromoSlider';
 import ProductCard from '../components/ProductCard';
+import ProductImage from '../components/ProductImage';
 import { useStore } from '../store/StoreContext';
 import { colors, glass, glassElevated, volumeTheme } from '../theme';
-import { Product, Promo } from '../types';
+import { Cabinet, Product, Promo } from '../types';
 import { useCurrency } from '../lib/currency';
 import CurrencySelector from '../components/CurrencySelector';
 
@@ -32,7 +34,7 @@ function categoryGroup(category = ''): 'horticulture' | 'grains' | 'essentials' 
 export default function HomeScreen({ navigation }: any) {
   const startupData = getStartupData();
   const { mode } = useStore();
-  const { currency, ratesLoading, ratesUnavailable, ratesUpdatedAt } = useCurrency();
+  const { currency, ratesLoading, ratesUnavailable, ratesUpdatedAt, formatPrice } = useCurrency();
   const place = useDeliveryPlace();
   const productLocation = useMemo(
     () => place.approximate ? undefined : { lat: place.lat, lng: place.lng },
@@ -53,6 +55,7 @@ export default function HomeScreen({ navigation }: any) {
   const [fresh, setFresh] = useState(false);
   const [filters, setFilters] = useState<ProductFilters>({});
   const [categories, setCategories] = useState<string[]>([]);
+  const [cabinets, setCabinets] = useState<Cabinet[]>([]);
   const requestGeneration = useRef(0);
   const mounted = useRef(true);
   const refreshInFlight = useRef(false);
@@ -96,7 +99,7 @@ export default function HomeScreen({ navigation }: any) {
     });
   }, [items, expandedSections, searching, columns]);
 
-  const navigateToRoot = (screen: 'Account' | 'LocationPicker') => {
+  const navigateToRoot = (screen: 'Account' | 'LocationPicker' | 'Assistant') => {
     const rootNavigation = navigation.getParent('RootStack');
     if (!rootNavigation) {
       console.error(`Could not find the root navigator to open ${screen}.`);
@@ -138,6 +141,7 @@ export default function HomeScreen({ navigation }: any) {
       if (!isActive() || generation !== requestGeneration.current) return;
       setItems(res.items);
       setCategories(res.categories ?? []);
+      setCabinets(Array.isArray(res.families) ? res.families.slice(0, 3) : []);
       setPage(1);
       setHasMore(res.hasMore);
       setError(null);
@@ -281,6 +285,27 @@ export default function HomeScreen({ navigation }: any) {
           </View>
         </View>
       </View>
+      {searching && cabinets.map((cabinet) => {
+        const drawers = items.filter((item) => item.variant?.family?.id === cabinet.id);
+        const lead = drawers.reduce<Product | null>((best, item) => (!best || item.retail_price < best.retail_price ? item : best), null);
+        if (!lead) return null;
+        return (
+          <Pressable
+            key={cabinet.id}
+            onPress={() => navigation.navigate('Product', { product: lead })}
+            accessibilityRole="button"
+            accessibilityLabel={`${cabinet.name}, ${cabinet.drawer_count} options from ${formatPrice(cabinet.price_from)} per ${cabinet.price_from_unit}`}
+            style={styles.cabinet}
+          >
+            <ProductImage uri={cabinet.image_url ?? lead.image_url} name={cabinet.name} style={styles.cabinetImage} fallbackColor={colors.cream} iconColor={colors.green} iconSize={28} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={styles.cabinetName}>{cabinet.name}{cabinet.local_name ? ` / ${cabinet.local_name}` : ''}</Text>
+              <Text numberOfLines={1} style={styles.cabinetMeta}>{cabinet.drawer_count} {cabinet.drawer_count === 1 ? 'option' : 'options'} · from {formatPrice(cabinet.price_from)} / {cabinet.price_from_unit}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.green} />
+          </Pressable>
+        );
+      })}
     </View>
   );
 
@@ -344,11 +369,16 @@ export default function HomeScreen({ navigation }: any) {
         contentContainerStyle={{ paddingBottom: 30 }}
         showsVerticalScrollIndicator={false}
       />
+      <AssistantLauncher onPress={() => navigateToRoot('Assistant')} />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  cabinet: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12, padding: 10, borderRadius: 20, borderWidth: 2, borderColor: colors.yellow, backgroundColor: colors.white },
+  cabinetImage: { width: 60, height: 60, borderRadius: 14, overflow: 'hidden' },
+  cabinetName: { fontSize: 17, fontWeight: '900', color: colors.ink },
+  cabinetMeta: { fontSize: 13, fontWeight: '700', color: colors.muted, marginTop: 2 },
   root: { flex: 1, backgroundColor: colors.cream },
   topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 8 },
   loc: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingLeft: 8, paddingRight: 10, gap: 10, borderRadius: 22, borderWidth: 1, borderColor: 'rgba(255,255,255,0.92)', backgroundColor: 'rgba(255,255,255,0.82)' },
