@@ -3,7 +3,8 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
 import { ArrowRight, Check, Heart, ListPlus, Minus, Plus, ShoppingBasket, Sprout } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { SmartImage } from '@/components/ui/SmartImage';
 import { useGlobalMarket } from '@/lib/global-market';
 import { useStorefrontCart } from '@/lib/cart';
@@ -15,8 +16,49 @@ import type { StorefrontProduct } from '@/lib/storefront';
 import { useDismiss } from '@/lib/use-dismiss';
 import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
 
-function AddToListPopover({ product, onClose }: { product: StorefrontProduct; onClose: () => void }) {
+const POPOVER_WIDTH = 208;
+const EDGE = 12;
+
+/**
+ * The save-to-list card. It is drawn above the page (not inside the photo card), so the card's
+ * own icons, shade and info panel never cover it, and it is kept inside the screen on phones.
+ */
+function AddToListPopover({ product, onClose, anchorRef, panelRef }: {
+  product: StorefrontProduct;
+  onClose: () => void;
+  anchorRef: RefObject<HTMLElement | null>;
+  panelRef: RefObject<HTMLDivElement>;
+}) {
   const { lists, addProduct, createList } = useLists();
+  const [place, setPlace] = useState<{ top: number; left: number; width: number; above: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const anchor = anchorRef.current?.getBoundingClientRect();
+      if (!anchor) return;
+      const width = Math.min(POPOVER_WIDTH, window.innerWidth - EDGE * 2);
+      const left = Math.min(Math.max(anchor.right - width, EDGE), window.innerWidth - width - EDGE);
+      const height = panelRef.current?.offsetHeight ?? 160;
+      // Keep clear of the phone tab bar at the bottom and the header at the top.
+      const bar = document.querySelector<HTMLElement>('[data-bottom-bar]');
+      const floor = Math.min(window.innerHeight, bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().top : window.innerHeight) - EDGE;
+      const above = anchor.bottom + 8 + height > floor && anchor.top - 8 - height > EDGE;
+      setPlace({ top: above ? anchor.top - 8 - height : anchor.bottom + 8, left, width, above });
+    };
+    measure();
+    const frame = window.requestAnimationFrame(measure);
+    // Scrolling the page would leave the card behind, so close; scrolling inside the card is fine.
+    const close = (event: Event) => {
+      if (event.target instanceof Node && panelRef.current?.contains(event.target)) return;
+      onClose();
+    };
+    window.addEventListener('scroll', close, { passive: true, capture: true });
+    window.addEventListener('resize', measure);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', close, { capture: true });
+      window.removeEventListener('resize', measure);
+    };
+  }, [anchorRef, panelRef, onClose]);
   const [added, setAdded] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
@@ -25,37 +67,43 @@ function AddToListPopover({ product, onClose }: { product: StorefrontProduct; on
     setAdded(listId);
     window.setTimeout(onClose, 700);
   };
-  return (
+  if (typeof document === 'undefined') return null;
+  return createPortal(
     <motion.div
+      ref={panelRef}
       role="menu"
       aria-label={`Add ${product.name} to a list`}
-      initial={{ opacity: 0, scale: 0.9, y: -4 }}
+      initial={{ opacity: 0, scale: 0.95, y: place?.above ? 4 : -4 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.9, y: -4 }}
-      className="absolute right-0 top-12 z-30 w-56 origin-top-right rounded-2xl border border-line bg-white p-1.5 text-left shadow-lift"
+      exit={{ opacity: 0, scale: 0.95 }}
+      transition={{ duration: 0.15 }}
+      style={{ top: place?.top ?? -9999, left: place?.left ?? 0, width: place?.width ?? POPOVER_WIDTH, visibility: place ? 'visible' : 'hidden' }}
+      className={`fixed z-[70] max-h-[min(18rem,calc(100dvh-1.5rem))] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-white p-1 text-left shadow-[0_12px_32px_rgba(0,0,0,0.18)] ${place?.above ? 'origin-bottom-right' : 'origin-top-right'}`}
     >
+      <p className="truncate px-2.5 pb-1 pt-1.5 text-[11px] font-extrabold uppercase tracking-wide text-ink-mute">Save {product.name}</p>
       {lists.filter((list) => list.role !== 'viewer').map((list) => {
         const inList = listContainsProduct(list, product.id);
         return (
-          <button key={list.id} type="button" role="menuitem" onClick={() => add(list.id)} className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2.5 text-sm font-bold text-ink hover:bg-leaf-soft">
-            {list.kind === 'wishlist' ? <Heart size={16} aria-hidden className={inList ? 'fill-red-500 text-red-500' : ''} /> : <ListPlus size={16} aria-hidden />}
-            <span className="min-w-0 flex-1 truncate">{list.name}</span>
-            {(added === list.id || inList) && <Check size={16} aria-hidden className="text-leaf" />}
+          <button key={list.id} type="button" role="menuitem" onClick={() => add(list.id)} className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 text-[13px] font-bold text-ink hover:bg-leaf-soft">
+            {list.kind === 'wishlist' ? <Heart size={15} aria-hidden className={inList ? 'shrink-0 fill-red-500 text-red-500' : 'shrink-0'} /> : <ListPlus size={15} aria-hidden className="shrink-0" />}
+            <span className="min-w-0 flex-1 truncate text-left">{list.name}</span>
+            {(added === list.id || inList) && <Check size={15} aria-hidden className="shrink-0 text-leaf" />}
           </button>
         );
       })}
       {naming ? (
         <form className="flex gap-1 p-1" onSubmit={(event) => { event.preventDefault(); if (name.trim()) add(createList(name).id); }}>
           <label className="sr-only" htmlFor={`new-list-${product.id}`}>New list name</label>
-          <input id={`new-list-${product.id}`} autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={60} placeholder="List name" className="min-h-11 min-w-0 flex-1 rounded-xl border border-line px-2 text-sm" />
-          <button type="submit" className="min-h-11 rounded-xl bg-leaf px-3 text-sm font-bold text-white">Add</button>
+          <input id={`new-list-${product.id}`} autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={60} placeholder="List name" className="min-h-10 min-w-0 flex-1 rounded-xl border border-line px-2 text-base sm:text-sm" />
+          <button type="submit" className="min-h-10 rounded-xl bg-leaf px-3 text-[13px] font-bold text-white">Add</button>
         </form>
       ) : (
-        <button type="button" role="menuitem" onClick={() => setNaming(true)} className="flex min-h-11 w-full items-center gap-2 rounded-xl px-2.5 text-sm font-bold text-leaf-deep hover:bg-leaf-soft">
-          <Plus size={16} aria-hidden /> New list
+        <button type="button" role="menuitem" onClick={() => setNaming(true)} className="flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 text-[13px] font-bold text-leaf-deep hover:bg-leaf-soft">
+          <Plus size={15} aria-hidden /> New list
         </button>
       )}
-    </motion.div>
+    </motion.div>,
+    document.body,
   );
 }
 
@@ -97,7 +145,8 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
   const listRef = useRef<HTMLDivElement>(null);
   const closeList = useCallback(() => setListOpen(false), []);
   const closeCard = useCallback(() => setOpen(false), []);
-  useDismiss(listRef, listOpen, closeList);
+  const listPanelRef = useRef<HTMLDivElement>(null);
+  useDismiss(listRef, listOpen, closeList, listPanelRef);
   useDismiss(cardRef, open, closeCard);
 
   useEffect(() => {
@@ -192,7 +241,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
         >
           <Heart size={19} strokeWidth={2.4} aria-hidden className={saved ? 'fill-red-500' : undefined} />
         </button>
-        <AnimatePresence>{listOpen && <AddToListPopover product={product} onClose={closeList} />}</AnimatePresence>
+        <AnimatePresence>{listOpen && <AddToListPopover product={product} onClose={closeList} anchorRef={listRef} panelRef={listPanelRef} />}</AnimatePresence>
       </div>
 
       {/* Icon 3, bottom-right: add to basket (replaces the old button). */}

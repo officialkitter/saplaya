@@ -147,7 +147,7 @@ function ShellChrome({ children }: { children: ReactNode }) {
 
       <SiteFooter variant="app" />
 
-      <nav aria-label={`${MARKET_LABEL.en} tabs`} className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
+      <nav data-bottom-bar aria-label={`${MARKET_LABEL.en} tabs`} className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
         <ul className="mx-auto grid max-w-lg grid-cols-5">
           {MARKET_TABS.map(({ path, label, icon: Icon }) => {
             const active = isActive(relative, path);
