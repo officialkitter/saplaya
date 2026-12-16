@@ -30,7 +30,8 @@ export type VariantFields = {
   pack_options?: { label: string; qty: number; kind: 'piece' | 'bundle' | 'weight' }[] | null;
 };
 
-type Family = { id: string; name: string; local_name: string | null; base_retail_price?: number | null; base_unit?: string | null };
+type LevelPercents = { classic?: number | null; premium?: number | null };
+type Family = { id: string; name: string; local_name: string | null; base_retail_price?: number | null; base_unit?: string | null; package_percentages?: LevelPercents | null };
 type Extra = { name: string; value: string };
 const MAX_EXTRA = 6;
 const MAX_PERCENT = 1000;
@@ -64,6 +65,7 @@ export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
   const [extras, setExtras] = useState<Extra[]>([]);
   const [percent, setPercent] = useState('');
   const [basePrice, setBasePrice] = useState('');
+  const [levels, setLevels] = useState({ classic: '', premium: '' });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -91,6 +93,10 @@ export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
         setTiers(result.tier_min_order_value ?? {});
         const own = result.items.find((family) => family.id === item.family_id);
         setBasePrice(own?.base_retail_price ? String(own.base_retail_price) : '');
+        setLevels({
+          classic: own?.package_percentages?.classic == null ? '' : String(own.package_percentages.classic),
+          premium: own?.package_percentages?.premium == null ? '' : String(own.package_percentages.premium),
+        });
       })
       .catch((error: unknown) => push(userFacingMessage(error, 'Could not load product families.'), 'bad'));
   }, [item, push]);
@@ -203,6 +209,30 @@ export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
     }
   };
 
+  const saveLevels = async () => {
+    if (!family) return;
+    const parse = (value: string) => (value.trim() === '' ? null : Number(value));
+    const body = { classic: parse(levels.classic), premium: parse(levels.premium) };
+    if (Object.values(body).some((value) => value !== null && (!Number.isInteger(value) || value < 0 || value > MAX_PERCENT))) {
+      push(`Use whole percentages from 0 to ${MAX_PERCENT}, or leave empty for the platform percentage.`, 'bad');
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await fetchAdmin<Family>(`/admin/families/${family.id}/package-percentages`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      setFamilies((current) => current.map((entry) => (entry.id === family.id ? { ...entry, ...saved } : entry)));
+      push(`Packaging percentages saved for ${family.name}.`, 'good');
+    } catch (error) {
+      push(userFacingMessage(error, 'Could not save the packaging percentages.'), 'bad');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveTiers = async () => {
     setSaving(true);
     try {
@@ -269,6 +299,15 @@ export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
                 This option is sold per {item.unit}, but {family.name} is priced per {baseUnit}, so it keeps its own fixed price{item.retail_price ? ` of ${formatTZS(item.retail_price)}` : ''}. Change it in the catalog price editor.
               </p>
             )}
+            <div className="mt-4 border-t border-leaf/20 pt-4">
+              <h4 className="text-sm font-extrabold text-ink">Packaging levels for {family.name}</h4>
+              <p className="mt-1 text-sm text-ink-soft">Classic and Premium are packaging levels shoppers pick for any option. Leave empty to use the platform percentage from Settings. Private: shoppers see amounts, never percentages.</p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                <Field label="Classic %"><Input inputMode="numeric" value={levels.classic} onChange={(event) => setLevels((current) => ({ ...current, classic: event.target.value }))} placeholder="Platform" /></Field>
+                <Field label="Premium %"><Input inputMode="numeric" value={levels.premium} onChange={(event) => setLevels((current) => ({ ...current, premium: event.target.value }))} placeholder="Platform" /></Field>
+                <Button variant="soft" disabled={saving} onClick={() => void saveLevels()}>Save levels</Button>
+              </div>
+            </div>
           </section>
         )}
 
@@ -279,11 +318,6 @@ export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
             </Select>
           </Field>
           <Field label="Type" hint="The variety shoppers choose, such as Gala or Mshale."><Input value={fields.variety} onChange={set('variety')} placeholder="Gala" maxLength={40} /></Field>
-          <Field label="Class">
-            <Select value={fields.tier} onChange={set('tier')}>
-              <option value="">Not set</option><option value="essential">Essential</option><option value="classic">Classic</option><option value="premium">Premium</option>
-            </Select>
-          </Field>
           <Field label="Grade">
             <Select value={fields.grade} onChange={set('grade')}>
               <option value="">Not set</option><option value="A">Grade A</option><option value="B">Grade B</option><option value="C">Grade C</option>
@@ -337,7 +371,7 @@ export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
 
         <fieldset>
           <legend className="text-[15px] font-bold text-ink">More options</legend>
-          <p className="text-sm text-ink-soft">Add any other option shoppers choose by, such as Cut: Sliced or Packing: Gift box. Options with the same name across {family ? family.name : 'a family'} become one choice row.</p>
+          <p className="text-sm text-ink-soft">Add any other option shoppers choose by, such as Cut: Sliced or Size: Family pack. Give each option its own photo in Edit product: shoppers see the photo change as they pick it. Options with the same name across {family ? family.name : 'a family'} become one choice row.</p>
           <ul className="mt-3 space-y-2">
             {extras.map((extra, index) => (
               <li key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">

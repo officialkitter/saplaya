@@ -22,6 +22,7 @@ import {
   type PackageId, optionLabel, quantityLabel } from '@/lib/product-variants';
 import type { StorefrontProduct } from '@/lib/storefront-contract';
 import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
+import { SmartImage } from '@/components/ui/SmartImage';
 import { ColorDot } from './ColorDot';
 import { PackageBuilder, PackageLevelBadge } from './PackageBuilder';
 import { Stars } from './Stars';
@@ -35,7 +36,9 @@ function formatQty(qty: number) {
  * a package and how many, then one "Add to basket" button that stays on screen.
  * Prices shown here are a guide; the checkout quote from the server is what is charged.
  */
-export function ProductPurchase({ product, grades, rating }: {
+const chipBase = 'inline-flex min-h-10 items-center gap-2 rounded-full border-2 text-sm font-extrabold transition';
+
+export function ProductPurchase({ product, grades, rating, onSelect, pkg: pkgProp, onPkgChange }: {
   product: StorefrontProduct;
   /**
    * Every listing of this product including this one: the drawers of its family when the
@@ -43,6 +46,11 @@ export function ProductPurchase({ product, grades, rating }: {
    */
   grades: StorefrontProduct[];
   rating?: { average: number; count: number } | null;
+  /** Switch to another option in place; without it, options are links to their own pages. */
+  onSelect?: (id: string) => void;
+  /** The packaging level, kept by the page while the shopper switches options. */
+  pkg?: PackageId;
+  onPkgChange?: (pkg: PackageId) => void;
 }) {
   const { add, lines, preferredMode, setQuantity } = useStorefrontCart();
   const { formatPrice } = useGlobalMarket();
@@ -59,7 +67,9 @@ export function ProductPurchase({ product, grades, rating }: {
   const family = product.variant?.family ?? null;
   const dimensions = useMemo(() => (family ? drawerDimensions(grades) : []), [family, grades]);
   const details = useMemo(() => sharedDetails(product, family ? grades : [product]), [family, grades, product]);
-  const [pkg, setPkg] = useState<PackageId>('essential');
+  const [ownPkg, setOwnPkg] = useState<PackageId>('essential');
+  const pkg = pkgProp ?? ownPkg;
+  const setPkg = onPkgChange ?? setOwnPkg;
   const [added, setAdded] = useState<number | null>(null);
 
   const totalQty = Math.round(size * packs * 1000) / 1000;
@@ -122,23 +132,36 @@ export function ProductPurchase({ product, grades, rating }: {
           <div className="mt-1 divide-y divide-line">
             {dimensions.map((dimension) => {
               const currentValue = optionValue(product, dimension.key);
+              const targets = new Map(dimension.values.map((value) => [value, drawerFor(grades, product, dimension.key, value)]));
+              // Like a clothing shop: when each choice has its own photo, the chip shows it.
+              const photos = dimension.key !== 'color' && [...targets.values()].every((target) => target?.image_url)
+                && new Set([...targets.values()].map((target) => target?.image_url)).size === targets.size;
               return (
                 <fieldset key={dimension.key} className="grid gap-2 py-3 sm:grid-cols-[7rem_1fr] sm:items-center">
                   <legend className="sr-only">{dimension.label}</legend>
                   <span aria-hidden className="text-xs font-extrabold uppercase tracking-wide text-ink-mute">{dimension.label}</span>
                   <div className="flex flex-wrap gap-2">
                     {dimension.values.map((value) => {
-                      const target = drawerFor(grades, product, dimension.key, value);
+                      const target = targets.get(value);
                       const label = choiceLabel(dimension.key, value);
-                      const dot = dimension.key === 'color' ? <ColorDot color={value} /> : null;
-                      if (value === currentValue) {
-                        return <span key={value} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{dot}{label}</span>;
+                      const current = value === currentValue;
+                      const lead = dimension.key === 'color'
+                        ? <ColorDot color={value} />
+                        : photos && target?.image_url
+                          ? <span aria-hidden className="relative -ml-2.5 h-7 w-7 shrink-0 overflow-hidden rounded-full ring-2 ring-white"><SmartImage src={target.image_url} alt="" sizes="28px" className="absolute inset-0 h-full w-full" /></span>
+                          : null;
+                      const look = `${chipBase} ${lead && photos ? 'pl-3 pr-4' : 'px-4'} ${current ? 'border-leaf bg-leaf text-white' : 'border-line bg-white text-ink hover:border-leaf hover:bg-leaf-soft'}`;
+                      if (!target) return null;
+                      if (onSelect) {
+                        return (
+                          <button key={value} type="button" aria-pressed={current} aria-label={`${dimension.label}: ${label}`} onClick={() => { if (!current) onSelect(target.id); }} className={look}>
+                            {lead}{label}
+                          </button>
+                        );
                       }
-                      return target ? (
-                        <Link key={value} href={`/products/${encodeURIComponent(target.id)}`} aria-label={`${dimension.label}: ${label}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink transition hover:border-leaf hover:bg-leaf-soft">
-                          {dot}{label}
-                        </Link>
-                      ) : null;
+                      return current
+                        ? <span key={value} aria-current="true" className={look}>{lead}{label}</span>
+                        : <Link key={value} href={`/products/${encodeURIComponent(target.id)}`} aria-label={`${dimension.label}: ${label}`} className={look}>{lead}{label}</Link>;
                     })}
                   </div>
                 </fieldset>
@@ -151,11 +174,14 @@ export function ProductPurchase({ product, grades, rating }: {
                 <div className="flex flex-wrap gap-2">
                   {grades.map((option) => {
                     const label = productGrade(option) ?? 'Standard';
-                    return option.id === product.id ? (
-                      <span key={option.id} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{label}</span>
-                    ) : (
-                      <Link key={option.id} href={`/products/${encodeURIComponent(option.id)}`} aria-label={`Grade ${label}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink hover:border-leaf">{label}</Link>
-                    );
+                    const current = option.id === product.id;
+                    const look = `${chipBase} px-4 ${current ? 'border-leaf bg-leaf text-white' : 'border-line bg-white text-ink hover:border-leaf'}`;
+                    if (onSelect) {
+                      return <button key={option.id} type="button" aria-pressed={current} aria-label={`Grade ${label}`} onClick={() => { if (!current) onSelect(option.id); }} className={look}>{label}</button>;
+                    }
+                    return current
+                      ? <span key={option.id} aria-current="true" className={look}>{label}</span>
+                      : <Link key={option.id} href={`/products/${encodeURIComponent(option.id)}`} aria-label={`Grade ${label}`} className={look}>{label}</Link>;
                   })}
                 </div>
               </fieldset>

@@ -323,6 +323,14 @@ The migration `20261216090000_product_families_and_variants.sql` added the table
 - **Any option:** under More options an admin can add up to six named options per product, such as Cut: Sliced (`catalog_products.custom_options`). Options with the same name across a family become one choice row on the product page.
 - **Packaging percentages** (Classic, Premium) may now be set from 0% to 1000% for care and logistics. Current values are unchanged.
 
+## Class merged into packaging; options switch in place (18 Dec 2026)
+
+- **Class is now packaging.** Essential, Classic and Premium are the packaging levels shoppers pick for any option, not separate products. On 18 Dec 2026 each "Premium" (or "Classic") option was compared with the closest option still on sale (same unit, colour, type, origin, size and ripeness; the best grade), and the difference became that product's own Premium (or Classic) percentage in `product_families.package_percentages`. Example: Avocado Premium TZS 4,000 against Grade A TZS 3,000 is +33%.
+- **Retired, not deleted:** the 15 merged options are hidden (`price_approved = false`) and marked `retired_into_package`. Past orders and reports keep them. Their farm listings held about 24,300 units; farms should move that stock to the matching standard listing.
+- **Kept as plain options:** Cucumber, Jackfruit and Shallot "Premium" had nothing in the same unit to compare with, so they lost the Premium label and keep selling at their price. "Essential" labels were removed everywhere (Essential is the normal price).
+- **Product percentages:** Admin > Catalog > Options > Packaging levels sets a product's own Classic / Premium percentage (0 to 1000%); empty uses Settings > Packages. Checkout, the cash order function and the paid order function all use `package_unit_price(base, package, product)`, which applies the product's own percentage first.
+- **Options switch in place:** on the product page, picking a colour, type, grade or any other option switches the photo, price, stock and details at once, updates the address, and keeps the chosen packaging level. Each option's photo is the one set in Edit product; a row of option photos under the main photo lets shoppers pick by picture.
+
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.
 - The mobile account migration revokes direct client execution of the legacy `place_order()` RPC. The backend verifies Pesapal status, then creates the order using the server-priced checkout snapshot in one transaction.

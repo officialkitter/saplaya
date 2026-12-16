@@ -48,6 +48,23 @@ export function packagePercentagesFrom(raw: unknown): PackagePercentages {
   return { classic: pick('classic'), premium: pick('premium') };
 }
 
+/** A product's own Classic / Premium percentages (product_families.package_percentages); invalid values are ignored. */
+export function packageOverridesFrom(raw: unknown): Partial<PackagePercentages> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const source = raw as Record<string, unknown>;
+  const result: Partial<PackagePercentages> = {};
+  for (const key of ['classic', 'premium'] as const) {
+    const value = Number(source[key]);
+    if (source[key] !== null && source[key] !== undefined && Number.isInteger(value) && value >= 0 && value <= MAX_PACKAGE_PERCENT) result[key] = value;
+  }
+  return result;
+}
+
+/** The platform percentages with a product's own ones on top. */
+export function withPackageOverrides(base: PackagePercentages, overrides?: Partial<PackagePercentages> | null): PackagePercentages {
+  return { ...base, ...(overrides ?? {}) };
+}
+
 /** Same rounding as public.package_unit_price in the database: Essential is the base price. */
 export function packageUnitPrice(base: number, pkg: PackageId | undefined | null, percentages: PackagePercentages) {
   if (!pkg || pkg === 'essential') return base;

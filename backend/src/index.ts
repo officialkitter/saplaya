@@ -9,7 +9,7 @@ import { City, Country, State } from 'country-state-city';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_PACKAGE_PERCENTAGES, MAX_PACKAGE_PERCENT, PACKAGE_IDS, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
+import { DEFAULT_PACKAGE_PERCENTAGES, MAX_PACKAGE_PERCENT, PACKAGE_IDS, packageOverridesFrom, withPackageOverrides, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
 import { customerOrders } from './customer-orders.js';
 import { orderDeliveryDetails } from './order-delivery.js';
 import {
@@ -1281,16 +1281,47 @@ app.get('/products', async (req, res) => {
 
 /** One storefront listing as shoppers see it (no farm or confidential price fields). */
 let packageRates: { value: PackagePercentages; at: number } | null = null;
+/** Each product family's own Classic / Premium percentages, refreshed with the platform ones. */
+let familyPackageRates = new Map<string, Partial<PackagePercentages>>();
 /** Package percentages for pricing, cached for a minute. Never sent to shoppers as percentages. */
 async function loadPackageRates(): Promise<PackagePercentages> {
   if (packageRates && Date.now() - packageRates.at < 60_000) return packageRates.value;
-  const { data, error } = await db.from('platform_settings').select('package_percentages').eq('id', 'primary').maybeSingle();
+  const [{ data, error }, families] = await Promise.all([
+    db.from('platform_settings').select('package_percentages').eq('id', 'primary').maybeSingle(),
+    db.from('product_families').select('id, package_percentages').not('package_percentages', 'is', null),
+  ]);
   if (error) {
     console.error('Could not load package pricing:', error.message);
     return packageRates?.value ?? DEFAULT_PACKAGE_PERCENTAGES;
   }
+  if (families.error) console.error('Could not load product package pricing:', families.error.message);
+  else familyPackageRates = new Map((families.data ?? []).map((family) => [family.id as string, packageOverridesFrom(family.package_percentages)]));
   packageRates = { value: packagePercentagesFrom(data?.package_percentages), at: Date.now() };
   return packageRates.value;
+}
+
+/**
+ * Package percentages per listing for checkout: the platform ones with each product family's
+ * own on top. Only looked up when a line asks for Classic or Premium.
+ */
+async function packageRatesByProduct(items: { package?: string }[], productIds: string[], base: PackagePercentages) {
+  const plain = () => base;
+  if (!items.some((item) => item.package === 'classic' || item.package === 'premium') || !productIds.length) return plain;
+  const listings = await db.from('products').select('id, catalog_product_id').in('id', [...new Set(productIds)]);
+  const catalogIds = [...new Set((listings.data ?? []).map((row) => row.catalog_product_id).filter((id): id is string => typeof id === 'string'))];
+  const catalog = catalogIds.length ? await db.from('catalog_products').select('id, family_id').in('id', catalogIds) : { data: [], error: null };
+  const familyIds = [...new Set((catalog.data ?? []).map((row) => row.family_id).filter((id): id is string => typeof id === 'string'))];
+  const families = familyIds.length ? await db.from('product_families').select('id, package_percentages').in('id', familyIds) : { data: [], error: null };
+  if (listings.error || catalog.error || families.error) {
+    throw new Error(listings.error?.message ?? catalog.error?.message ?? families.error?.message ?? 'Package pricing lookup failed.');
+  }
+  const familyOf = new Map((catalog.data ?? []).map((row) => [row.id as string, row.family_id as string | null]));
+  const overrides = new Map((families.data ?? []).map((row) => [row.id as string, packageOverridesFrom(row.package_percentages)]));
+  const byProduct = new Map((listings.data ?? []).map((row) => {
+    const family = row.catalog_product_id ? familyOf.get(row.catalog_product_id) : null;
+    return [row.id as string, withPackageOverrides(base, family ? overrides.get(family) : null)];
+  }));
+  return (productId: string) => byProduct.get(productId) ?? base;
 }
 
 /** Unit prices for the Classic and Premium packages at the public price tiers. */
@@ -1318,7 +1349,7 @@ function storefrontItem(product: Record<string, any>, distance: number | null, v
     harvested_at: product.harvested_at,
     updated_at: product.updated_at,
     farm_distance_km: distance === null ? null : Number(distance.toFixed(2)),
-    package_prices: packagePrices(product, rates),
+    package_prices: packagePrices(product, withPackageOverrides(rates, variant?.family ? familyPackageRates.get(variant.family.id) : null)),
     ...(variant ? { variant } : {}),
   };
 }
@@ -1788,6 +1819,13 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
   if (!packagePercentages) {
     return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
   }
+  let ratesFor: (productId: string) => PackagePercentages;
+  try {
+    ratesFor = await packageRatesByProduct(items, [...candidates.keys()], packagePercentages);
+  } catch (error) {
+    console.error('Could not load product package pricing:', error instanceof Error ? error.message : error);
+    return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
+  }
   const selectedProductsForMode: { wholesale_min_qty: number }[] = [];
   const selectedProductIds = new Set<string>();
 
@@ -1826,7 +1864,7 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
     selectedProductIds.add(selected.product.id);
     selectedProductsForMode.push({ wholesale_min_qty: Number(selected.product.wholesale_min_qty) });
     const basePrice = priceForQuantity(selected.product, item.qty);
-    const unitPrice = basePrice === null ? null : packageUnitPrice(basePrice, item.package, packagePercentages);
+    const unitPrice = basePrice === null ? null : packageUnitPrice(basePrice, item.package, ratesFor(selected.product.id));
     if (unitPrice === null) {
       return res.status(409).json({ error: `A price is not configured for ${requested.name}. Remove it from your basket or contact Saplaya.` });
     }
@@ -2006,6 +2044,13 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
   if (!packagePercentages) {
     return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
   }
+  let ratesFor: (productId: string) => PackagePercentages;
+  try {
+    ratesFor = await packageRatesByProduct(items, items.map((item) => item.product_id), packagePercentages);
+  } catch (error) {
+    console.error('Could not load product package pricing:', error instanceof Error ? error.message : error);
+    return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
+  }
   const pricedItems: { product_id: string; qty: number; unit_price: number; package?: string }[] = [];
   for (const item of items) {
     const product = products.find((candidate) => candidate.id === item.product_id);
@@ -2016,7 +2061,7 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: `${product.name} no longer has enough stock.` });
     }
     const basePrice = priceForQuantity(product, item.qty);
-    const price = basePrice === null ? null : packageUnitPrice(basePrice, item.package, packagePercentages);
+    const price = basePrice === null ? null : packageUnitPrice(basePrice, item.package, ratesFor(product.id));
     if (price === null) {
       return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
@@ -2221,6 +2266,13 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
   if (!packagePercentages) {
     return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
   }
+  let ratesFor: (productId: string) => PackagePercentages;
+  try {
+    ratesFor = await packageRatesByProduct(items, items.map((item) => item.product_id), packagePercentages);
+  } catch (error) {
+    console.error('Could not load product package pricing:', error instanceof Error ? error.message : error);
+    return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
+  }
   const pricedItems: { product_id: string; qty: number; unit_price: number; package?: string }[] = [];
   for (const item of items) {
     const product = products.find((candidate) => candidate.id === item.product_id);
@@ -2231,7 +2283,7 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: `${product.name} no longer has enough stock.` });
     }
     const basePrice = priceForQuantity(product, item.qty);
-    const price = basePrice === null ? null : packageUnitPrice(basePrice, item.package, packagePercentages);
+    const price = basePrice === null ? null : packageUnitPrice(basePrice, item.package, ratesFor(product.id));
     if (price === null) {
       return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
@@ -3725,6 +3777,27 @@ app.put('/admin/families/:id/base-price', requirePerm('catalog.manage'), async (
   }
   const { data: family } = await db.from('product_families').select('*').eq('id', id.data).maybeSingle();
   return res.json({ family, repriced: Number(repriced) || 0 });
+});
+
+/** A product's own Classic / Premium percentages; null for a level uses the platform percentage. */
+app.put('/admin/families/:id/package-percentages', requirePerm('settings.manage'), async (req: AuthedRequest, res: Response) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  const level = z.number().int().min(0).max(MAX_PACKAGE_PERCENT).nullable();
+  const parsed = z.object({ classic: level, premium: level }).strict().safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    return res.status(400).json({ error: parsed.success ? 'Invalid product family ID.' : parsed.error.flatten() });
+  }
+  const value = Object.fromEntries(Object.entries(parsed.data).filter(([, percent]) => percent !== null));
+  const { data, error } = await db.from('product_families')
+    .update({ package_percentages: Object.keys(value).length ? value : null, updated_at: new Date().toISOString() })
+    .eq('id', id.data).select('*').maybeSingle();
+  if (error) {
+    console.error('Could not save product package percentages:', error.message);
+    return res.status(500).json({ error: 'Could not save these percentages.' });
+  }
+  if (!data) return res.status(404).json({ error: 'Product family not found.' });
+  packageRates = null;
+  return res.json(data);
 });
 
 /** Drawer settings for one catalog product: family, attributes, pack sizes and minimum order. */

@@ -114,3 +114,14 @@ test('packaging percentages may go up to 1000% for care and logistics', async ()
   assert.equal(packageUnitPrice(1000, 'premium', rates), 11000);
   assert.equal(packagePercentagesFrom({ classic: 1001, premium: -1 }).classic, 5);
 });
+
+test('a product can carry its own Classic and Premium percentages on top of the platform ones', async () => {
+  const { packageOverridesFrom, withPackageOverrides, packageUnitPrice } = await import('../src/storefront.js');
+  assert.deepEqual(packageOverridesFrom({ premium: 33 }), { premium: 33 });
+  assert.deepEqual(packageOverridesFrom({ classic: -1, premium: 1001 }), {});
+  assert.deepEqual(packageOverridesFrom(null), {});
+  const rates = withPackageOverrides({ classic: 5, premium: 12 }, packageOverridesFrom({ premium: 33 }));
+  assert.deepEqual(rates, { classic: 5, premium: 33 });
+  assert.equal(packageUnitPrice(3000, 'premium', rates), 3990);
+  assert.equal(packageUnitPrice(3000, 'classic', rates), 3150);
+});
