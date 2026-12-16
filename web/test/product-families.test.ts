@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { basketTarget } from '../src/lib/product-card';
-import { COLOR_SWATCH, drawerDimensions, drawerFor, labeledName, lineCounts, packagedPrice, drawerTitle, drawersComplete, groupProductFamilies, minimumQty, packChoices } from '../src/lib/product-variants';
+import { COLOR_SWATCH, drawerDimensions, drawerFor, labeledName, lineCounts, packagedPrice, drawerTitle, drawersComplete, groupProductFamilies, minimumQty, packChoices, choiceLabel, NOT_SET } from '../src/lib/product-variants';
 import type { ProductVariant, StorefrontProduct } from '../src/lib/storefront-contract';
 
 const family = { id: 'f-apple', name: 'Apple', local_name: 'Tufaha' };
@@ -31,10 +31,16 @@ test('switching one option keeps the others where possible', () => {
   assert.equal(drawerTitle(greenB, drawers), 'Green · Grade B');
 });
 
-test('drawers with partly filled options fall back to a list of titles', () => {
+test('drawers with partly filled options still offer every option, unset values reading Standard', () => {
   const essential = drawer('4', 'Apple - Essential', 8000, { tier: 'essential' });
-  assert.equal(drawersComplete([greenB, essential]), false);
-  assert.equal(drawerTitle(essential, [greenB, essential]), 'Essential');
+  const family = [greenB, essential];
+  assert.equal(drawersComplete(family), true);
+  const tier = drawerDimensions(family).find((dimension) => dimension.key === 'tier');
+  assert.ok(tier);
+  assert.deepEqual(tier.values.map((value) => choiceLabel('tier', value)), ['Essential', 'Standard']);
+  assert.equal(drawerFor(family, greenB, 'tier', 'essential')?.id, '4');
+  assert.equal(choiceLabel('grade', 'B'), 'B');
+  assert.equal(choiceLabel('color', NOT_SET), 'Assorted');
 });
 
 test('configured packs replace the default sizes and minimums lift the first add', () => {

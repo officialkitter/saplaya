@@ -8,7 +8,7 @@ import { useGlobalMarket } from '@/lib/global-market';
 import { StorefrontRequestError, storefrontRequest } from '@/lib/storefront-auth';
 import { orderMode, volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
 import { DeliveryAddressSearch } from '@/components/DeliveryAddressSearch';
-import { availableDailyDeliveryWindows, dailyDeliveryDay } from '@/lib/delivery-time';
+import { availableDailyDeliveryWindows, customDeliveryDays, customSlotLabel, dailyDeliveryDay } from '@/lib/delivery-time';
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { CheckoutAccountBanner } from '@/components/account/CheckoutAccountBanner';
 import { SmartImage } from '@/components/ui/SmartImage';
@@ -18,7 +18,7 @@ import { PaymentPanel } from '@/components/checkout/PaymentPanel';
 import { PushWaiting, type PushPayment } from '@/components/checkout/PushWaiting';
 import { buildPayOptions, maskPhone, tanzanianLocal, type PayOption, type PaymentProviderOption } from '@/lib/payment-options';
 
-type DeliveryEta = 'morning' | 'evening' | 'emergency' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
+type DeliveryEta = 'morning' | 'evening' | 'emergency' | 'custom' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
 type DeliveryOption = { value: DeliveryEta; title: string; fee: number | null; priced_at_checkout?: boolean };
 
 type CheckoutQuote = {
@@ -78,10 +78,15 @@ export default function CheckoutPage() {
     return () => window.clearInterval(timer);
   }, []);
   const dailyWindows = useMemo(() => availableDailyDeliveryWindows(deliveryClock), [deliveryClock]);
-  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => option.value === 'emergency' ||
+  const customDays = useMemo(() => customDeliveryDays(deliveryClock), [deliveryClock]);
+  const [customDay, setCustomDay] = useState('');
+  const [requestedAt, setRequestedAt] = useState('');
+  const activeCustomDay = customDays.find((day) => day.key === customDay) ?? customDays[0];
+  const customTime = deliveryWindow === 'custom' && activeCustomDay?.slots.some((slot) => slot.iso === requestedAt) ? requestedAt : '';
+  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => option.value === 'emergency' || (option.value === 'custom' && customDays.length > 0) ||
     isDailyDelivery ? dailyWindows.includes(option.value as 'morning' | 'evening')
       : option.value !== 'morning' && option.value !== 'evening',
-  ), [deliveryOptions, isDailyDelivery, dailyWindows]);
+  ), [deliveryOptions, isDailyDelivery, dailyWindows, customDays.length]);
   const theme = volumeTheme(mode);
   const payOptions = useMemo<PayOption[]>(() => {
     const built = buildPayOptions({
@@ -108,7 +113,7 @@ export default function CheckoutPage() {
   const orderLines = useMemo(() => lines.filter((line) => lineCounts(estimateOf(line))), [lines, estimateOf]);
   const items = useMemo(() => orderLines.map(({ product, qty, pkg }) => ({ product_id: product.id, qty, ...(pkg ? { package: pkg } : {}) })), [orderLines]);
   const quoteKey = JSON.stringify({
-    mode: effectiveMode, deliveryWindow, items, lat: market.location?.lat, lng: market.location?.lng,
+    mode: effectiveMode, deliveryWindow, customTime, items, lat: market.location?.lat, lng: market.location?.lng,
     currency: paymentMethod === 'online' ? market.currency : 'TZS',
   });
   const currentQuoteKey = useRef(quoteKey);
@@ -142,9 +147,11 @@ export default function CheckoutPage() {
     setQuoteError('');
     setAcceptedFee(false);
     if (!items.length || !availableDeliveryOptions.some((option) => option.value === deliveryWindow)) return;
+    if (deliveryWindow === 'custom' && !customTime) return;
     void storefrontRequest<CheckoutQuote>('/checkout/quote', {
       mode: effectiveMode,
       delivery_window: deliveryWindow,
+      ...(deliveryWindow === 'custom' ? { requested_delivery_at: customTime } : {}),
       items,
       ...(market.location ? { lat: market.location.lat, lng: market.location.lng } : {}),
       currency: paymentMethod === 'online' ? market.currency : 'TZS',
@@ -164,6 +171,7 @@ export default function CheckoutPage() {
     setError('');
     if (!lines.length) return setError('Add at least one product before checkout.');
     if (!orderLines.length) return setError(`Each item needs at least ${formatTZS(MIN_LINE_TOTAL_TZS)}. Add more to your basket.`);
+    if (deliveryWindow === 'custom' && !customTime) return setError('Choose the day and time for your custom delivery.');
     if (!quote) return setError(quoteError || 'Wait for the latest delivery quote before placing your order.');
     if (!quote) return setError(quoteError || 'Wait for the latest delivery quote before placing your order.');
     const phone = `${phoneDial}${contact.phone.replace(/[^0-9]/g, '').replace(/^0/, '')}`;
@@ -189,6 +197,7 @@ export default function CheckoutPage() {
         client_platform: 'web' as const,
         mode: quote.mode ?? effectiveMode,
         delivery_window: deliveryWindow,
+        ...(deliveryWindow === 'custom' ? { requested_delivery_at: customTime } : {}),
         delivery_fee_accepted: acceptedFee,
         quoted_delivery_fee: quote.delivery_fee,
         quoted_subtotal: quote.subtotal,
@@ -405,9 +414,29 @@ export default function CheckoutPage() {
               })}
             </select>
           </label>
+          {deliveryWindow === 'custom' && (
+            <fieldset className="space-y-2 rounded-xl border-2 border-leaf bg-leaf-soft p-3">
+              <legend className="px-1 text-sm font-extrabold text-leaf-deep">Your delivery time</legend>
+              <p className="text-xs text-ink-soft">Any half hour from 07:00 to 19:00, at least two hours from now. Priced below emergency delivery.</p>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs font-bold">Day
+                  <select value={activeCustomDay?.key ?? ''} onChange={(event) => { setCustomDay(event.target.value); setRequestedAt(''); }} className="mt-1 w-full rounded-xl border border-line bg-white px-2 py-2 text-sm">
+                    {customDays.map((day) => <option key={day.key} value={day.key}>{day.label}</option>)}
+                  </select>
+                </label>
+                <label className="block text-xs font-bold">Time
+                  <select value={customTime} onChange={(event) => setRequestedAt(event.target.value)} className="mt-1 w-full rounded-xl border border-line bg-white px-2 py-2 text-sm">
+                    <option value="">Choose a time</option>
+                    {activeCustomDay?.slots.map((slot) => <option key={slot.iso} value={slot.iso}>{slot.label}</option>)}
+                  </select>
+                </label>
+              </div>
+              {customTime && <p className="text-sm font-bold text-leaf-deep">{customSlotLabel(customTime, deliveryClock)}{quote ? ` · ${formatTZS(quote.delivery_fee)}` : ''}</p>}
+            </fieldset>
+          )}
           {deliveryWindow === 'emergency' && (
             <p className="rounded-xl border-2 border-sun bg-sun-soft p-3 text-sm text-ink">
-              <strong>Emergency delivery</strong> leaves as soon as a rider is free, any time of day. The charge depends on how far it goes and how much you order{quote ? <>: <strong>{formatTZS(quote.delivery_fee)}</strong> for this basket.</> : '. It shows below once your basket is priced.'}
+              <strong>Emergency delivery, 24 hours.</strong> A dedicated rider leaves as soon as your order is packed, at any hour, and handles it with extra care. It is our dearest delivery: the charge depends on distance and how much you order{quote ? <>: <strong>{formatTZS(quote.delivery_fee)}</strong> for this basket.</> : '. It shows below once your basket is priced.'}
             </p>
           )}
 

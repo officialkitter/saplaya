@@ -22,7 +22,7 @@ import {
   pickFeatured,
   siblingGrades,
   sizeAllowed,
-  sizeOptions, labeledName } from '@/lib/product-variants';
+  sizeOptions, labeledName, DRAWER_DIMENSIONS, choiceLabel, drawerValue } from '@/lib/product-variants';
 import { publicMetadata, SITE_URL } from '@/lib/seo';
 import { catalogFacts, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront-contract';
 import {
@@ -87,7 +87,7 @@ function describe(product: StorefrontProduct) {
   return [
     `${labeledName(product)} is sold by the ${product.unit} from Saplaya partner farms${harvested ? ` and was harvested on ${harvested}` : ''}. ${product.stock.toLocaleString('en')} ${product.unit} is available right now.`,
     `Buy ${smallest ? `from ${smallest.label}` : 'small amounts'} for your kitchen, or buy in volume: wholesale pricing starts at ${Math.max(1, product.wholesale_min_qty)} ${product.unit}. Each order line starts from ${tzs(MIN_LINE_TOTAL_TZS)}.`,
-    `Choose how it is packed. Essential is our standard packing at the normal price, Classic adds hand-sorting and a sturdy crate, and Premium includes everything: ${premium.join(', ')}.`,
+    `Choose how it is packed. Essential is our standard packing at the normal price, Classic adds hand-sorting, a second quality check and a sturdy crate, and Premium includes everything: ${premium.join(', ')}.`,
     ...(grade ? [`This listing is Grade ${grade}. When other grades of the same produce are in stock you can switch between them above.`] : []),
   ];
 }
@@ -100,12 +100,12 @@ function overviewRows(product: StorefrontProduct, grades: StorefrontProduct[]) {
     { label: 'Category', value: product.category || 'Fresh produce' },
     { label: 'Grade', value: product.variant?.grade ?? (gradeList.length ? gradeList.join(', ') : 'Standard') },
     ...(product.variant?.family ? [{ label: 'Family', value: [product.variant.family.name].filter(Boolean).join(' / ') }] : []),
-    ...(product.variant?.variety ? [{ label: 'Variety', value: product.variant.variety }] : []),
-    ...(product.variant?.tier ? [{ label: 'Class', value: product.variant.tier.charAt(0).toUpperCase() + product.variant.tier.slice(1) }] : []),
-    ...(product.variant?.origin ? [{ label: 'Origin', value: product.variant.origin }] : []),
-    ...(product.variant?.size_class ? [{ label: 'Size', value: product.variant.size_class.charAt(0).toUpperCase() + product.variant.size_class.slice(1) }] : []),
-    ...(product.variant?.cultivation ? [{ label: 'Farming', value: product.variant.cultivation === 'organic' ? 'Organic' : 'Conventional' }] : []),
-    ...(product.variant?.condition ? [{ label: 'State', value: product.variant.condition === 'dried' ? 'Dried' : 'Fresh' }] : []),
+    // Each option once, under its own heading: "A" under Grade, "Mtwara" under Origin.
+    ...DRAWER_DIMENSIONS.flatMap(({ key, label }) => {
+      if (key === 'grade') return [];
+      const value = drawerValue(product, key);
+      return value ? [{ label, value: choiceLabel(key, value) }] : [];
+    }),
     ...(product.variant?.packs.length ? [{ label: 'Packs', value: product.variant.packs.map((pack) => pack.label).join(', ') }] : []),
     ...(product.variant?.min_order_qty ? [{ label: 'Minimum order', value: `${product.variant.min_order_qty} ${product.unit}` }] : []),
     { label: 'Sold per', value: product.unit },

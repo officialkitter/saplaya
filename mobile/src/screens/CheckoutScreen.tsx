@@ -19,7 +19,7 @@ import { useCurrency } from '../lib/currency';
 import CurrencySelector from '../components/CurrencySelector';
 import { verifyAfterPaymentBrowser } from '../lib/payment-confirmation';
 import { API_URL } from '../lib/supabase';
-import { availableDailyDeliveryWindows, dailyDeliveryDay } from '../lib/delivery-time';
+import { availableDailyDeliveryWindows, customDeliveryDays, customSlotLabel, dailyDeliveryDay } from '../lib/delivery-time';
 import CountryCodePicker from '../components/CountryCodePicker';
 import { orderMode } from '../lib/volume';
 import { labeledName, lineCounts, MIN_LINE_TOTAL_TZS } from '../lib/variants';
@@ -104,10 +104,16 @@ export default function CheckoutScreen({ navigation }: any) {
   const dailyDelivery = mode === 'retail' || mode === 'wholesale';
   const dailyWindows = useMemo(() => availableDailyDeliveryWindows(deliveryClock), [deliveryClock]);
   const effectiveMode = orderMode(lines, mode === 'wholesale' ? 'wholesale' : 'retail');
-  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => option.value === 'emergency' ||
+  const customDays = useMemo(() => customDeliveryDays(deliveryClock), [deliveryClock]);
+  const [customDay, setCustomDay] = useState('');
+  const [requestedAt, setRequestedAt] = useState('');
+  const activeCustomDay = customDays.find((day) => day.key === customDay) ?? customDays[0];
+  const customTime = deliveryWindow === 'custom' && activeCustomDay?.slots.some((slot) => slot.iso === requestedAt) ? requestedAt : '';
+  const customField = deliveryWindow === 'custom' && customTime ? { requested_delivery_at: customTime } : {};
+  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => option.value === 'emergency' || (option.value === 'custom' && customDays.length > 0) ||
     dailyDelivery ? dailyWindows.includes(option.value as 'morning' | 'evening')
       : option.value !== 'morning' && option.value !== 'evening',
-  ), [deliveryOptions, dailyDelivery, dailyWindows]);
+  ), [deliveryOptions, dailyDelivery, dailyWindows, customDays.length]);
   const tierTheme = volumeTheme(mode);
   const currencyPaymentProviders = (checkoutOptions?.payment_providers ?? [])
     .filter((provider) => provider.currencies.includes(currency));
@@ -136,9 +142,10 @@ export default function CheckoutScreen({ navigation }: any) {
       lng: place.lng,
       approximate: place.approximate,
       deliveryWindow,
+      customTime,
       currency: checkoutPayment === 'online' ? currency : 'TZS',
     }),
-    [effectiveMode, lines, place.lat, place.lng, place.approximate, deliveryWindow, checkoutPayment, currency],
+    [effectiveMode, lines, place.lat, place.lng, place.approximate, deliveryWindow, customTime, checkoutPayment, currency],
   );
   const quote = quotedBasket?.key === quoteKey ? quotedBasket.quote : null;
   const km = quote?.distance_km;
@@ -146,8 +153,8 @@ export default function CheckoutScreen({ navigation }: any) {
   const estimate = quote?.amount ?? 0;
   const paidDelivery = (quote?.delivery_fee ?? 0) > 0;
   const basketKey = useMemo(
-    () => JSON.stringify({ mode: effectiveMode, lines: lines.map(({ product, qty }) => [product.id, qty]), lat: place.lat, lng: place.lng, label: place.label, approximate: place.approximate, name, email, phone, paymentPhone, deliveryWindow, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient }),
-    [effectiveMode, lines, place.lat, place.lng, place.label, place.approximate, name, email, phone, paymentPhone, deliveryWindow, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient],
+    () => JSON.stringify({ mode: effectiveMode, lines: lines.map(({ product, qty }) => [product.id, qty]), lat: place.lat, lng: place.lng, label: place.label, approximate: place.approximate, name, email, phone, paymentPhone, deliveryWindow, customTime, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient }),
+    [effectiveMode, lines, place.lat, place.lng, place.label, place.approximate, name, email, phone, paymentPhone, deliveryWindow, customTime, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient],
   );
   const currentBasketKey = useRef(basketKey);
   currentBasketKey.current = basketKey;
@@ -165,7 +172,7 @@ export default function CheckoutScreen({ navigation }: any) {
     setQuotedBasket(null);
     setQuoteError('');
     setAcceptedDeliveryFee(false);
-    if (!lines.length || !availableDeliveryOptions.some((option) => option.value === deliveryWindow)) {
+    if (!lines.length || !availableDeliveryOptions.some((option) => option.value === deliveryWindow) || (deliveryWindow === 'custom' && !customTime)) {
       setQuoteLoading(false);
       return () => {
         active = false;
@@ -175,6 +182,7 @@ export default function CheckoutScreen({ navigation }: any) {
     void fetchCheckoutQuote({
       mode: effectiveMode,
       delivery_window: deliveryWindow,
+      ...(deliveryWindow === 'custom' ? { requested_delivery_at: customTime } : {}),
       items: lines.map((line) => ({ product_id: line.product.id, qty: line.qty })),
       lat: place.lat,
       lng: place.lng,
@@ -189,7 +197,7 @@ export default function CheckoutScreen({ navigation }: any) {
     return () => {
       active = false;
     };
-  }, [quoteKey, quoteRefreshVersion, availableDeliveryOptions, lines, effectiveMode, deliveryWindow, place.lat, place.lng, place.approximate, currency, checkoutPayment]);
+  }, [quoteKey, quoteRefreshVersion, availableDeliveryOptions, lines, effectiveMode, deliveryWindow, customTime, place.lat, place.lng, place.approximate, currency, checkoutPayment]);
 
   useEffect(() => {
     let active = true;
@@ -261,6 +269,10 @@ export default function CheckoutScreen({ navigation }: any) {
   const validate = () => {
     if (!lines.length) {
       Alert.alert('Your basket is empty', 'Add an item before starting checkout.');
+      return false;
+    }
+    if (deliveryWindow === 'custom' && !customTime) {
+      Alert.alert('Choose your delivery time', 'Pick the day and half hour for your custom delivery.');
       return false;
     }
     if (!availableDeliveryOptions.length || speedFee === undefined) {
@@ -406,6 +418,7 @@ export default function CheckoutScreen({ navigation }: any) {
         const result = await placeCashOrder({
           mode: effectiveMode,
           delivery_window: deliveryWindow,
+          ...customField,
           delivery_fee_accepted: acceptedDeliveryFee,
           quoted_delivery_fee: quote!.delivery_fee,
           quoted_subtotal: quote!.subtotal,
@@ -441,6 +454,7 @@ export default function CheckoutScreen({ navigation }: any) {
         const initialized = await initializePayment({
           mode: effectiveMode,
           delivery_window: deliveryWindow,
+          ...customField,
           delivery_fee_accepted: acceptedDeliveryFee,
           quoted_delivery_fee: quote!.delivery_fee,
           quoted_subtotal: quote!.subtotal,
@@ -615,8 +629,35 @@ export default function CheckoutScreen({ navigation }: any) {
               </Pressable>
             ))}
           </View>
+          {deliveryWindow === 'custom' && (
+            <View style={styles.customBox}>
+              <Text style={styles.customTitle}>Your delivery time</Text>
+              <Text style={styles.helper}>Any half hour from 07:00 to 19:00, at least two hours from now. Priced below emergency delivery.</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.slotRow}>
+                {customDays.map((day) => {
+                  const selected = day.key === activeCustomDay?.key;
+                  return (
+                    <Pressable key={day.key} style={[styles.slotChip, selected && styles.slotChipOn]} onPress={() => { setCustomDay(day.key); setRequestedAt(''); }} accessibilityRole="radio" accessibilityState={{ selected }}>
+                      <Text style={[styles.slotText, selected && styles.slotTextOn]}>{day.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+              <View style={styles.slotGrid}>
+                {activeCustomDay?.slots.map((slot) => {
+                  const selected = slot.iso === customTime;
+                  return (
+                    <Pressable key={slot.iso} style={[styles.slotChip, selected && styles.slotChipOn]} onPress={() => setRequestedAt(slot.iso)} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={`${activeCustomDay.label} at ${slot.label}`}>
+                      <Text style={[styles.slotText, selected && styles.slotTextOn]}>{slot.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {customTime ? <Text style={styles.customTitle}>{customSlotLabel(customTime, deliveryClock)}{quote ? ` · ${formatTZS(quote.delivery_fee)}` : ''}</Text> : null}
+            </View>
+          )}
           {deliveryWindow === 'emergency' && (
-            <Text style={styles.emergencyNote}>Emergency delivery leaves as soon as a rider is free, any time of day. The charge depends on distance and how much you order{quote ? `: ${formatTZS(quote.delivery_fee)} for this basket.` : '.'}</Text>
+            <Text style={styles.emergencyNote}>Emergency delivery, 24 hours. A dedicated rider leaves as soon as your order is packed, at any hour, and handles it with extra care. It is our dearest delivery: the charge depends on distance and how much you order{quote ? `: ${formatTZS(quote.delivery_fee)} for this basket.` : '.'}</Text>
           )}
           {availableDeliveryOptions.length === 0 && (
             <Text style={styles.warning}>{dailyDelivery ? 'Daily delivery windows are temporarily unavailable.' : 'Bulk delivery timeframes are unavailable until an owner configures their prices.'}</Text>
@@ -661,7 +702,7 @@ export default function CheckoutScreen({ navigation }: any) {
               label={`Distance-based delivery · ${km === undefined ? 'pending' : `${km.toFixed(1)} km`}`}
               value={quote ? quote.distance_fee === 0 ? 'FREE' : formatTZS(quote.distance_fee) : 'Unavailable'}
             />
-            <SummaryRow label={deliveryWindow === 'emergency' ? 'Emergency delivery' : `${deliveryWindow} delivery surcharge`} value={speedFee === undefined ? 'Unavailable' : speedFee === 0 ? 'FREE' : formatTZS(speedFee)} />
+            <SummaryRow label={deliveryWindow === 'emergency' ? 'Emergency delivery' : deliveryWindow === 'custom' ? 'Custom time delivery' : `${deliveryWindow} delivery surcharge`} value={speedFee === undefined ? 'Unavailable' : speedFee === 0 ? 'FREE' : formatTZS(speedFee)} />
             {payment && <SummaryRow label="Confirmed delivery fee" value={payment.delivery_fee === 0 ? 'FREE' : formatTZS(payment.delivery_fee)} />}
             <View style={styles.divider} />
             <SummaryRow
@@ -948,6 +989,14 @@ const styles = StyleSheet.create({
   choiceTitle: { color: colors.ink, fontSize: 13, fontWeight: '900' },
   choiceHint: { color: colors.muted, fontSize: 11, lineHeight: 15 },
   warning: { color: '#A15C00', fontWeight: '700', marginBottom: 12 },
+  customBox: { borderWidth: 2, borderColor: colors.green, backgroundColor: '#EFF7EC', borderRadius: 12, padding: 12, marginBottom: 12, gap: 8 },
+  customTitle: { color: colors.green, fontSize: 14, fontWeight: '900' },
+  slotRow: { gap: 8 },
+  slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  slotChip: { minHeight: 40, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: '#C8E6C9', backgroundColor: '#FFFFFF' },
+  slotChipOn: { backgroundColor: colors.green, borderColor: colors.green },
+  slotText: { color: colors.ink, fontSize: 13, fontWeight: '800' },
+  slotTextOn: { color: '#FFFFFF' },
   emergencyNote: { color: colors.ink, backgroundColor: '#FFF8E1', borderColor: '#FFD54F', borderWidth: 2, borderRadius: 12, padding: 12, marginBottom: 12, fontWeight: '600' },
   leftOut: { backgroundColor: '#FFF8E1', borderColor: '#FFD54F', borderWidth: 1, borderRadius: 12, padding: 10, marginBottom: 8 },
   leftOutText: { color: colors.ink, fontSize: 13, fontWeight: '600', marginTop: 2 },

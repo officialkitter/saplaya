@@ -36,11 +36,12 @@ export type Mode = 'retail' | 'wholesale' | 'bulk' | 'mega_bulk';
 export type SupplierStatus = 'pending' | 'active' | 'suspended';
 export type MemberStatus = 'invited' | 'active' | 'suspended';
 export type MovementKind = 'sale' | 'restock' | 'adjustment' | 'cancel_return';
-export type DeliveryEta = 'morning' | 'evening' | 'emergency' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
+export type DeliveryEta = 'morning' | 'evening' | 'custom' | 'emergency' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
 export const DELIVERY_ETAS: { value: DeliveryEta; title: string }[] = [
   { value: 'morning', title: 'Morning (07:00–10:00)' },
   { value: 'evening', title: 'Evening (15:00–18:00)' },
-  { value: 'emergency', title: 'Emergency (any time)' },
+  { value: 'custom', title: 'Custom time (07:00–19:00)' },
+  { value: 'emergency', title: 'Emergency (24 hours)' },
   { value: '12h', title: '12 hours' },
   { value: '24h', title: '24 hours' },
   { value: '48h', title: '48 hours' },
@@ -49,6 +50,8 @@ export const DELIVERY_ETAS: { value: DeliveryEta; title: string }[] = [
   { value: '10d', title: '10 days' },
   { value: '14d', title: '14 days' },
 ];
+
+export type DeliveryRates = { baseFee: number; perKm: number; perKg: number; minFee: number };
 
 export interface Supplier {
   id: string;
@@ -109,6 +112,8 @@ export interface SupplierOrder {
   customerEmail?: string;
   deliveryFee?: number;
   deliveryWindow?: DeliveryEta;
+  /** The half hour a shopper chose for custom delivery. */
+  requestedDeliveryAt?: string | null;
   paymentMethod?: 'pesapal' | 'stripe' | 'snippe' | 'paypal' | 'cash_on_delivery';
   area: string;
   mode: Mode;
@@ -190,7 +195,9 @@ export interface Settings {
   tierPricePercentages: { wholesale: number; bulk: number; mega_bulk: number };
   /** Add-on to the unit price for the Classic and Premium packages. Essential is always the normal price. */
   packagePercentages: { classic: number; premium: number };
-  deliveryOptionFees: Record<Exclude<DeliveryEta, 'emergency'>, number | null>;
+  deliveryOptionFees: Record<Exclude<DeliveryEta, 'emergency' | 'custom'>, number | null>;
   /** Emergency delivery rates, private to staff: base + per km + per kg of load, never below the minimum. */
-  emergencyDelivery: { baseFee: number; perKm: number; perKg: number; minFee: number };
+  emergencyDelivery: DeliveryRates;
+  /** Custom-time delivery rates (07:00–19:00 at a chosen half hour): cheaper than emergency. */
+  customDelivery: DeliveryRates;
 }

@@ -28,7 +28,7 @@ import {
   type OperationScope,
 } from './management.js';
 import { getRegisteredIpns, ipnAcknowledgement, registerIpn } from './pesapal.js';
-import { isDailyDeliveryWindowAvailable } from './delivery-time.js';
+import { CUSTOM_DELIVERY_HOURS, customSlotProblem, isDailyDeliveryWindowAvailable } from './delivery-time.js';
 import { loadPaymentGatewayConfig, PAYMENT_PROVIDER_IDS, type PaymentProviderId } from './payments/config.js';
 import { PaymentGateway, settlePayment, type SettlementStore, type StoredPayment } from './payments/gateway.js';
 import {
@@ -804,7 +804,9 @@ const DELIVERY_WINDOWS = [
 ] as const;
 /** Any time, any basket: priced from distance and load with rates only staff can see. */
 const EMERGENCY_WINDOW = 'emergency';
-const DELIVERY_WINDOW_VALUES = ['morning', 'evening', EMERGENCY_WINDOW, ...DELIVERY_ETAS.map((option) => option.value)] as const;
+/** A time the shopper picks between 07:00 and 19:00; cheaper than emergency, dearer than the windows. */
+const CUSTOM_WINDOW = 'custom';
+const DELIVERY_WINDOW_VALUES = ['morning', 'evening', EMERGENCY_WINDOW, CUSTOM_WINDOW, ...DELIVERY_ETAS.map((option) => option.value)] as const;
 
 /** Basket lines worth less than this are left out of an order. */
 const MIN_LINE_VALUE_TZS = 1000;
@@ -817,7 +819,7 @@ function isDailyDeliveryMode(mode: OrderMode) {
 }
 
 function validDeliveryWindow(mode: OrderMode, window: string) {
-  if (window === EMERGENCY_WINDOW) return true;
+  if (window === EMERGENCY_WINDOW || window === CUSTOM_WINDOW) return true;
   if (!isDailyDeliveryMode(mode)) return DELIVERY_ETAS.some((option) => option.value === window);
   if (window === 'morning') return true;
   if (window === 'evening') return isDailyDeliveryWindowAvailable('evening');
@@ -825,7 +827,7 @@ function validDeliveryWindow(mode: OrderMode, window: string) {
 }
 
 function deliverySpeedFeeFor(mode: OrderMode, window: string, fees: unknown): number | null {
-  if (!validDeliveryWindow(mode, window) || window === EMERGENCY_WINDOW) return null;
+  if (!validDeliveryWindow(mode, window) || window === EMERGENCY_WINDOW || window === CUSTOM_WINDOW) return null;
   if (isDailyDeliveryMode(mode)) return 0;
   if (typeof fees !== 'object' || fees === null || Array.isArray(fees)) return null;
   const fee = (fees as Record<string, unknown>)[window];
@@ -843,13 +845,13 @@ async function deliveryChargeFor(
   items: { product_id: string; qty: number }[],
   settings: { free_radius_km: number; mid_radius_km: number; mid_fee: number; far_fee: number; delivery_option_fees: unknown },
 ): Promise<{ distance_fee: number; speed_fee: number } | null> {
-  if (window === EMERGENCY_WINDOW) {
-    const { data, error } = await db.rpc('emergency_delivery_fee', {
+  if (window === EMERGENCY_WINDOW || window === CUSTOM_WINDOW) {
+    const { data, error } = await db.rpc(window === EMERGENCY_WINDOW ? 'emergency_delivery_fee' : 'custom_delivery_fee', {
       p_distance: Number(distance.toFixed(2)),
       p_items: items.map((item) => ({ product_id: item.product_id, qty: item.qty })),
     });
     if (error || typeof data !== 'number') {
-      console.error('Could not price emergency delivery:', error?.message ?? 'No charge returned.');
+      console.error(`Could not price ${window} delivery:`, error?.message ?? 'No charge returned.');
       return null;
     }
     return { distance_fee: 0, speed_fee: data };
@@ -1569,7 +1571,8 @@ app.get('/delivery-options', async (_req, res) => {
     ...DELIVERY_WINDOWS,
     ...options,
     // Priced per basket in the checkout quote; the rates are not published.
-    { value: EMERGENCY_WINDOW, title: 'Emergency delivery (any time)', fee: null, priced_at_checkout: true },
+    { value: CUSTOM_WINDOW, title: 'Custom time (07:00–19:00)', fee: null, priced_at_checkout: true, hours: CUSTOM_DELIVERY_HOURS },
+    { value: EMERGENCY_WINDOW, title: 'Emergency delivery (24 hours)', fee: null, priced_at_checkout: true },
   ]);
 });
 
@@ -1684,9 +1687,15 @@ const checkoutFields = z.object({
     phone: z.string().trim().regex(/^\+[1-9]\d{7,14}$/),
   }).optional(),
   delivery_address: z.string().trim().min(1).max(500).optional(),
+  /** The slot start for custom-time delivery, as an ISO date-time. */
+  requested_delivery_at: z.string().datetime({ offset: true }).optional(),
 });
 
-const refineDeliveryWindow = (value: { mode: OrderMode; delivery_window: string }, ctx: z.RefinementCtx) => {
+const refineDeliveryWindow = (value: { mode: OrderMode; delivery_window: string; requested_delivery_at?: string }, ctx: z.RefinementCtx) => {
+  if (value.delivery_window === CUSTOM_WINDOW) {
+    const problem = customSlotProblem(value.requested_delivery_at);
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['requested_delivery_at'], message: problem });
+  }
   if (!validDeliveryWindow(value.mode, value.delivery_window)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -1707,6 +1716,7 @@ const checkoutQuoteSchema = z.object({
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
   currency: z.string().regex(/^[A-Za-z]{3}$/).transform((currency) => currency.toUpperCase()).default('TZS'),
+  requested_delivery_at: checkoutFields.shape.requested_delivery_at,
 }).superRefine(refineDeliveryWindow);
 
 function normalizedProductName(name: string) {
@@ -2069,6 +2079,7 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
     items: pricedItems,
     delivery_fee: fee,
     delivery_speed_fee: configuredSpeedFee,
+    requested_delivery_at: deliveryWindow === CUSTOM_WINDOW ? parsed.data.requested_delivery_at ?? null : null,
     distance_km: Number(distance.toFixed(2)),
     dest_lat: lat ?? 0,
     dest_lng: lng ?? 0,
@@ -2286,6 +2297,11 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
       return res.status(409).json({ error: message });
     }
     return res.status(500).json({ error: 'Could not place your order. Please try again.' });
+  }
+
+  if (deliveryWindow === CUSTOM_WINDOW && parsed.data.requested_delivery_at) {
+    const { error: timeError } = await db.from('orders').update({ requested_delivery_at: parsed.data.requested_delivery_at }).eq('id', orderId);
+    if (timeError) console.error('Could not save the requested delivery time:', timeError.message);
   }
 
   const [{ data: savedOrder, error: savedOrderError }, { data: savedItems, error: savedItemsError }] = await Promise.all([
@@ -2968,7 +2984,7 @@ app.get('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest, 
   if (allowedSupplierIds?.length === 0) return res.json([]);
   let q = db
     .from('supplier_orders')
-    .select('id, order_id, supplier_id, status, updated_at, orders!supplier_orders_order_id_fkey(id, mode, created_at, delivery_fee, dest_lat, dest_lng, customer_id, delivery_window, payment_method, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(product_id, qty, unit_price, products(name, unit)), supplier_order_assignments(team_member_id, team_members!supplier_order_assignments_team_member_id_fkey(full_name))')
+    .select('id, order_id, supplier_id, status, updated_at, orders!supplier_orders_order_id_fkey(id, mode, created_at, delivery_fee, dest_lat, dest_lng, customer_id, delivery_window, requested_delivery_at, payment_method, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(product_id, qty, unit_price, products(name, unit)), supplier_order_assignments(team_member_id, team_members!supplier_order_assignments_team_member_id_fkey(full_name))')
     .order('updated_at', { ascending: false })
     .limit(300);
   if (allowedSupplierIds) q = q.in('supplier_id', allowedSupplierIds);
@@ -3687,7 +3703,7 @@ app.patch('/admin/catalog/:id/variant', requirePerm('catalog.manage'), async (re
     return res.status(400).json({ error: parsed.success ? 'Invalid catalog product ID.' : parsed.error.flatten() });
   }
   const { data, error } = await db.from('catalog_products')
-    .update(parsed.data).eq('id', id.data).select('id, name, unit, family_id, color, variety, tier, grade, origin, size_class, cultivation, condition, min_order_qty, pack_options').maybeSingle();
+    .update(parsed.data).eq('id', id.data).select('id, name, unit, family_id, color, variety, tier, grade, origin, size_class, cultivation, condition, ripeness, min_order_qty, pack_options').maybeSingle();
   if (error) {
     if (error.code === '23503') return res.status(400).json({ error: 'That product family does not exist.' });
     console.error('Could not update drawer settings:', error.message);
@@ -5302,6 +5318,13 @@ app.post('/admin/management/supplier-orders/:id/assign', requirePerm('management
   return res.json(data);
 });
 
+const deliveryRatesSchema = z.object({
+  base_fee: z.number().int().nonnegative().max(10_000_000),
+  per_km: z.number().int().nonnegative().max(1_000_000),
+  per_kg: z.number().int().nonnegative().max(1_000_000),
+  min_fee: z.number().int().nonnegative().max(10_000_000),
+});
+
 const settingsSchema = z.object({
   hub_name: z.string().min(2).max(120),
   free_radius_km: z.number().min(0).max(100),
@@ -5331,12 +5354,8 @@ const settingsSchema = z.object({
     classic: z.number().int().min(0).max(100),
     premium: z.number().int().min(0).max(100),
   }).optional(),
-  emergency_delivery: z.object({
-    base_fee: z.number().int().nonnegative().max(10_000_000),
-    per_km: z.number().int().nonnegative().max(1_000_000),
-    per_kg: z.number().int().nonnegative().max(1_000_000),
-    min_fee: z.number().int().nonnegative().max(10_000_000),
-  }).optional(),
+  emergency_delivery: deliveryRatesSchema.optional(),
+  custom_delivery: deliveryRatesSchema.optional(),
 }).refine((settings) => settings.mid_radius_km > settings.free_radius_km, {
   message: 'The standard delivery distance must exceed the free distance.',
   path: ['mid_radius_km'],
@@ -5370,6 +5389,7 @@ app.put('/admin/settings', requirePerm('settings.manage'), async (req: AuthedReq
       ? { package_percentages: { essential: 0, ...parsed.data.package_percentages } }
       : {}),
     ...(parsed.data.emergency_delivery ? { emergency_delivery: parsed.data.emergency_delivery } : {}),
+    ...(parsed.data.custom_delivery ? { custom_delivery: parsed.data.custom_delivery } : {}),
     updated_at: new Date().toISOString(),
   }, { onConflict: 'id' }).select().single();
   if (error) return res.status(500).json({ error: 'Could not save platform settings.' });

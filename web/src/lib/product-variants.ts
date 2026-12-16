@@ -57,33 +57,34 @@ export function siblingGrades(product: StorefrontProduct, candidates: Storefront
 export type PackageId = 'essential' | 'classic' | 'premium';
 export const PACKAGE_IDS: PackageId[] = ['essential', 'classic', 'premium'];
 
-/** Every packaging feature; Premium includes all of them. */
+/**
+ * Every packaging detail and the level that first includes it. Choosing a level brings in
+ * its details and those of the levels below it: Premium includes everything.
+ */
 export const PACKAGE_FEATURES = [
-  { key: 'checked', label: 'Quality checked before dispatch' },
-  { key: 'standard', label: 'Clean standard packing' },
-  { key: 'sorted', label: 'Hand-sorted for even size' },
-  { key: 'crate', label: 'Sturdy reusable bag or crate' },
-  { key: 'washed', label: 'Washed and trimmed, ready to use' },
-  { key: 'branded', label: 'Branded gift-ready pack' },
-  { key: 'priority', label: 'Packed first for priority delivery' },
+  { key: 'checked', level: 'essential', label: 'Quality checked before dispatch' },
+  { key: 'standard', level: 'essential', label: 'Clean, food-safe packing' },
+  { key: 'labelled', level: 'essential', label: 'Weighed and labelled with your order' },
+  { key: 'carry', level: 'essential', label: 'Standard carry bag' },
+  { key: 'sorted', level: 'classic', label: 'Hand-sorted for even size and ripeness' },
+  { key: 'second_check', level: 'classic', label: 'Second quality check by a supervisor' },
+  { key: 'crate', level: 'classic', label: 'Sturdy reusable crate or bag' },
+  { key: 'separate', level: 'classic', label: 'Delicate items packed separately' },
+  { key: 'washed', level: 'premium', label: 'Washed and trimmed, ready to use' },
+  { key: 'cushioned', level: 'premium', label: 'Cushioned packing for delicate produce' },
+  { key: 'harvest_label', level: 'premium', label: 'Harvest date on every label' },
+  { key: 'branded', level: 'premium', label: 'Branded, gift-ready pack' },
+  { key: 'priority', level: 'premium', label: 'Packed first for priority dispatch' },
 ] as const;
 
 type FeatureKey = typeof PACKAGE_FEATURES[number]['key'];
+const featuresUpTo = (levels: PackageId[]) => PACKAGE_FEATURES.filter((feature) => levels.includes(feature.level)).map((feature) => feature.key) as FeatureKey[];
 
 export const PACKAGES: Record<PackageId, { label: string; tagline: string; features: FeatureKey[] }> = {
-  essential: { label: 'Essential', tagline: 'Everyday value', features: ['checked', 'standard'] },
-  classic: { label: 'Classic', tagline: 'Sorted and sturdy', features: ['checked', 'standard', 'sorted', 'crate'] },
-  premium: { label: 'Premium', tagline: 'Everything included', features: PACKAGE_FEATURES.map((feature) => feature.key) },
+  essential: { label: 'Essential', tagline: 'Checked, clean and labelled', features: featuresUpTo(['essential']) },
+  classic: { label: 'Classic', tagline: 'Hand-sorted in a sturdy crate', features: featuresUpTo(['essential', 'classic']) },
+  premium: { label: 'Premium', tagline: 'Washed, gift-ready, packed first', features: featuresUpTo(['essential', 'classic', 'premium']) },
 };
-
-/**
- * Packaging is built up step by step: Essential is included, each upgrade adds its features
- * and lifts the level. Shoppers see the added amount, never the percentage behind it.
- */
-export const PACKAGE_STEPS: { level: Exclude<PackageId, 'essential'>; title: string; detail: string; features: FeatureKey[] }[] = [
-  { level: 'classic', title: 'Hand-sorted in a sturdy crate', detail: 'Even sizes, packed in a reusable bag or crate.', features: ['sorted', 'crate'] },
-  { level: 'premium', title: 'Washed, gift-ready and packed first', detail: 'Washed and trimmed, branded pack, first in line for delivery.', features: ['washed', 'branded', 'priority'] },
-];
 
 export const PACKAGE_LEVEL: Record<PackageId, number> = { essential: 0, classic: 1, premium: 2 };
 
@@ -189,25 +190,32 @@ export function packChoices(product: Pick<StorefrontProduct, 'unit' | 'variant'>
   return packs.length ? packs.map((pack) => ({ qty: pack.qty, label: pack.label })) : sizeOptions(product.unit);
 }
 
-export type DrawerDimension = 'color' | 'variety' | 'tier' | 'grade' | 'origin' | 'size_class' | 'cultivation' | 'condition';
+export type DrawerDimension = 'variety' | 'color' | 'tier' | 'grade' | 'origin' | 'size_class' | 'cultivation' | 'condition' | 'ripeness';
 
+/** The drawers of a product's cabinet, in the order shoppers choose them. */
 export const DRAWER_DIMENSIONS: { key: DrawerDimension; label: string }[] = [
+  { key: 'variety', label: 'Type' },
   { key: 'color', label: 'Colour' },
-  { key: 'variety', label: 'Variety' },
   { key: 'tier', label: 'Class' },
   { key: 'grade', label: 'Grade' },
-  { key: 'size_class', label: 'Size' },
   { key: 'origin', label: 'Origin' },
-  { key: 'cultivation', label: 'Farming' },
-  { key: 'condition', label: 'State' },
+  { key: 'size_class', label: 'Size' },
+  { key: 'cultivation', label: 'Cultivation' },
+  { key: 'condition', label: 'Condition' },
+  { key: 'ripeness', label: 'Ripeness' },
 ];
 
-const VALUE_LABELS: Record<string, string> = {
-  essential: 'Essential', classic: 'Classic', premium: 'Premium',
-  small: 'Small', medium: 'Medium', large: 'Large',
-  organic: 'Organic', conventional: 'Conventional', fresh: 'Fresh', dried: 'Dried',
-  red: 'Red', green: 'Green', yellow: 'Yellow', orange: 'Orange', purple: 'Purple', white: 'White', black: 'Black', brown: 'Brown', mixed: 'Mixed colours',
+const VALUE_LABELS: Partial<Record<DrawerDimension, Record<string, string>>> = {
+  tier: { essential: 'Essential', classic: 'Classic', premium: 'Premium' },
+  size_class: { small: 'Small', medium: 'Medium', large: 'Large' },
+  cultivation: { organic: 'Organic', conventional: 'Conventional' },
+  condition: { fresh: 'Fresh', dried: 'Dried' },
+  ripeness: { ripe: 'Ripe, ready to eat', ready_soon: 'Ripens in 2-3 days', green: 'Green, for cooking' },
+  color: { red: 'Red', green: 'Green', yellow: 'Yellow', orange: 'Orange', purple: 'Purple', white: 'White', black: 'Black', brown: 'Brown', mixed: 'Mixed colours' },
 };
+
+/** Stands for "not set" on a drawer when its siblings set that option. */
+export const NOT_SET = '__standard';
 
 /** Colour dot for colour options; "mixed" shows the colours together. */
 export const COLOR_SWATCH: Record<string, string> = {
@@ -231,16 +239,46 @@ export function drawerValue(product: Pick<StorefrontProduct, 'name' | 'variant'>
   return (product.variant?.[key as keyof ProductVariant] as string | null | undefined) ?? null;
 }
 
-export function drawerValueLabel(key: DrawerDimension, value: string) {
-  if (key === 'grade') return `Grade ${value}`;
-  return VALUE_LABELS[value] ?? value;
+/** The value as a choice, with "not set" as its own choice. */
+export function optionValue(product: Pick<StorefrontProduct, 'name' | 'variant'>, key: DrawerDimension): string {
+  return drawerValue(product, key) ?? NOT_SET;
 }
 
-/** Dimensions on which the drawers differ, with their values in a stable order. */
+/** A value with its meaning, for one-line titles: "Grade A", "Premium", "From Mtwara". */
+export function drawerValueLabel(key: DrawerDimension, value: string) {
+  if (value === NOT_SET) return choiceLabel(key, value);
+  if (key === 'grade') return `Grade ${value}`;
+  return VALUE_LABELS[key]?.[value] ?? value;
+}
+
+/** A value under its own heading, so words are not repeated: "A" under Grade, "Mtwara" under Origin. */
+export function choiceLabel(key: DrawerDimension, value: string) {
+  if (value === NOT_SET) return key === 'color' ? 'Assorted' : 'Standard';
+  if (key === 'grade') return value;
+  return VALUE_LABELS[key]?.[value] ?? value;
+}
+
+const ORDER: Partial<Record<DrawerDimension, string[]>> = {
+  tier: ['essential', 'classic', 'premium'], grade: ['A', 'B', 'C'], size_class: ['small', 'medium', 'large'],
+  ripeness: ['ripe', 'ready_soon', 'green'],
+};
+
+/** Options on which the drawers differ, with their values in a stable order ("Standard" last). */
 export function drawerDimensions(drawers: StorefrontProduct[]) {
   return DRAWER_DIMENSIONS.flatMap(({ key, label }) => {
-    const values = [...new Set(drawers.map((drawer) => drawerValue(drawer, key)).filter((value): value is string => Boolean(value)))];
-    return values.length > 1 ? [{ key, label, values: values.sort((a, b) => a.localeCompare(b)) }] : [];
+    const values = [...new Set(drawers.map((drawer) => optionValue(drawer, key)))];
+    if (values.length < 2) return [];
+    const rank = (value: string) => (value === NOT_SET ? 99 : ORDER[key]?.indexOf(value) ?? 50);
+    return [{ key, label, values: values.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)) }];
+  });
+}
+
+/** Options every drawer shares, shown once as the product's details. */
+export function sharedDetails(product: StorefrontProduct, drawers: StorefrontProduct[]) {
+  const varying = new Set(drawerDimensions(drawers.length ? drawers : [product]).map((dimension) => dimension.key));
+  return DRAWER_DIMENSIONS.flatMap(({ key, label }) => {
+    const value = drawerValue(product, key);
+    return value && !varying.has(key) ? [{ key, label, value, text: choiceLabel(key, value) }] : [];
   });
 }
 
@@ -249,9 +287,9 @@ export function drawerDimensions(drawers: StorefrontProduct[]) {
  * keeps as many of the current drawer's other options as possible, then the lower price.
  */
 export function drawerFor(drawers: StorefrontProduct[], current: StorefrontProduct, key: DrawerDimension, value: string) {
-  const candidates = drawers.filter((drawer) => drawerValue(drawer, key) === value);
+  const candidates = drawers.filter((drawer) => optionValue(drawer, key) === value);
   const score = (drawer: StorefrontProduct) => DRAWER_DIMENSIONS
-    .filter((dimension) => dimension.key !== key && drawerValue(drawer, dimension.key) === drawerValue(current, dimension.key)).length;
+    .filter((dimension) => dimension.key !== key && optionValue(drawer, dimension.key) === optionValue(current, dimension.key)).length;
   return candidates.sort((a, b) => score(b) - score(a) || a.retail_price - b.retail_price)[0] ?? null;
 }
 
@@ -266,8 +304,7 @@ export function drawerTitle(product: StorefrontProduct, drawers: StorefrontProdu
   }).filter(Boolean).join(' · ');
 }
 
-/** True when every drawer has a value for every option that varies, so option chips reach all of them. */
+/** True when the drawers differ on at least one option, so option choices can reach all of them. */
 export function drawersComplete(drawers: StorefrontProduct[]) {
-  const dimensions = drawerDimensions(drawers);
-  return dimensions.length > 0 && drawers.every((drawer) => dimensions.every(({ key }) => drawerValue(drawer, key) !== null));
+  return drawerDimensions(drawers).length > 0;
 }

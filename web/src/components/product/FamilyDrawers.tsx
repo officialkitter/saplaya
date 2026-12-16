@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { useGlobalMarket } from '@/lib/global-market';
 import { harvestedWithinDay } from '@/lib/product-card';
-import { drawerDimensions, drawerTitle, drawerValue, drawerValueLabel, type DrawerDimension } from '@/lib/product-variants';
+import { choiceLabel, drawerDimensions, drawerTitle, optionValue, type DrawerDimension } from '@/lib/product-variants';
 import type { StorefrontProduct } from '@/lib/storefront-contract';
 import { ColorDot } from './ColorDot';
 import { ProductCard } from './ProductCard';
@@ -15,7 +15,7 @@ export function FamilyDrawers({ drawers }: { drawers: StorefrontProduct[] }) {
   const dimensions = useMemo(() => drawerDimensions(drawers), [drawers]);
   const [chosen, setChosen] = useState<Partial<Record<DrawerDimension, string>>>({});
   const [now] = useState(() => Date.now());
-  const shown = drawers.filter((drawer) => Object.entries(chosen).every(([key, value]) => drawerValue(drawer, key as DrawerDimension) === value));
+  const shown = drawers.filter((drawer) => Object.entries(chosen).every(([key, value]) => optionValue(drawer, key as DrawerDimension) === value));
   const filtered = Object.keys(chosen).length > 0;
   const cheapest = shown.reduce<StorefrontProduct | null>((best, drawer) => (!best || drawer.retail_price < best.retail_price ? drawer : best), null);
 
@@ -41,7 +41,7 @@ export function FamilyDrawers({ drawers }: { drawers: StorefrontProduct[] }) {
                       })}
                       className={`inline-flex min-h-10 items-center rounded-full border-2 px-4 text-sm font-extrabold transition ${active ? 'border-leaf bg-leaf text-white' : 'border-line bg-white text-ink hover:border-leaf'}`}
                     >
-                      {dimension.key === 'color' && <ColorDot color={value} />}{drawerValueLabel(dimension.key, value)}
+                      {dimension.key === 'color' && <ColorDot color={value} />}{choiceLabel(dimension.key, value)}
                     </button>
                   );
                 })}

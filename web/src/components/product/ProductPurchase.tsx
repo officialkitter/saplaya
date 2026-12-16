@@ -9,12 +9,11 @@ import { marketHref } from '@/lib/market-brand';
 import {
   MIN_LINE_TOTAL_TZS,
   PACKAGES,
+  choiceLabel,
   drawerDimensions,
   drawerFor,
-  drawerTitle,
-  drawersComplete,
-  drawerValue,
-  drawerValueLabel,
+  optionValue,
+  sharedDetails,
   minimumQty,
   packChoices,
   packagedPrice,
@@ -58,12 +57,8 @@ export function ProductPurchase({ product, grades, rating }: {
   // Start at the minimum order when the chosen pack is smaller than it.
   const [packs, setPacks] = useState(() => (minimum > firstAllowed.qty ? Math.ceil(minimum / firstAllowed.qty) : 1));
   const family = product.variant?.family ?? null;
-  const complete = useMemo(() => drawersComplete(grades), [grades]);
-  const dimensions = useMemo(() => (family && complete ? drawerDimensions(grades) : []), [complete, family, grades]);
-  const facts = [
-    product.variant?.cultivation ? drawerValueLabel('cultivation', product.variant.cultivation) : null,
-    product.variant?.condition ? drawerValueLabel('condition', product.variant.condition) : null,
-  ].filter(Boolean).join(' · ');
+  const dimensions = useMemo(() => (family ? drawerDimensions(grades) : []), [family, grades]);
+  const details = useMemo(() => sharedDetails(product, family ? grades : [product]), [family, grades, product]);
   const [pkg, setPkg] = useState<PackageId>('essential');
   const [added, setAdded] = useState<number | null>(null);
 
@@ -91,7 +86,7 @@ export function ProductPurchase({ product, grades, rating }: {
         {product.category}
       </Link>
       <h1 className="mt-1 font-display text-2xl font-extrabold text-ink sm:text-3xl">{product.name}</h1>
-      {optionLabel(product) && (
+      {optionLabel(product) && dimensions.length === 0 && (
         <p className="mt-1 flex items-center text-base font-bold text-ink-soft">
           <ColorDot color={product.variant?.color} />{optionLabel(product)}
         </p>
@@ -115,83 +110,74 @@ export function ProductPurchase({ product, grades, rating }: {
         <span className="ml-1 font-sans text-base font-semibold text-ink-mute">/ {product.unit}</span>
       </p>
       <p className="flex items-center gap-2 text-xs font-bold text-ink-mute">{theme.label} price {pkg !== 'essential' && <PackageLevelBadge level={pkg} size="sm" />}</p>
-      {(facts || minimum > 0) && (
+      {minimum > 0 && (
         <p className="mt-2 flex flex-wrap gap-2 text-xs font-extrabold">
-          {facts && <span className="rounded-full bg-leaf-soft px-3 py-1 text-leaf-deep">{facts}</span>}
           {minimum > 0 && <span className="rounded-full bg-sun-soft px-3 py-1 text-ink">Minimum order {formatQty(minimum)} {product.unit}</span>}
         </p>
       )}
 
-      {dimensions.map((dimension) => {
-        const currentValue = drawerValue(product, dimension.key);
-        return (
-          <fieldset key={dimension.key} className="mt-6">
-            <legend className="text-sm font-extrabold text-ink">{dimension.label}</legend>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {dimension.values.map((value) => {
-                const target = drawerFor(grades, product, dimension.key, value);
-                const label = drawerValueLabel(dimension.key, value);
-                const dot = dimension.key === 'color' ? <ColorDot color={value} /> : null;
-                if (value === currentValue) {
-                  return <span key={value} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{dot}{label}</span>;
-                }
-                return target ? (
-                  <Link key={value} href={`/products/${encodeURIComponent(target.id)}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink hover:border-leaf">
-                    {dot}{label}
-                    <span className="ml-2 font-semibold text-ink-mute">{formatPrice(target.retail_price)}</span>
-                  </Link>
-                ) : null;
-              })}
+      {(dimensions.length > 0 || (!family && grades.length > 1)) && (
+        <section aria-labelledby="options-title" className="mt-6 rounded-2xl border-2 border-line bg-white p-4">
+          <h2 id="options-title" className="text-sm font-extrabold text-ink">Choose your options</h2>
+          <div className="mt-1 divide-y divide-line">
+            {dimensions.map((dimension) => {
+              const currentValue = optionValue(product, dimension.key);
+              return (
+                <fieldset key={dimension.key} className="grid gap-2 py-3 sm:grid-cols-[7rem_1fr] sm:items-center">
+                  <legend className="sr-only">{dimension.label}</legend>
+                  <span aria-hidden className="text-xs font-extrabold uppercase tracking-wide text-ink-mute">{dimension.label}</span>
+                  <div className="flex flex-wrap gap-2">
+                    {dimension.values.map((value) => {
+                      const target = drawerFor(grades, product, dimension.key, value);
+                      const label = choiceLabel(dimension.key, value);
+                      const dot = dimension.key === 'color' ? <ColorDot color={value} /> : null;
+                      if (value === currentValue) {
+                        return <span key={value} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{dot}{label}</span>;
+                      }
+                      return target ? (
+                        <Link key={value} href={`/products/${encodeURIComponent(target.id)}`} aria-label={`${dimension.label}: ${label}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink transition hover:border-leaf hover:bg-leaf-soft">
+                          {dot}{label}
+                        </Link>
+                      ) : null;
+                    })}
+                  </div>
+                </fieldset>
+              );
+            })}
+            {!family && grades.length > 1 && (
+              <fieldset className="grid gap-2 py-3 sm:grid-cols-[7rem_1fr] sm:items-center">
+                <legend className="sr-only">Grade</legend>
+                <span aria-hidden className="text-xs font-extrabold uppercase tracking-wide text-ink-mute">Grade</span>
+                <div className="flex flex-wrap gap-2">
+                  {grades.map((option) => {
+                    const label = productGrade(option) ?? 'Standard';
+                    return option.id === product.id ? (
+                      <span key={option.id} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">{label}</span>
+                    ) : (
+                      <Link key={option.id} href={`/products/${encodeURIComponent(option.id)}`} aria-label={`Grade ${label}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink hover:border-leaf">{label}</Link>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+          </div>
+          {product.variant?.family && grades.length > 1 && (
+            <Link href={`/products/family/${encodeURIComponent(product.variant.family.id)}`} className="mt-2 inline-block text-sm font-bold text-leaf-deep underline">
+              Compare all {grades.length} options side by side
+            </Link>
+          )}
+        </section>
+      )}
+
+      {details.length > 0 && (
+        <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {details.map((detail) => (
+            <div key={detail.key} className="rounded-xl bg-milk px-3 py-2">
+              <dt className="text-[11px] font-extrabold uppercase tracking-wide text-ink-mute">{detail.label}</dt>
+              <dd className="flex items-center text-sm font-extrabold text-ink">{detail.key === 'color' && <ColorDot color={detail.value} />}{detail.text}</dd>
             </div>
-          </fieldset>
-        );
-      })}
-
-      {family && !complete && grades.length > 1 && (
-        <fieldset className="mt-6">
-          <legend className="text-sm font-extrabold text-ink">Options</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {grades.map((option) => {
-              const label = drawerTitle(option, grades) || optionLabel(option) || `per ${option.unit}`;
-              return option.id === product.id ? (
-                <span key={option.id} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white"><ColorDot color={option.variant?.color} />{label}</span>
-              ) : (
-                <Link key={option.id} href={`/products/${encodeURIComponent(option.id)}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink hover:border-leaf">
-                  <ColorDot color={option.variant?.color} />{label}
-                  <span className="ml-2 font-semibold text-ink-mute">{formatPrice(option.retail_price)} / {option.unit}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
-
-      {!family && grades.length > 1 && (
-        <fieldset className="mt-6">
-          <legend className="text-sm font-extrabold text-ink">Grade</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {grades.map((option) => {
-              const label = productGrade(option) ?? 'Standard';
-              const active = option.id === product.id;
-              return active ? (
-                <span key={option.id} aria-current="true" className="inline-flex min-h-10 items-center rounded-full border-2 border-leaf bg-leaf px-4 text-sm font-extrabold text-white">
-                  Grade {label}
-                </span>
-              ) : (
-                <Link key={option.id} href={`/products/${encodeURIComponent(option.id)}`} className="inline-flex min-h-10 items-center rounded-full border-2 border-line bg-white px-4 text-sm font-extrabold text-ink hover:border-leaf">
-                  Grade {label}
-                  <span className="ml-2 font-semibold text-ink-mute">{formatPrice(option.retail_price)}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </fieldset>
-      )}
-      {grades.length <= 1 && grade && <p className="mt-4 text-sm font-bold text-ink-soft">Grade {grade}</p>}
-      {product.variant?.family && grades.length > 1 && (
-        <Link href={`/products/family/${encodeURIComponent(product.variant.family.id)}`} className="mt-3 inline-block text-sm font-bold text-leaf-deep underline">
-          Compare all {grades.length} {product.variant.family.name.toLocaleLowerCase('en')} options
-        </Link>
+          ))}
+        </dl>
       )}
 
       <fieldset className="mt-6">

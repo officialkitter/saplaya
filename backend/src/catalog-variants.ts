@@ -11,6 +11,8 @@ export const GRADE_IDS = ['A', 'B', 'C'] as const;
 export const SIZE_CLASS_IDS = ['small', 'medium', 'large'] as const;
 export const CULTIVATION_IDS = ['organic', 'conventional'] as const;
 export const CONDITION_IDS = ['fresh', 'dried'] as const;
+/** How ripe fruit is when it leaves the farm. */
+export const RIPENESS_IDS = ['ripe', 'ready_soon', 'green'] as const;
 export const PACK_KINDS = ['piece', 'bundle', 'weight'] as const;
 export const COLOR_IDS = ['red', 'green', 'yellow', 'orange', 'purple', 'white', 'black', 'brown', 'mixed'] as const;
 
@@ -21,7 +23,7 @@ export const packOptionSchema = z.object({
 });
 export type PackOption = z.infer<typeof packOptionSchema>;
 
-export const VARIANT_COLUMNS = 'id, price_approved, family_id, color, variety, tier, grade, origin, size_class, cultivation, condition, min_order_qty, pack_options';
+export const VARIANT_COLUMNS = 'id, price_approved, family_id, color, variety, tier, grade, origin, size_class, cultivation, condition, ripeness, min_order_qty, pack_options';
 
 export type CatalogVariantRow = {
   id: string;
@@ -35,6 +37,7 @@ export type CatalogVariantRow = {
   size_class: string | null;
   cultivation: string | null;
   condition: string | null;
+  ripeness?: string | null;
   min_order_qty: number | string | null;
   pack_options: unknown;
 };
@@ -53,6 +56,7 @@ export type PublicVariant = {
   size_class: string | null;
   cultivation: string | null;
   condition: string | null;
+  ripeness?: string | null;
   min_order_qty: number | null;
   packs: PackOption[];
 };
@@ -88,25 +92,28 @@ export function publicVariant(row: CatalogVariantRow | null | undefined, family:
     size_class: row.size_class ?? null,
     cultivation: row.cultivation ?? null,
     condition: row.condition ?? null,
+    ripeness: row.ripeness ?? null,
     min_order_qty: minimumOf(row),
     packs: parsePackOptions(row.pack_options),
   };
   variant.label = variantLabel(variant);
   const empty = !variant.family && !variant.variety && !variant.tier && !variant.grade && !variant.origin
-    && !variant.size_class && !variant.cultivation && !variant.condition && variant.min_order_qty === null && !variant.packs.length;
+    && !variant.size_class && !variant.cultivation && !variant.condition && !variant.ripeness && variant.min_order_qty === null && !variant.packs.length;
   return empty ? null : variant;
 }
 
 const TITLE: Record<string, string> = {
   essential: 'Essential', classic: 'Classic', premium: 'Premium', small: 'Small', medium: 'Medium', large: 'Large',
+  ripe: 'Ripe', ready_soon: 'Ripens in 2-3 days', green: 'Green for cooking',
 };
 const capital = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
 /** "Red · Ripe · Premium · Grade A · Large · From Bukoba", in a fixed order. */
-export function variantLabel(variant: Pick<PublicVariant, 'color' | 'variety' | 'tier' | 'grade' | 'size_class' | 'origin'>): string {
+export function variantLabel(variant: Pick<PublicVariant, 'color' | 'variety' | 'tier' | 'grade' | 'size_class' | 'origin'> & { ripeness?: string | null }): string {
   return [
     variant.color ? capital(variant.color) : null,
     variant.variety,
+    variant.ripeness ? TITLE[variant.ripeness] ?? capital(variant.ripeness) : null,
     variant.tier ? TITLE[variant.tier] ?? capital(variant.tier) : null,
     variant.grade ? `Grade ${variant.grade}` : null,
     variant.size_class ? TITLE[variant.size_class] ?? capital(variant.size_class) : null,
@@ -177,6 +184,7 @@ export const variantUpdateSchema = z.object({
   size_class: z.enum(SIZE_CLASS_IDS).nullable(),
   cultivation: z.enum(CULTIVATION_IDS).nullable(),
   condition: z.enum(CONDITION_IDS).nullable(),
+  ripeness: z.enum(RIPENESS_IDS).nullable().optional(),
   min_order_qty: z.number().positive().max(10000).nullable(),
   pack_options: z.array(packOptionSchema).max(8).nullable()
     .refine((packs) => !packs || new Set(packs.map((pack) => pack.qty)).size === packs.length, 'Each pack size must be different.'),

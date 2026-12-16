@@ -137,7 +137,8 @@ const createAdminStore: StateCreator<DB> = (set) => {
       wholesaleMinDefault: 10,
       tierPricePercentages: { wholesale: 70, bulk: 65, mega_bulk: 55 },
       packagePercentages: { classic: 5, premium: 12 },
-      emergencyDelivery: { baseFee: 5000, perKm: 800, perKg: 100, minFee: 5000 },
+      emergencyDelivery: { baseFee: 30000, perKm: 2500, perKg: 500, minFee: 35000 },
+      customDelivery: { baseFee: 10000, perKm: 1000, perKg: 150, minFee: 12000 },
       deliveryOptionFees: {
         morning: 0, evening: 0,
         '12h': null, '24h': null, '48h': null, '72h': null, '7d': null, '10d': null, '14d': null,
@@ -429,6 +430,12 @@ const createAdminStore: StateCreator<DB> = (set) => {
             per_km: settings.emergencyDelivery.perKm,
             per_kg: settings.emergencyDelivery.perKg,
             min_fee: settings.emergencyDelivery.minFee,
+          },
+          custom_delivery: {
+            base_fee: settings.customDelivery.baseFee,
+            per_km: settings.customDelivery.perKm,
+            per_kg: settings.customDelivery.perKg,
+            min_fee: settings.customDelivery.minFee,
           },
         }),
       });

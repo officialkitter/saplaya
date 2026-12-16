@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  familyMatchesQuery, minimumProblem, parsePackOptions, publicVariant, tierMinimumsFrom, variantUpdateSchema,
+  familyMatchesQuery, minimumProblem, parsePackOptions, publicVariant, tierMinimumsFrom, variantLabel, variantUpdateSchema,
 } from '../src/catalog-variants.js';
 
 const row = {
@@ -69,10 +69,25 @@ test('drawer settings reject repeated pack sizes and unknown grades', () => {
 });
 
 test('shoppers see only the family name, with options in a short label', async () => {
-  const { displayName, variantLabel } = await import('../src/catalog-variants.js');
+  const { displayName } = await import('../src/catalog-variants.js');
   const variant = publicVariant({ ...row, variety: null, color: 'red', tier: 'premium', grade: 'A', origin: 'Bukoba' }, { id: 'f1', name: 'Apple', local_name: 'Tufaha' });
   assert.equal(displayName('Apple, Red - Grade A', variant), 'Apple');
   assert.equal(variant?.label, 'Red · Premium · Grade A · From Bukoba');
   assert.equal(displayName('Basil', null), 'Basil');
   assert.equal(variantLabel({ color: 'mixed', variety: 'Ripe', tier: null, grade: null, size_class: 'large', origin: null }), 'Mixed · Ripe · Large');
+});
+
+test('custom delivery slots run 07:00 to 19:00 Tanzania time, two hours to seven days ahead', async () => {
+  const { customSlotProblem } = await import('../src/delivery-time.js');
+  const now = new Date('2026-12-17T06:00:00Z'); // 09:00 in Dar es Salaam
+  assert.equal(customSlotProblem('2026-12-17T09:00:00Z', now), null); // 12:00 local
+  assert.match(customSlotProblem('2026-12-17T07:00:00Z', now) ?? '', /two hours/); // 10:00, too soon
+  assert.match(customSlotProblem('2026-12-17T17:00:00Z', now) ?? '', /07:00 to 19:00/); // 20:00 local
+  assert.match(customSlotProblem('2026-12-17T09:15:00Z', now) ?? '', /half hour/);
+  assert.match(customSlotProblem('2026-12-30T09:00:00Z', now) ?? '', /seven days/);
+  assert.match(customSlotProblem(undefined, now) ?? '', /Choose the time/);
+});
+
+test('ripeness is part of the option label', () => {
+  assert.equal(variantLabel({ color: null, variety: 'Malindi', tier: null, grade: 'A', size_class: null, origin: null, ripeness: 'ripe' }), 'Malindi · Ripe · Grade A');
 });

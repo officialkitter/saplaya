@@ -31,6 +31,7 @@ export type ProductVariant = {
   size_class: 'small' | 'medium' | 'large' | null;
   cultivation: 'organic' | 'conventional' | null;
   condition: 'fresh' | 'dried' | null;
+  ripeness?: 'ripe' | 'ready_soon' | 'green' | null;
   min_order_qty: number | null;
   packs: { label: string; qty: number; kind: 'piece' | 'bundle' | 'weight' }[];
 };

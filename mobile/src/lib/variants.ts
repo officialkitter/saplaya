@@ -6,8 +6,9 @@ export function minimumQty(product: Pick<Product, 'variant'>): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
-type Dimension = 'color' | 'variety' | 'tier' | 'grade' | 'size_class' | 'origin' | 'cultivation' | 'condition';
-const DIMENSIONS: Dimension[] = ['color', 'variety', 'tier', 'grade', 'size_class', 'origin', 'cultivation', 'condition'];
+type Dimension = 'variety' | 'color' | 'tier' | 'grade' | 'origin' | 'size_class' | 'cultivation' | 'condition' | 'ripeness';
+const DIMENSIONS: Dimension[] = ['variety', 'color', 'tier', 'grade', 'origin', 'size_class', 'cultivation', 'condition', 'ripeness'];
+const RIPENESS: Record<string, string> = { ripe: 'Ripe, ready to eat', ready_soon: 'Ripens in 2-3 days', green: 'Green, for cooking' };
 const LABELS: Record<string, string> = {
   essential: 'Essential', classic: 'Classic', premium: 'Premium', small: 'Small', medium: 'Medium', large: 'Large',
   organic: 'Organic', conventional: 'Conventional', fresh: 'Fresh', dried: 'Dried',
@@ -36,7 +37,10 @@ function valueOf(product: Product, key: Dimension): string | null {
 }
 
 function label(key: Dimension, value: string) {
-  return key === 'grade' ? `Grade ${value}` : LABELS[value] ?? value;
+  if (key === 'grade') return `Grade ${value}`;
+  if (key === 'ripeness') return RIPENESS[value] ?? value;
+  if (key === 'origin') return `From ${value}`;
+  return LABELS[value] ?? value;
 }
 
 /** "Red · Grade A": the options that tell this listing apart from the others in its family. */

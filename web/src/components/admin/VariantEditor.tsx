@@ -20,6 +20,7 @@ export type VariantFields = {
   size_class?: 'small' | 'medium' | 'large' | null;
   cultivation?: 'organic' | 'conventional' | null;
   condition?: 'fresh' | 'dried' | null;
+  ripeness?: 'ripe' | 'ready_soon' | 'green' | null;
   min_order_qty?: number | string | null;
   pack_options?: { label: string; qty: number; kind: 'piece' | 'bundle' | 'weight' }[] | null;
 };
@@ -45,7 +46,7 @@ export function VariantEditor({ item, onClose, onSaved }: {
   const [tiers, setTiers] = useState<Tiers>({});
   const [familyId, setFamilyId] = useState('');
   const [newFamily, setNewFamily] = useState({ name: '', local_name: '' });
-  const [fields, setFields] = useState({ color: '', variety: '', tier: '', grade: '', origin: '', size_class: '', cultivation: '', condition: '', min_order_qty: '' });
+  const [fields, setFields] = useState({ color: '', variety: '', tier: '', grade: '', origin: '', size_class: '', cultivation: '', condition: '', ripeness: '', min_order_qty: '' });
   const [packs, setPacks] = useState<Pack[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -62,6 +63,7 @@ export function VariantEditor({ item, onClose, onSaved }: {
       size_class: item.size_class ?? '',
       cultivation: item.cultivation ?? '',
       condition: item.condition ?? '',
+      ripeness: item.ripeness ?? '',
       min_order_qty: item.min_order_qty == null ? '' : String(item.min_order_qty),
     });
     setPacks((item.pack_options ?? []).map((pack) => ({ label: pack.label, qty: String(pack.qty), kind: pack.kind })));
@@ -112,6 +114,7 @@ export function VariantEditor({ item, onClose, onSaved }: {
         size_class: (blank(fields.size_class) as VariantFields['size_class']) ?? null,
         cultivation: (blank(fields.cultivation) as VariantFields['cultivation']) ?? null,
         condition: (blank(fields.condition) as VariantFields['condition']) ?? null,
+        ripeness: (blank(fields.ripeness) as VariantFields['ripeness']) ?? null,
         min_order_qty: minimum,
         pack_options: packOptions.length ? packOptions : null,
       };
@@ -170,7 +173,7 @@ export function VariantEditor({ item, onClose, onSaved }: {
               <option value="">Not set</option><option value="red">Red</option><option value="green">Green</option><option value="yellow">Yellow</option><option value="orange">Orange</option><option value="purple">Purple</option><option value="white">White</option><option value="black">Black</option><option value="brown">Brown</option><option value="mixed">Mixed colours</option>
             </Select>
           </Field>
-          <Field label="Variety"><Input value={fields.variety} onChange={set('variety')} placeholder="Gala" maxLength={40} /></Field>
+          <Field label="Type" hint="The variety shoppers choose, such as Gala or Mshale."><Input value={fields.variety} onChange={set('variety')} placeholder="Gala" maxLength={40} /></Field>
           <Field label="Class">
             <Select value={fields.tier} onChange={set('tier')}>
               <option value="">Not set</option><option value="essential">Essential</option><option value="classic">Classic</option><option value="premium">Premium</option>
@@ -195,6 +198,11 @@ export function VariantEditor({ item, onClose, onSaved }: {
           <Field label="State">
             <Select value={fields.condition} onChange={set('condition')}>
               <option value="">Not set</option><option value="fresh">Fresh</option><option value="dried">Dried</option>
+            </Select>
+          </Field>
+          <Field label="Ripeness">
+            <Select value={fields.ripeness} onChange={set('ripeness')}>
+              <option value="">Not set</option><option value="ripe">Ripe, ready to eat</option><option value="ready_soon">Ripens in 2-3 days</option><option value="green">Green, for cooking</option>
             </Select>
           </Field>
           <Field label={`Minimum order (${item.unit})`} hint="Leave empty for no minimum.">

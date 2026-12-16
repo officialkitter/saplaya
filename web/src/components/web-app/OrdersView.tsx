@@ -1,6 +1,7 @@
 'use client';
 
 import { labeledName } from '@/lib/product-variants';
+import { customSlotLabel } from '@/lib/delivery-time';
 import { AnimatePresence, motion } from 'framer-motion';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -26,6 +27,7 @@ type Order = {
   delivery_fee: number;
   created_at: string;
   delivery_window: string | null;
+  requested_delivery_at?: string | null;
   payment_method: string | null;
   order_items: { product_id?: string; qty: number; unit_price: number; products: { name: string; unit: string } | null }[];
 };
@@ -87,7 +89,7 @@ function OrderCard({ order, options, onReorder }: { order: Order; options: Deliv
         <div>
           <p className="font-mono text-xs font-bold text-ink-mute">#{order.id.slice(0, 8)}</p>
           <p className="mt-0.5 text-sm text-ink-soft">{new Date(order.created_at).toLocaleString()}</p>
-          <p className="text-sm text-ink-soft">{windowLabel(order.delivery_window, options)} · {order.payment_method === 'cash_on_delivery' ? 'Payment on delivery' : 'Online payment'}</p>
+          <p className="text-sm text-ink-soft">{order.delivery_window === 'custom' ? `Custom delivery · ${customSlotLabel(order.requested_delivery_at)}` : windowLabel(order.delivery_window, options)} · {order.payment_method === 'cash_on_delivery' ? 'Payment on delivery' : 'Online payment'}</p>
         </div>
         <span className={cn('rounded-full px-3 py-1.5 text-sm font-extrabold', STATUS_PILL[order.status] ?? 'bg-leaf-soft text-leaf-deep')}>{STATUS[order.status] ?? order.status}</span>
       </div>

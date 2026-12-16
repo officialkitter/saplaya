@@ -112,15 +112,16 @@ function SettingsPage() {
   useEffect(() => setF({ ...saved }), [saved]);
 
   const num = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: Number(e.target.value) }));
-  const setEmergency = (key: keyof typeof f.emergencyDelivery, value: string) => {
-    setF((previous) => ({ ...previous, emergencyDelivery: { ...previous.emergencyDelivery, [key]: Number(value) } }));
+  const setRate = (kind: 'emergencyDelivery' | 'customDelivery', key: keyof typeof f.emergencyDelivery, value: string) => {
+    setF((previous) => ({ ...previous, [kind]: { ...previous[kind], [key]: Number(value) } }));
   };
-  const emergencyExample = (km: number, kg: number) => {
-    const rates = f.emergencyDelivery;
+  const setEmergency = (key: keyof typeof f.emergencyDelivery, value: string) => setRate('emergencyDelivery', key, value);
+  const setCustom = (key: keyof typeof f.customDelivery, value: string) => setRate('customDelivery', key, value);
+  const rateExample = (rates: typeof f.emergencyDelivery, km: number, kg: number) => {
     const raw = Math.max(rates.baseFee + rates.perKm * km + rates.perKg * kg, rates.minFee);
     return Math.ceil(raw / 500) * 500;
   };
-  const setDeliveryFee = (eta: Exclude<DeliveryEta, 'emergency'>, value: string) => {
+  const setDeliveryFee = (eta: Exclude<DeliveryEta, 'emergency' | 'custom'>, value: string) => {
     const fee = value === '' ? null : Number(value);
     setF((previous) => ({
       ...previous,
@@ -146,6 +147,7 @@ function SettingsPage() {
     && Object.values(f.tierPricePercentages).every((percent) => Number.isFinite(percent) && percent >= 1 && percent <= 99)
     && Object.values(f.packagePercentages).every((percent) => Number.isInteger(percent) && percent >= 0 && percent <= 100)
     && Object.values(f.emergencyDelivery).every((amount) => Number.isSafeInteger(amount) && amount >= 0)
+    && Object.values(f.customDelivery).every((amount) => Number.isSafeInteger(amount) && amount >= 0)
     && Object.values(f.deliveryOptionFees).every((price) => price === null || (Number.isSafeInteger(price) && price >= 0));
 
   async function save() {
@@ -236,7 +238,7 @@ function SettingsPage() {
 
         <Panel title="Bulk delivery timeframes" subtitle="Configure timeframes for bulk and mega-bulk orders.">
           <div className="grid gap-4 sm:grid-cols-2">
-            {DELIVERY_ETAS.flatMap((option) => (option.value === 'morning' || option.value === 'evening' || option.value === 'emergency' ? [] : [{ ...option, value: option.value }])).map((option) => (
+            {DELIVERY_ETAS.flatMap((option) => (option.value === 'morning' || option.value === 'evening' || option.value === 'emergency' || option.value === 'custom' ? [] : [{ ...option, value: option.value }])).map((option) => (
               <Field key={option.value} label={`${option.title} surcharge`}>
                 <CurrencyInput
                   min={0}
@@ -252,7 +254,7 @@ function SettingsPage() {
           </div>
         </Panel>
 
-        <Panel title="Emergency delivery" subtitle="Any time, outside the morning and evening windows. Shoppers see only the total for their basket; these rates stay private.">
+        <Panel title="Emergency delivery" subtitle="24 hours a day, a dedicated rider and extra care. Keep it the dearest option. Shoppers see only the total for their basket; these rates stay private.">
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Base charge"><CurrencyInput min={0} value={f.emergencyDelivery.baseFee} onValueChange={(value) => setEmergency('baseFee', value)} /></Field>
             <Field label="Per kilometre"><CurrencyInput min={0} value={f.emergencyDelivery.perKm} onValueChange={(value) => setEmergency('perKm', value)} /></Field>
@@ -260,10 +262,28 @@ function SettingsPage() {
             <Field label="Minimum charge"><CurrencyInput min={0} value={f.emergencyDelivery.minFee} onValueChange={(value) => setEmergency('minFee', value)} /></Field>
           </div>
           <p className="mt-4 rounded-xl border-2 border-sun bg-sun-soft p-3 text-sm text-ink">
-            Examples, rounded up to the next TZS 500: 3 km with 5 kg is <strong>{formatPrice(emergencyExample(3, 5))}</strong>; 10 km with 40 kg is <strong>{formatPrice(emergencyExample(10, 40))}</strong>.
+            Examples, rounded up to the next TZS 500: 3 km with 5 kg is <strong>{formatPrice(rateExample(f.emergencyDelivery, 3, 5))}</strong>; 10 km with 40 kg is <strong>{formatPrice(rateExample(f.emergencyDelivery, 10, 40))}</strong>.
           </p>
           <div className="mt-6 flex justify-end">
             <Button icon={<Save size={20} />} disabled={!valid || saving} onClick={() => { void save(); }}>{saving ? 'Saving…' : 'Save emergency rates'}</Button>
+          </div>
+        </Panel>
+
+        <Panel title="Custom time delivery" subtitle="The shopper picks a half hour between 07:00 and 19:00, at least two hours ahead. Priced between the windows and emergency; rates stay private.">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Base charge"><CurrencyInput min={0} value={f.customDelivery.baseFee} onValueChange={(value) => setCustom('baseFee', value)} /></Field>
+            <Field label="Per kilometre"><CurrencyInput min={0} value={f.customDelivery.perKm} onValueChange={(value) => setCustom('perKm', value)} /></Field>
+            <Field label="Per kg of load" hint="Pieces, heads, bunches and packs count as an estimated weight."><CurrencyInput min={0} value={f.customDelivery.perKg} onValueChange={(value) => setCustom('perKg', value)} /></Field>
+            <Field label="Minimum charge"><CurrencyInput min={0} value={f.customDelivery.minFee} onValueChange={(value) => setCustom('minFee', value)} /></Field>
+          </div>
+          <p className="mt-4 rounded-xl border-2 border-leaf bg-leaf-soft p-3 text-sm text-ink">
+            Examples: 3 km with 5 kg is <strong>{formatPrice(rateExample(f.customDelivery, 3, 5))}</strong> (emergency {formatPrice(rateExample(f.emergencyDelivery, 3, 5))}); 10 km with 40 kg is <strong>{formatPrice(rateExample(f.customDelivery, 10, 40))}</strong>.
+          </p>
+          {rateExample(f.customDelivery, 3, 5) >= rateExample(f.emergencyDelivery, 3, 5) && (
+            <p className="mt-2 text-sm font-bold text-red-700">Custom delivery should cost less than emergency delivery.</p>
+          )}
+          <div className="mt-6 flex justify-end">
+            <Button icon={<Save size={20} />} disabled={!valid || saving} onClick={() => { void save(); }}>{saving ? 'Saving…' : 'Save custom rates'}</Button>
           </div>
         </Panel>
 

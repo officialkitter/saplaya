@@ -184,9 +184,10 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
         customerName: text(order.customer_name, 'Customer'),
         customerPhone: text(order.customer_phone),
         deliveryFee: number(relatedOrder?.delivery_fee),
-        deliveryWindow: ['morning', 'evening', 'emergency', '12h', '24h', '48h', '72h', '7d', '10d', '14d'].includes(String(relatedOrder?.delivery_window))
+        deliveryWindow: ['morning', 'evening', 'custom', 'emergency', '12h', '24h', '48h', '72h', '7d', '10d', '14d'].includes(String(relatedOrder?.delivery_window))
           ? relatedOrder?.delivery_window as import('./types').DeliveryEta
           : 'morning',
+        requestedDeliveryAt: typeof relatedOrder?.requested_delivery_at === 'string' ? relatedOrder.requested_delivery_at : null,
         paymentMethod: (['cash_on_delivery', 'stripe', 'snippe'] as const).find((method) => method === relatedOrder?.payment_method) ?? 'pesapal',
         area: text(order.area, 'Delivery location'),
         mode: text(relatedOrder?.mode, 'retail') as 'retail' | 'wholesale',
@@ -296,10 +297,16 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
         premium: number((settings.package_percentages as Row | null)?.premium, 12),
       },
       emergencyDelivery: {
-        baseFee: number((settings.emergency_delivery as Row | null)?.base_fee, 5000),
-        perKm: number((settings.emergency_delivery as Row | null)?.per_km, 800),
-        perKg: number((settings.emergency_delivery as Row | null)?.per_kg, 100),
-        minFee: number((settings.emergency_delivery as Row | null)?.min_fee, 5000),
+        baseFee: number((settings.emergency_delivery as Row | null)?.base_fee, 30000),
+        perKm: number((settings.emergency_delivery as Row | null)?.per_km, 2500),
+        perKg: number((settings.emergency_delivery as Row | null)?.per_kg, 500),
+        minFee: number((settings.emergency_delivery as Row | null)?.min_fee, 35000),
+      },
+      customDelivery: {
+        baseFee: number((settings.custom_delivery as Row | null)?.base_fee, 10000),
+        perKm: number((settings.custom_delivery as Row | null)?.per_km, 1000),
+        perKg: number((settings.custom_delivery as Row | null)?.per_kg, 150),
+        minFee: number((settings.custom_delivery as Row | null)?.min_fee, 12000),
       },
       deliveryOptionFees: {
         morning: 0,
