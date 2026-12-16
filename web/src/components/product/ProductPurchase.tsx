@@ -2,16 +2,13 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { Check, Leaf, Minus, Plus, ShoppingBasket, X } from 'lucide-react';
+import { Leaf, Minus, Plus, ShoppingBasket } from 'lucide-react';
 import { useStorefrontCart } from '@/lib/cart';
 import { useGlobalMarket } from '@/lib/global-market';
 import { marketHref } from '@/lib/market-brand';
-import { usePackagePercentages } from '@/lib/packages';
 import {
   MIN_LINE_TOTAL_TZS,
   PACKAGES,
-  PACKAGE_FEATURES,
-  PACKAGE_IDS,
   drawerDimensions,
   drawerFor,
   drawerTitle,
@@ -20,13 +17,14 @@ import {
   drawerValueLabel,
   minimumQty,
   packChoices,
-  packagedUnitPrice,
+  packagedPrice,
   productGrade,
   sizeAllowed,
-  type PackageId, optionLabel } from '@/lib/product-variants';
+  type PackageId, optionLabel, quantityLabel } from '@/lib/product-variants';
 import type { StorefrontProduct } from '@/lib/storefront-contract';
 import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
 import { ColorDot } from './ColorDot';
+import { PackageBuilder, PackageLevelBadge } from './PackageBuilder';
 import { Stars } from './Stars';
 
 function formatQty(qty: number) {
@@ -49,11 +47,12 @@ export function ProductPurchase({ product, grades, rating }: {
 }) {
   const { add, lines, preferredMode, setQuantity } = useStorefrontCart();
   const { formatPrice } = useGlobalMarket();
-  const percentages = usePackagePercentages();
   const sizes = useMemo(() => packChoices(product), [product]);
   const minimum = minimumQty(product);
   const retail = volumePrice(product, 1, 'retail');
-  const firstAllowed = sizes.find((size) => sizeAllowed(size.qty, retail) && size.qty <= product.stock && size.qty >= minimum)
+  // Open on one kilo, litre or piece when it can be bought; else the first size that can.
+  const firstAllowed = sizes.find((size) => size.qty === 1 && sizeAllowed(1, retail) && size.qty <= product.stock && size.qty >= minimum)
+    ?? sizes.find((size) => sizeAllowed(size.qty, retail) && size.qty <= product.stock && size.qty >= minimum)
     ?? sizes.find((size) => sizeAllowed(size.qty, retail) && size.qty <= product.stock) ?? sizes[0];
   const [size, setSize] = useState(firstAllowed.qty);
   // Start at the minimum order when the chosen pack is smaller than it.
@@ -71,7 +70,7 @@ export function ProductPurchase({ product, grades, rating }: {
   const totalQty = Math.round(size * packs * 1000) / 1000;
   const tier = volumeTier(product, totalQty, preferredMode);
   const basePrice = volumePrice(product, totalQty, preferredMode);
-  const unitPrice = basePrice === null ? null : packagedUnitPrice(basePrice, pkg, percentages);
+  const unitPrice = basePrice === null ? null : packagedPrice(product, basePrice, pkg);
   const lineTotal = unitPrice === null ? null : Math.round(unitPrice * totalQty);
   const theme = volumeTheme(tier);
   const inBasket = lines.find((line) => line.product.id === product.id);
@@ -115,7 +114,7 @@ export function ProductPurchase({ product, grades, rating }: {
         {unitPrice === null ? 'Price at checkout' : formatPrice(unitPrice)}
         <span className="ml-1 font-sans text-base font-semibold text-ink-mute">/ {product.unit}</span>
       </p>
-      <p className="text-xs font-bold text-ink-mute">{theme.label} price{pkg !== 'essential' ? ` · ${PACKAGES[pkg].label} package` : ''}</p>
+      <p className="flex items-center gap-2 text-xs font-bold text-ink-mute">{theme.label} price {pkg !== 'essential' && <PackageLevelBadge level={pkg} size="sm" />}</p>
       {(facts || minimum > 0) && (
         <p className="mt-2 flex flex-wrap gap-2 text-xs font-extrabold">
           {facts && <span className="rounded-full bg-leaf-soft px-3 py-1 text-leaf-deep">{facts}</span>}
@@ -218,48 +217,7 @@ export function ProductPurchase({ product, grades, rating }: {
         </div>
       </fieldset>
 
-      <fieldset className="mt-6">
-        <legend className="text-sm font-extrabold text-ink">Package</legend>
-        <div className="mt-2 grid gap-3 sm:grid-cols-3">
-          {PACKAGE_IDS.map((id) => {
-            const option = PACKAGES[id];
-            const active = id === pkg;
-            const optionPrice = basePrice === null ? null : packagedUnitPrice(basePrice, id, percentages);
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setPkg(id)}
-                className={`flex flex-col rounded-2xl border-2 p-3 text-left transition ${active ? 'border-leaf bg-leaf-soft' : 'border-line bg-white hover:border-leaf'}`}
-              >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="font-extrabold text-ink">{option.label}</span>
-                  {id === 'premium' && <span className="rounded-full bg-sun px-2 py-0.5 text-[10px] font-extrabold uppercase text-ink">All included</span>}
-                </span>
-                <span className="text-xs font-semibold text-ink-soft">{option.tagline}</span>
-                <span className="mt-1 text-sm font-extrabold text-leaf-deep">
-                  {optionPrice === null ? '' : `${formatPrice(optionPrice)} / ${product.unit}`}
-                  {percentages[id] ? <span className="ml-1 text-xs font-bold text-ink-mute">+{percentages[id]}%</span> : null}
-                </span>
-                <ul className="mt-2 space-y-1">
-                  {PACKAGE_FEATURES.map((feature) => {
-                    const included = (option.features as readonly string[]).includes(feature.key);
-                    return (
-                      <li key={feature.key} className={`flex items-start gap-1.5 text-xs ${included ? 'font-semibold text-ink' : 'text-ink-mute line-through'}`}>
-                        {included
-                          ? <Check size={13} aria-hidden className="mt-0.5 shrink-0 text-leaf" />
-                          : <X size={13} aria-hidden className="mt-0.5 shrink-0" />}
-                        <span>{feature.label}<span className="sr-only">{included ? ' (included)' : ' (not included)'}</span></span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+      <PackageBuilder product={product} basePrice={basePrice} qty={totalQty} value={pkg} onChange={setPkg} formatPrice={formatPrice} />
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <div className="inline-flex items-center rounded-full border-2 border-line bg-white">
@@ -287,8 +245,8 @@ export function ProductPurchase({ product, grades, rating }: {
           : belowMinimum
             ? `The minimum order is ${formatQty(minimum)} ${product.unit}. Add more packs.`
           : tooSmall
-            ? `Each order line starts from ${formatPrice(MIN_LINE_TOTAL_TZS)}.`
-            : <>{formatQty(totalQty)} {product.unit} · <strong className="text-ink">{lineTotal === null ? 'priced at checkout' : formatPrice(lineTotal)}</strong></>}
+            ? `Each item starts from ${formatPrice(MIN_LINE_TOTAL_TZS)}. Choose a bigger size or more packs.`
+            : <>{quantityLabel(totalQty, product.unit)} · <strong className="text-ink">{lineTotal === null ? 'priced at checkout' : formatPrice(lineTotal)}</strong></>}
       </p>
       {inBasket && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-leaf-soft px-4 py-3 text-sm">

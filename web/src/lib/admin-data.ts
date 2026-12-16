@@ -184,7 +184,7 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
         customerName: text(order.customer_name, 'Customer'),
         customerPhone: text(order.customer_phone),
         deliveryFee: number(relatedOrder?.delivery_fee),
-        deliveryWindow: ['morning', 'evening', '12h', '24h', '48h', '72h', '7d', '10d', '14d'].includes(String(relatedOrder?.delivery_window))
+        deliveryWindow: ['morning', 'evening', 'emergency', '12h', '24h', '48h', '72h', '7d', '10d', '14d'].includes(String(relatedOrder?.delivery_window))
           ? relatedOrder?.delivery_window as import('./types').DeliveryEta
           : 'morning',
         paymentMethod: (['cash_on_delivery', 'stripe', 'snippe'] as const).find((method) => method === relatedOrder?.payment_method) ?? 'pesapal',
@@ -294,6 +294,12 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
       packagePercentages: {
         classic: number((settings.package_percentages as Row | null)?.classic, 5),
         premium: number((settings.package_percentages as Row | null)?.premium, 12),
+      },
+      emergencyDelivery: {
+        baseFee: number((settings.emergency_delivery as Row | null)?.base_fee, 5000),
+        perKm: number((settings.emergency_delivery as Row | null)?.per_km, 800),
+        perKg: number((settings.emergency_delivery as Row | null)?.per_kg, 100),
+        minFee: number((settings.emergency_delivery as Row | null)?.min_fee, 5000),
       },
       deliveryOptionFees: {
         morning: 0,

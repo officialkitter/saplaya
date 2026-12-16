@@ -11,7 +11,7 @@ import CelebrationModal from '../components/CelebrationModal';
 import AssistantLauncher from '../components/AssistantLauncher';
 import type { CartLine } from '../types';
 import ProductImage from '../components/ProductImage';
-import { optionLabel } from '../lib/variants';
+import { MIN_LINE_TOTAL_TZS, optionLabel } from '../lib/variants';
 
 export default function CartScreen({ navigation }: any) {
   const { lines, setQty, subtotal, priceOf, tierOf, mode, baseMode } = useStore();
@@ -80,6 +80,13 @@ export default function CartScreen({ navigation }: any) {
               <Text style={[styles.price, { color: tierTheme.accent }]}>
                 {priceOf(item.product, item.qty) === null ? 'Price confirmed at checkout' : formatPrice((priceOf(item.product, item.qty) ?? 0) * item.qty)}
               </Text>
+              {(() => {
+                const unit = priceOf(item.product, item.qty);
+                const total = unit === null ? null : Math.round(unit * item.qty);
+                return total !== null && total < MIN_LINE_TOTAL_TZS
+                  ? <Text style={styles.short}>Add {formatPrice(MIN_LINE_TOTAL_TZS - total)} more to include this item</Text>
+                  : null;
+              })()}
               <Text style={[styles.tierLabel, { color: volumeTheme(tierOf(item.product, item.qty)).accent }]}>
                 {volumeTierLabel(tierOf(item.product, item.qty))}
               </Text>
@@ -173,6 +180,7 @@ const styles = StyleSheet.create({
   thumb: { width: 84, height: 84, borderRadius: radius.sm, backgroundColor: colors.line },
   name: { fontSize: 17, fontWeight: '800', color: colors.ink },
   option: { fontSize: 13, fontWeight: '700', color: colors.muted },
+  short: { fontSize: 12, fontWeight: '800', color: '#8A6D00', backgroundColor: '#FFF8E1', alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 2 },
   price: { fontSize: 16, fontWeight: '800', color: colors.green, marginTop: 2 },
   tierLabel: { color: colors.green, fontWeight: '800', fontSize: 12, marginTop: 3 },
   bulkTier: { color: colors.bulk },

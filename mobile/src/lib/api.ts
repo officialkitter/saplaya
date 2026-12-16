@@ -90,13 +90,14 @@ export type CheckoutInput = {
   delivery_address?: string;
 };
 
-export type DeliveryEta = 'morning' | 'evening' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
+export type DeliveryEta = 'morning' | 'evening' | 'emergency' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
 export function deliveryWindowLabel(value: string): string {
   if (value === 'morning') return 'Morning (07:00–10:00)';
   if (value === 'evening') return 'Evening (15:00–18:00)';
+  if (value === 'emergency') return 'Emergency (any time)';
   return `Within ${value}`;
 }
-export type DeliveryOption = { value: DeliveryEta; title: string; fee: number };
+export type DeliveryOption = { value: DeliveryEta; title: string; fee: number | null; priced_at_checkout?: boolean };
 export type CheckoutQuote = {
   items: {
     requested_product_id: string;

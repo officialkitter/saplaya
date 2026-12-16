@@ -21,7 +21,7 @@ async function loadFamily(id: string): Promise<StorefrontFamily | null | 'error'
 }
 
 function familyTitle(family: StorefrontFamily['family']) {
-  return family.local_name ? `${family.name} / ${family.local_name}` : family.name;
+  return family.name;
 }
 
 export async function generateMetadata({ params }: FamilyPageProps): Promise<Metadata> {

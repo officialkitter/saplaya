@@ -12,14 +12,14 @@ import { availableDailyDeliveryWindows, dailyDeliveryDay } from '@/lib/delivery-
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { CheckoutAccountBanner } from '@/components/account/CheckoutAccountBanner';
 import { SmartImage } from '@/components/ui/SmartImage';
-import { PACKAGES, PACKAGE_IDS, isPackageId, packagedUnitPrice, type PackageId, optionLabel } from '@/lib/product-variants';
-import { usePackagePercentages } from '@/lib/packages';
+import { MIN_LINE_TOTAL_TZS, PACKAGES, PACKAGE_IDS, isPackageId, lineCounts, packagedPrice, type PackageId, optionLabel } from '@/lib/product-variants';
+import { PackageLevelBadge } from '@/components/product/PackageBuilder';
 import { PaymentPanel } from '@/components/checkout/PaymentPanel';
 import { PushWaiting, type PushPayment } from '@/components/checkout/PushWaiting';
 import { buildPayOptions, maskPhone, tanzanianLocal, type PayOption, type PaymentProviderOption } from '@/lib/payment-options';
 
-type DeliveryEta = 'morning' | 'evening' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
-type DeliveryOption = { value: DeliveryEta; title: string; fee: number };
+type DeliveryEta = 'morning' | 'evening' | 'emergency' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
+type DeliveryOption = { value: DeliveryEta; title: string; fee: number | null; priced_at_checkout?: boolean };
 
 type CheckoutQuote = {
   /** Order mode worked out by the server from the farms that will supply each line. */
@@ -45,7 +45,6 @@ type OrderResult = { order_id: string; amount: number };
 
 export default function CheckoutPage() {
   const { lines, setQuantity, setPackage, clear, mode, preferredMode, setPreferredMode } = useStorefrontCart();
-  const packagePercentages = usePackagePercentages();
   const market = useGlobalMarket();
   const formatTZS = market.formatPrice;
   const [deliveryOptions, setDeliveryOptions] = useState<DeliveryOption[]>([]);
@@ -79,7 +78,7 @@ export default function CheckoutPage() {
     return () => window.clearInterval(timer);
   }, []);
   const dailyWindows = useMemo(() => availableDailyDeliveryWindows(deliveryClock), [deliveryClock]);
-  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) =>
+  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => option.value === 'emergency' ||
     isDailyDelivery ? dailyWindows.includes(option.value as 'morning' | 'evening')
       : option.value !== 'morning' && option.value !== 'evening',
   ), [deliveryOptions, isDailyDelivery, dailyWindows]);
@@ -101,7 +100,13 @@ export default function CheckoutPage() {
   const paymentMethod: 'cash_on_delivery' | 'online' = !selectedPay || selectedPay.kind === 'cash' ? 'cash_on_delivery' : 'online';
   const selectedProviderId: PaymentProviderOption['id'] | undefined = selectedPay && selectedPay.kind !== 'cash' ? selectedPay.providerId : undefined;
   const providerNeedsPhone = selectedPay?.kind === 'mobile_hosted';
-  const items = useMemo(() => lines.map(({ product, qty, pkg }) => ({ product_id: product.id, qty, ...(pkg ? { package: pkg } : {}) })), [lines]);
+  // A guide price per line; lines worth less than TZS 1,000 stay in the basket but are left out of the order.
+  const estimateOf = useCallback((line: (typeof lines)[number]) => {
+    const base = volumePrice(line.product, line.qty, preferredMode);
+    return base === null ? null : Math.round(packagedPrice(line.product, base, line.pkg ?? 'essential') * line.qty);
+  }, [preferredMode]);
+  const orderLines = useMemo(() => lines.filter((line) => lineCounts(estimateOf(line))), [lines, estimateOf]);
+  const items = useMemo(() => orderLines.map(({ product, qty, pkg }) => ({ product_id: product.id, qty, ...(pkg ? { package: pkg } : {}) })), [orderLines]);
   const quoteKey = JSON.stringify({
     mode: effectiveMode, deliveryWindow, items, lat: market.location?.lat, lng: market.location?.lng,
     currency: paymentMethod === 'online' ? market.currency : 'TZS',
@@ -158,6 +163,7 @@ export default function CheckoutPage() {
   const submit = useCallback(async () => {
     setError('');
     if (!lines.length) return setError('Add at least one product before checkout.');
+    if (!orderLines.length) return setError(`Each item needs at least ${formatTZS(MIN_LINE_TOTAL_TZS)}. Add more to your basket.`);
     if (!quote) return setError(quoteError || 'Wait for the latest delivery quote before placing your order.');
     if (!quote) return setError(quoteError || 'Wait for the latest delivery quote before placing your order.');
     const phone = `${phoneDial}${contact.phone.replace(/[^0-9]/g, '').replace(/^0/, '')}`;
@@ -289,11 +295,13 @@ export default function CheckoutPage() {
               {lines.map(({ product, qty, pkg }) => {
                 const quotedLine = quote?.items.find((item) => item.requested_product_id === product.id);
                 const basePrice = volumePrice(product, qty, preferredMode);
-                const unitPrice = quotedLine?.unit_price ?? (basePrice === null ? null : packagedUnitPrice(basePrice, pkg ?? 'essential', packagePercentages));
+                const unitPrice = quotedLine?.unit_price ?? (basePrice === null ? null : packagedPrice(product, basePrice, pkg ?? 'essential'));
+                const estimate = unitPrice === null ? null : Math.round(unitPrice * qty);
+                const leftOut = !lineCounts(estimate);
                 const lineTier = volumeTier(product, qty, preferredMode);
                 const lineTheme = volumeTheme(lineTier);
                 return (
-                  <li key={product.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 sm:flex-row sm:items-center sm:gap-4">
+                  <li key={product.id} className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:gap-4 ${leftOut ? 'border-sun bg-sun-soft/60' : 'border-line bg-white'}`}>
                     <SmartImage src={product.image_url ?? ''} alt={product.name} className="h-20 w-20 shrink-0 rounded-2xl" />
                     <div className="min-w-0 flex-1">
                       <h2 className="break-words font-bold">{product.name}</h2>
@@ -302,20 +310,26 @@ export default function CheckoutPage() {
                       <span className="mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-extrabold" style={{ color: lineTheme.accent, backgroundColor: lineTheme.soft }}>
                         {lineTheme.label} price
                       </span>
-                      <label className="ml-2 inline-flex items-center gap-1 text-xs font-bold text-ink-soft">
-                        <span className="sr-only">Package for {product.name}</span>
-                        <select
-                          value={pkg ?? 'essential'}
-                          onChange={(event) => { if (isPackageId(event.target.value)) setPackage(product.id, event.target.value); }}
-                          className="rounded-full border border-line bg-white px-2 py-0.5 text-xs font-extrabold"
-                        >
-                          {PACKAGE_IDS.map((id: PackageId) => (
-                            <option key={id} value={id}>
-                              {PACKAGES[id].label}{packagePercentages[id] ? ` (+${packagePercentages[id]}%)` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <span className="ml-2 inline-flex items-center gap-1.5 align-middle">
+                        <PackageLevelBadge level={pkg ?? 'essential'} size="sm" />
+                        <label className="inline-flex items-center text-xs font-bold text-ink-soft">
+                          <span className="sr-only">Packaging for {product.name}</span>
+                          <select
+                            value={pkg ?? 'essential'}
+                            onChange={(event) => { if (isPackageId(event.target.value)) setPackage(product.id, event.target.value); }}
+                            className="rounded-full border border-line bg-white px-2 py-0.5 text-xs font-extrabold"
+                          >
+                            {PACKAGE_IDS.map((id: PackageId) => (
+                              <option key={id} value={id}>{id === 'essential' ? 'Essential packing' : `Upgrade to ${PACKAGES[id].label}`}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </span>
+                      {leftOut && estimate !== null && (
+                        <p className="mt-1 text-sm font-bold text-ink">
+                          Not in this order: each item starts from {formatTZS(MIN_LINE_TOTAL_TZS)}. Add {formatTZS(MIN_LINE_TOTAL_TZS - estimate)} more to include it.
+                        </p>
+                      )}
                       {quotedLine && (
                         <p className="mt-1 text-sm font-bold text-leaf-deep">
                           Quoted {formatTZS(quotedLine.unit_price)} per {product.unit}
@@ -337,7 +351,7 @@ export default function CheckoutPage() {
                       <div className="text-right">
                         <p className="text-xs text-ink-mute">Line total</p>
                         <p className="text-lg font-extrabold" style={{ color: lineTheme.accent }}>
-                          {unitPrice === null ? '—' : formatTZS(unitPrice * qty)}
+                          {unitPrice === null ? '—' : leftOut ? <span className="text-ink-mute line-through">{formatTZS(unitPrice * qty)}</span> : formatTZS(unitPrice * qty)}
                         </p>
                       </div>
                       <button type="button" onClick={() => setQuantity(product.id, 0)} className="text-sm font-bold text-red-700 underline">Remove</button>
@@ -349,10 +363,7 @@ export default function CheckoutPage() {
             <div className="mt-4 flex items-center justify-between rounded-2xl px-4 py-3" style={{ backgroundColor: theme.soft }}>
               <span className="font-bold" style={{ color: theme.accent }}>Basket total</span>
               <strong className="text-xl" style={{ color: theme.accent }}>
-                {quote ? formatTZS(quote.subtotal) : formatTZS(lines.reduce((total, line) => {
-                  const unit = volumePrice(line.product, line.qty, preferredMode);
-                  return unit === null ? total : total + packagedUnitPrice(unit, line.pkg ?? 'essential', packagePercentages) * line.qty;
-                }, 0))}
+                {quote ? formatTZS(quote.subtotal) : formatTZS(orderLines.reduce((total, line) => total + (estimateOf(line) ?? 0), 0))}
               </strong>
             </div>
           </>
@@ -389,10 +400,16 @@ export default function CheckoutPage() {
                 const day = option.value === 'morning' || option.value === 'evening'
                   ? dailyDeliveryDay(option.value, deliveryClock)
                   : '';
-                return <option key={option.value} value={option.value}>{day ? `${day} · ` : ''}{title} · {formatTZS(option.fee)}</option>;
+                const price = option.fee === null ? 'priced for your basket' : formatTZS(option.fee);
+                return <option key={option.value} value={option.value}>{day ? `${day} · ` : ''}{title} · {price}</option>;
               })}
             </select>
           </label>
+          {deliveryWindow === 'emergency' && (
+            <p className="rounded-xl border-2 border-sun bg-sun-soft p-3 text-sm text-ink">
+              <strong>Emergency delivery</strong> leaves as soon as a rider is free, any time of day. The charge depends on how far it goes and how much you order{quote ? <>: <strong>{formatTZS(quote.delivery_fee)}</strong> for this basket.</> : '. It shows below once your basket is priced.'}
+            </p>
+          )}
 
           <label className="block text-sm font-bold">Name
             <input value={contact.name} onChange={(event) => setContact((current) => ({ ...current, name: event.target.value }))} placeholder="Enter your full name" autoComplete="name" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />

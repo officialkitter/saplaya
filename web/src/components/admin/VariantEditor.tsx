@@ -204,11 +204,11 @@ export function VariantEditor({ item, onClose, onSaved }: {
 
         <fieldset>
           <legend className="text-[15px] font-bold text-ink">Packs</legend>
-          <p className="text-sm text-ink-soft">Sizes shoppers pick, in {item.unit}. For example 1 for one piece, 5 for a fungu of 5. Leave empty to use the standard sizes.</p>
+          <p className="text-sm text-ink-soft">Sizes shoppers pick, in {item.unit}. For example 1 for one piece, 5 for a pack of 5. Leave empty to use the standard sizes.</p>
           <ul className="mt-3 space-y-2">
             {packs.map((pack, index) => (
               <li key={index} className="grid grid-cols-[minmax(0,1fr)_6rem_8rem_auto] items-center gap-2">
-                <Input aria-label="Pack name" value={pack.label} maxLength={32} placeholder="Fungu of 5" onChange={(event) => setPacks((current) => current.map((entry, i) => (i === index ? { ...entry, label: event.target.value } : entry)))} />
+                <Input aria-label="Pack name" value={pack.label} maxLength={32} placeholder="Pack of 5" onChange={(event) => setPacks((current) => current.map((entry, i) => (i === index ? { ...entry, label: event.target.value } : entry)))} />
                 <Input aria-label={`Pack size in ${item.unit}`} inputMode="decimal" value={pack.qty} placeholder="5" onChange={(event) => setPacks((current) => current.map((entry, i) => (i === index ? { ...entry, qty: event.target.value } : entry)))} />
                 <Select aria-label="Pack type" value={pack.kind} onChange={(event) => setPacks((current) => current.map((entry, i) => (i === index ? { ...entry, kind: event.target.value as Pack['kind'] } : entry)))}>
                   <option value="piece">Piece</option><option value="bundle">Bundle</option><option value="weight">Weight</option>

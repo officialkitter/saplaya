@@ -802,13 +802,22 @@ const DELIVERY_WINDOWS = [
   { value: 'morning', title: 'Morning (07:00–10:00)', fee: 0 },
   { value: 'evening', title: 'Evening (15:00–18:00)', fee: 0 },
 ] as const;
-const DELIVERY_WINDOW_VALUES = ['morning', 'evening', ...DELIVERY_ETAS.map((option) => option.value)] as const;
+/** Any time, any basket: priced from distance and load with rates only staff can see. */
+const EMERGENCY_WINDOW = 'emergency';
+const DELIVERY_WINDOW_VALUES = ['morning', 'evening', EMERGENCY_WINDOW, ...DELIVERY_ETAS.map((option) => option.value)] as const;
+
+/** Basket lines worth less than this are left out of an order. */
+const MIN_LINE_VALUE_TZS = 1000;
+function lineValueMessage(name: string) {
+  return `Each item needs at least TZS ${MIN_LINE_VALUE_TZS.toLocaleString('en-US')}. Add more ${name} or remove it from your basket.`;
+}
 
 function isDailyDeliveryMode(mode: OrderMode) {
   return mode === 'retail' || mode === 'wholesale';
 }
 
 function validDeliveryWindow(mode: OrderMode, window: string) {
+  if (window === EMERGENCY_WINDOW) return true;
   if (!isDailyDeliveryMode(mode)) return DELIVERY_ETAS.some((option) => option.value === window);
   if (window === 'morning') return true;
   if (window === 'evening') return isDailyDeliveryWindowAvailable('evening');
@@ -816,11 +825,37 @@ function validDeliveryWindow(mode: OrderMode, window: string) {
 }
 
 function deliverySpeedFeeFor(mode: OrderMode, window: string, fees: unknown): number | null {
-  if (!validDeliveryWindow(mode, window)) return null;
+  if (!validDeliveryWindow(mode, window) || window === EMERGENCY_WINDOW) return null;
   if (isDailyDeliveryMode(mode)) return 0;
   if (typeof fees !== 'object' || fees === null || Array.isArray(fees)) return null;
   const fee = (fees as Record<string, unknown>)[window];
   return typeof fee === 'number' && Number.isSafeInteger(fee) && fee >= 0 ? fee : null;
+}
+
+/**
+ * Delivery charge for a basket. Emergency delivery replaces the distance bands and the timeframe fee
+ * with one charge from public.emergency_delivery_fee, the same function the order is checked against.
+ */
+async function deliveryChargeFor(
+  mode: OrderMode,
+  window: string,
+  distance: number,
+  items: { product_id: string; qty: number }[],
+  settings: { free_radius_km: number; mid_radius_km: number; mid_fee: number; far_fee: number; delivery_option_fees: unknown },
+): Promise<{ distance_fee: number; speed_fee: number } | null> {
+  if (window === EMERGENCY_WINDOW) {
+    const { data, error } = await db.rpc('emergency_delivery_fee', {
+      p_distance: Number(distance.toFixed(2)),
+      p_items: items.map((item) => ({ product_id: item.product_id, qty: item.qty })),
+    });
+    if (error || typeof data !== 'number') {
+      console.error('Could not price emergency delivery:', error?.message ?? 'No charge returned.');
+      return null;
+    }
+    return { distance_fee: 0, speed_fee: data };
+  }
+  const speedFee = deliverySpeedFeeFor(mode, window, settings.delivery_option_fees);
+  return speedFee === null ? null : { distance_fee: deliveryFor(distance, settings), speed_fee: speedFee };
 }
 
 /**
@@ -1172,7 +1207,8 @@ app.get('/products', async (req, res) => {
     return [{
       id: family.id,
       name: family.name,
-      local_name: family.local_name,
+      // Shoppers see English names only; local names stay in search.
+      local_name: null,
       category: family.category ?? null,
       image_url: family.image_url ?? drawers.find(({ product }) => product.image_url)?.product.image_url ?? null,
       drawer_count: drawers.length,
@@ -1202,8 +1238,9 @@ app.get('/products', async (req, res) => {
     const row = product.catalog_product_id ? catalogById.get(product.catalog_product_id) : undefined;
     return publicVariant(row, row?.family_id ? families.find((family) => family.id === row.family_id) : null);
   };
+  const rates = await loadPackageRates();
   const items = results.slice(page * size, (page + 1) * size)
-    .map(({ product, distance }) => storefrontItem(product, distance, variantOf(product)));
+    .map(({ product, distance }) => storefrontItem(product, distance, variantOf(product), rates));
   // Sidebar facts for the Market page: counts per category and the retail price range, across
   // every listed product (not only this page), so the filters describe the whole catalog.
   const categoryCounts: Record<string, number> = {};
@@ -1231,7 +1268,29 @@ app.get('/products', async (req, res) => {
 });
 
 /** One storefront listing as shoppers see it (no farm or confidential price fields). */
-function storefrontItem(product: Record<string, any>, distance: number | null, variant: ReturnType<typeof publicVariant>) {
+let packageRates: { value: PackagePercentages; at: number } | null = null;
+/** Package percentages for pricing, cached for a minute. Never sent to shoppers as percentages. */
+async function loadPackageRates(): Promise<PackagePercentages> {
+  if (packageRates && Date.now() - packageRates.at < 60_000) return packageRates.value;
+  const { data, error } = await db.from('platform_settings').select('package_percentages').eq('id', 'primary').maybeSingle();
+  if (error) {
+    console.error('Could not load package pricing:', error.message);
+    return packageRates?.value ?? DEFAULT_PACKAGE_PERCENTAGES;
+  }
+  packageRates = { value: packagePercentagesFrom(data?.package_percentages), at: Date.now() };
+  return packageRates.value;
+}
+
+/** Unit prices for the Classic and Premium packages at the public price tiers. */
+function packagePrices(product: Record<string, any>, rates: PackagePercentages) {
+  const at = (pkg: 'classic' | 'premium') => ({
+    retail: packageUnitPrice(Number(product.retail_price), pkg, rates),
+    wholesale: packageUnitPrice(Number(product.wholesale_price), pkg, rates),
+  });
+  return { classic: at('classic'), premium: at('premium') };
+}
+
+function storefrontItem(product: Record<string, any>, distance: number | null, variant: ReturnType<typeof publicVariant>, rates: PackagePercentages = packageRates?.value ?? DEFAULT_PACKAGE_PERCENTAGES) {
   return {
     id: product.id,
     // Only the product's name ("Apple"); class, grade, colour and the rest travel in variant.
@@ -1247,6 +1306,7 @@ function storefrontItem(product: Record<string, any>, distance: number | null, v
     harvested_at: product.harvested_at,
     updated_at: product.updated_at,
     farm_distance_km: distance === null ? null : Number(distance.toFixed(2)),
+    package_prices: packagePrices(product, rates),
     ...(variant ? { variant } : {}),
   };
 }
@@ -1287,7 +1347,8 @@ app.get('/families/:id', async (req, res) => {
     return res.status(500).json({ error: 'Could not load this product.' });
   }
   const rows = (catalogRows ?? []) as CatalogVariantRow[];
-  if (!rows.length) return res.json({ family, drawers: [] });
+  const publicFamily = { ...family, local_name: null };
+  if (!rows.length) return res.json({ family: publicFamily, drawers: [] });
   const { data: listings, error: listingError } = await db.from('products')
     .select('*').eq('active', true).gt('stock', 0).in('catalog_product_id', rows.map((row) => row.id));
   if (listingError) {
@@ -1304,9 +1365,10 @@ app.get('/families/:id', async (req, res) => {
   }
   const selected = selectStorefrontProducts(listings ?? [], suppliers ?? [], new Set(rows.map((row) => row.id)), location);
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const drawers = selected.map(({ product, distance }) => storefrontItem(product, distance, publicVariant(byId.get(product.catalog_product_id!), family)));
+  const rates = await loadPackageRates();
+  const drawers = selected.map(({ product, distance }) => storefrontItem(product, distance, publicVariant(byId.get(product.catalog_product_id!), family), rates));
   res.set('Cache-Control', 'public, max-age=60');
-  return res.json({ family, drawers });
+  return res.json({ family: publicFamily, drawers });
 });
 
 /**
@@ -1389,7 +1451,7 @@ app.get('/products/:id', async (req, res) => {
     const { data } = await db.from('product_families').select('id, name, local_name').eq('id', catalogRow.family_id).eq('active', true).maybeSingle();
     family = data;
   }
-  const { farm_distance_km: _distance, ...item } = storefrontItem(selected.product, null, publicVariant(catalogRow, family));
+  const { farm_distance_km: _distance, ...item } = storefrontItem(selected.product, null, publicVariant(catalogRow, family), await loadPackageRates());
   return res.json(item);
 });
 
@@ -1503,7 +1565,12 @@ app.get('/delivery-options', async (_req, res) => {
       ? [{ ...option, fee }]
       : [];
   });
-  return res.json([...DELIVERY_WINDOWS, ...options]);
+  return res.json([
+    ...DELIVERY_WINDOWS,
+    ...options,
+    // Priced per basket in the checkout quote; the rates are not published.
+    { value: EMERGENCY_WINDOW, title: 'Emergency delivery (any time)', fee: null, priced_at_checkout: true },
+  ]);
 });
 
 /** Package add-on percentages. Only queried when a basket line asks for Classic or Premium. */
@@ -1520,15 +1587,8 @@ async function packagePercentagesFor(items: { package?: string }[]): Promise<Pac
   return packagePercentagesFrom(data.package_percentages);
 }
 
-app.get('/packages', async (_req, res) => {
-  const { data, error } = await db.from('platform_settings')
-    .select('package_percentages')
-    .eq('id', 'primary')
-    .maybeSingle();
-  if (error) console.error('Could not load package pricing:', error.message);
-  res.set('Cache-Control', 'public, max-age=300');
-  return res.json({ essential: 0, ...packagePercentagesFrom(data?.package_percentages) });
-});
+// Package percentages are private to staff. Shoppers see package prices on each product instead.
+app.get('/packages', (_req, res) => res.status(410).json({ error: 'Package prices are listed with each product.' }));
 
 app.get('/admin/pricing-policy', requirePerm('products.view'), async (_req: AuthedRequest, res) => {
   const { data, error } = await db.from('platform_settings')
@@ -1750,6 +1810,9 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
     if (unitPrice === null) {
       return res.status(409).json({ error: `A price is not configured for ${requested.name}. Remove it from your basket or contact Saplaya.` });
     }
+    if (Math.round(unitPrice * item.qty) < MIN_LINE_VALUE_TZS) {
+      return res.status(409).json({ error: lineValueMessage(englishName(requested.name)), code: 'line_minimum', product_id: item.product_id });
+    }
     quotedItems.push({
       requested_product_id: item.product_id,
       product_id: selected.product.id,
@@ -1781,12 +1844,11 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
     console.error('Could not load delivery pricing for checkout quote:', settingsError?.message ?? 'Settings are not initialized.');
     return res.status(503).json({ error: 'Checkout pricing is not configured.' });
   }
-  const speedFee = deliverySpeedFeeFor(mode, deliveryWindow, settings.delivery_option_fees);
-  if (speedFee === null) {
-    return res.status(409).json({ error: 'The selected delivery timeframe is not currently available.' });
+  const charge = await deliveryChargeFor(mode, deliveryWindow, distance, quotedItems, settings);
+  if (!charge) {
+    return res.status(409).json({ error: 'The selected delivery option is not currently available.' });
   }
-
-  const distanceFee = deliveryFor(distance, settings);
+  const { distance_fee: distanceFee, speed_fee: speedFee } = charge;
   const amount = subtotal + distanceFee + speedFee;
   const paymentQuoteResult = await paymentQuoteFor(amount, currency, true);
   if ('error' in paymentQuoteResult) {
@@ -1938,6 +2000,9 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
     if (price === null) {
       return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
+    if (Math.round(price * item.qty) < MIN_LINE_VALUE_TZS) {
+      return res.status(409).json({ error: lineValueMessage(englishName(product.name)), code: 'line_minimum', product_id: item.product_id });
+    }
     const supplierDistance = lat === undefined || lng === undefined
       ? 0
       : distanceToSupplier(product, lat, lng);
@@ -1964,11 +2029,12 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
     console.error('Could not load delivery pricing settings:', settingsError?.message ?? 'Settings are not initialized.');
     return res.status(503).json({ error: 'Checkout pricing is not configured.' });
   }
-  const configuredSpeedFee = deliverySpeedFeeFor(mode, deliveryWindow, deliverySettings.delivery_option_fees);
-  if (configuredSpeedFee === null) {
-    return res.status(409).json({ error: 'The selected delivery timeframe is not currently available.' });
+  const charge = await deliveryChargeFor(mode, deliveryWindow, distance, pricedItems, deliverySettings);
+  if (!charge) {
+    return res.status(409).json({ error: 'The selected delivery option is not currently available.' });
   }
-  const fee = deliveryFor(distance, deliverySettings) + configuredSpeedFee;
+  const configuredSpeedFee = charge.speed_fee;
+  const fee = charge.distance_fee + configuredSpeedFee;
   if (parsed.data.quoted_subtotal !== undefined && subtotal !== parsed.data.quoted_subtotal) {
     return res.status(409).json({ error: 'The item prices changed. Review the refreshed quote before continuing.' });
   }
@@ -2148,6 +2214,9 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
     if (price === null) {
       return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
+    if (Math.round(price * item.qty) < MIN_LINE_VALUE_TZS) {
+      return res.status(409).json({ error: lineValueMessage(englishName(product.name)), code: 'line_minimum', product_id: item.product_id });
+    }
     const supplierDistance = lat === undefined || lng === undefined
       ? 0
       : distanceToSupplier(product, lat, lng);
@@ -2174,12 +2243,13 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
     console.error('Could not load cash checkout delivery settings:', settingsError?.message ?? 'Settings are not initialized.');
     return res.status(503).json({ error: 'Checkout pricing is not configured.' });
   }
-  const configuredSpeedFee = deliverySpeedFeeFor(mode, deliveryWindow, deliverySettings.delivery_option_fees);
-  if (configuredSpeedFee === null) {
-    return res.status(409).json({ error: 'The selected delivery timeframe is not currently available.' });
+  const charge = await deliveryChargeFor(mode, deliveryWindow, distance, pricedItems, deliverySettings);
+  if (!charge) {
+    return res.status(409).json({ error: 'The selected delivery option is not currently available.' });
   }
+  const configuredSpeedFee = charge.speed_fee;
 
-  const fee = deliveryFor(distance, deliverySettings) + configuredSpeedFee;
+  const fee = charge.distance_fee + configuredSpeedFee;
   if (parsed.data.quoted_subtotal !== undefined && subtotal !== parsed.data.quoted_subtotal) {
     return res.status(409).json({ error: 'The item prices changed. Review the refreshed quote before placing your order.' });
   }
@@ -5261,6 +5331,12 @@ const settingsSchema = z.object({
     classic: z.number().int().min(0).max(100),
     premium: z.number().int().min(0).max(100),
   }).optional(),
+  emergency_delivery: z.object({
+    base_fee: z.number().int().nonnegative().max(10_000_000),
+    per_km: z.number().int().nonnegative().max(1_000_000),
+    per_kg: z.number().int().nonnegative().max(1_000_000),
+    min_fee: z.number().int().nonnegative().max(10_000_000),
+  }).optional(),
 }).refine((settings) => settings.mid_radius_km > settings.free_radius_km, {
   message: 'The standard delivery distance must exceed the free distance.',
   path: ['mid_radius_km'],
@@ -5293,6 +5369,7 @@ app.put('/admin/settings', requirePerm('settings.manage'), async (req: AuthedReq
     ...(parsed.data.package_percentages
       ? { package_percentages: { essential: 0, ...parsed.data.package_percentages } }
       : {}),
+    ...(parsed.data.emergency_delivery ? { emergency_delivery: parsed.data.emergency_delivery } : {}),
     updated_at: new Date().toISOString(),
   }, { onConflict: 'id' }).select().single();
   if (error) return res.status(500).json({ error: 'Could not save platform settings.' });

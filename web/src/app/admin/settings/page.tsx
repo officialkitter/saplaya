@@ -112,7 +112,15 @@ function SettingsPage() {
   useEffect(() => setF({ ...saved }), [saved]);
 
   const num = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: Number(e.target.value) }));
-  const setDeliveryFee = (eta: DeliveryEta, value: string) => {
+  const setEmergency = (key: keyof typeof f.emergencyDelivery, value: string) => {
+    setF((previous) => ({ ...previous, emergencyDelivery: { ...previous.emergencyDelivery, [key]: Number(value) } }));
+  };
+  const emergencyExample = (km: number, kg: number) => {
+    const rates = f.emergencyDelivery;
+    const raw = Math.max(rates.baseFee + rates.perKm * km + rates.perKg * kg, rates.minFee);
+    return Math.ceil(raw / 500) * 500;
+  };
+  const setDeliveryFee = (eta: Exclude<DeliveryEta, 'emergency'>, value: string) => {
     const fee = value === '' ? null : Number(value);
     setF((previous) => ({
       ...previous,
@@ -137,6 +145,7 @@ function SettingsPage() {
     && f.tierPricePercentages.bulk > f.tierPricePercentages.mega_bulk
     && Object.values(f.tierPricePercentages).every((percent) => Number.isFinite(percent) && percent >= 1 && percent <= 99)
     && Object.values(f.packagePercentages).every((percent) => Number.isInteger(percent) && percent >= 0 && percent <= 100)
+    && Object.values(f.emergencyDelivery).every((amount) => Number.isSafeInteger(amount) && amount >= 0)
     && Object.values(f.deliveryOptionFees).every((price) => price === null || (Number.isSafeInteger(price) && price >= 0));
 
   async function save() {
@@ -186,7 +195,7 @@ function SettingsPage() {
             At the default rates, wholesale is 70% of retail, bulk is 65%, and mega-bulk is 55%.
           </p>
           <h3 className="mt-6 text-sm font-extrabold text-ink">Packages</h3>
-          <p className="mt-1 text-sm text-ink-soft">Essential is the normal price. Classic and Premium add this percentage to the unit price; the server applies it at checkout.</p>
+          <p className="mt-1 text-sm text-ink-soft">Essential is the normal price. Classic and Premium add this percentage to the unit price; the server applies it at checkout. Private: shoppers only see the amount each upgrade adds, never the percentage.</p>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             {([
               ['classic', 'Classic'],
@@ -227,7 +236,7 @@ function SettingsPage() {
 
         <Panel title="Bulk delivery timeframes" subtitle="Configure timeframes for bulk and mega-bulk orders.">
           <div className="grid gap-4 sm:grid-cols-2">
-            {DELIVERY_ETAS.filter((option) => option.value !== 'morning' && option.value !== 'evening').map((option) => (
+            {DELIVERY_ETAS.flatMap((option) => (option.value === 'morning' || option.value === 'evening' || option.value === 'emergency' ? [] : [{ ...option, value: option.value }])).map((option) => (
               <Field key={option.value} label={`${option.title} surcharge`}>
                 <CurrencyInput
                   min={0}
@@ -240,6 +249,21 @@ function SettingsPage() {
           </div>
           <div className="mt-6 flex justify-end">
             <Button icon={<Save size={20} />} disabled={!valid || saving} onClick={() => { void save(); }}>{saving ? 'Saving…' : 'Save delivery prices'}</Button>
+          </div>
+        </Panel>
+
+        <Panel title="Emergency delivery" subtitle="Any time, outside the morning and evening windows. Shoppers see only the total for their basket; these rates stay private.">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Base charge"><CurrencyInput min={0} value={f.emergencyDelivery.baseFee} onValueChange={(value) => setEmergency('baseFee', value)} /></Field>
+            <Field label="Per kilometre"><CurrencyInput min={0} value={f.emergencyDelivery.perKm} onValueChange={(value) => setEmergency('perKm', value)} /></Field>
+            <Field label="Per kg of load" hint="Pieces, bunches and packs count as an estimated weight."><CurrencyInput min={0} value={f.emergencyDelivery.perKg} onValueChange={(value) => setEmergency('perKg', value)} /></Field>
+            <Field label="Minimum charge"><CurrencyInput min={0} value={f.emergencyDelivery.minFee} onValueChange={(value) => setEmergency('minFee', value)} /></Field>
+          </div>
+          <p className="mt-4 rounded-xl border-2 border-sun bg-sun-soft p-3 text-sm text-ink">
+            Examples, rounded up to the next TZS 500: 3 km with 5 kg is <strong>{formatPrice(emergencyExample(3, 5))}</strong>; 10 km with 40 kg is <strong>{formatPrice(emergencyExample(10, 40))}</strong>.
+          </p>
+          <div className="mt-6 flex justify-end">
+            <Button icon={<Save size={20} />} disabled={!valid || saving} onClick={() => { void save(); }}>{saving ? 'Saving…' : 'Save emergency rates'}</Button>
           </div>
         </Panel>
 

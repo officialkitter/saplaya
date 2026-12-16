@@ -77,7 +77,8 @@ export function minimumOf(row: Pick<CatalogVariantRow, 'min_order_qty'> | null |
 export function publicVariant(row: CatalogVariantRow | null | undefined, family: FamilyRow | null | undefined): PublicVariant | null {
   if (!row) return null;
   const variant: PublicVariant = {
-    family: family ? { id: family.id, name: family.name, local_name: family.local_name ?? null } : null,
+    // English only for shoppers; the local name is still used to match searches.
+    family: family ? { id: family.id, name: family.name, local_name: null } : null,
     label: '',
     color: row.color ?? null,
     variety: row.variety ?? null,

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { basketTarget, cardDescription, harvestedWithinDay, PRODUCT_GROUPS, productGroup } from '../src/lib/product-card';
+import { basketTarget, cardDescription, harvestedWithinDay, PRODUCT_GROUPS, productGroup, smallestWorthwhile } from '../src/lib/product-card';
 import { addProductToList, convertListToBasket, emptyWishlist, normalizeLists } from '../src/lib/lists-model';
 
 test('Holisticare is renamed Horticulture and grouping is unchanged', () => {
@@ -20,13 +20,22 @@ test('harvested today only counts horticulture within 24 hours', () => {
 });
 
 test('basket button respects wholesale minimums and stock', () => {
-  const product = { stock: 50, wholesale_min_qty: 10 };
+  const product = { stock: 50, wholesale_min_qty: 10, retail_price: 2000, unit: 'kg' };
   assert.equal(basketTarget(product, 0, 'retail'), 1);
   assert.equal(basketTarget(product, 3, 'retail'), 4);
   assert.equal(basketTarget(product, 0, 'wholesale'), 10);
   assert.equal(basketTarget(product, 10, 'wholesale'), 11);
-  assert.equal(basketTarget({ stock: 5, wholesale_min_qty: 10 }, 0, 'wholesale'), 5);
-  assert.equal(basketTarget({ stock: 0, wholesale_min_qty: 1 }, 0, 'retail'), 0);
+  assert.equal(basketTarget({ stock: 5, wholesale_min_qty: 10, retail_price: 2000, unit: 'kg' }, 0, 'wholesale'), 5);
+  assert.equal(basketTarget({ stock: 0, wholesale_min_qty: 1, retail_price: 2000, unit: 'kg' }, 0, 'retail'), 0);
+});
+
+test('the first tap adds an amount worth at least TZS 1,000', () => {
+  // Bananas at TZS 200 a piece start at 5 pieces; rice at TZS 3,000 a kg starts at 1 kg.
+  assert.equal(basketTarget({ stock: 100, wholesale_min_qty: 50, retail_price: 200, unit: 'piece' }, 0, 'retail'), 5);
+  assert.equal(basketTarget({ stock: 100, wholesale_min_qty: 50, retail_price: 200, unit: 'piece' }, 5, 'retail'), 6);
+  assert.equal(basketTarget({ stock: 100, wholesale_min_qty: 20, retail_price: 3000, unit: 'kg' }, 0, 'retail'), 1);
+  assert.equal(smallestWorthwhile({ retail_price: 800, unit: 'kg' }), 1.5);
+  assert.equal(smallestWorthwhile({ retail_price: 30000, unit: 'kg' }), 0.5);
 });
 
 test('card descriptions are short sentences from catalog data', () => {

@@ -55,3 +55,18 @@ export function drawerFacts(product: Product): string {
     variant.condition ? LABELS[variant.condition] : null,
   ].filter(Boolean).join(' · ');
 }
+
+/** Basket lines worth less than this are left out of an order (the server checks the same). */
+export const MIN_LINE_TOTAL_TZS = 1000;
+
+export function lineCounts(lineTotal: number | null) {
+  return lineTotal === null || lineTotal >= MIN_LINE_TOTAL_TZS;
+}
+
+const WEIGHED = new Set(['kg', 'kilogram', 'kilo', 'l', 'litre', 'liter', 'ltr']);
+/** The smallest amount worth TZS 1,000: whole units, or half kilos and litres. */
+export function smallestWorthwhile(product: Pick<Product, 'retail_price' | 'unit'>): number {
+  if (!(product.retail_price > 0)) return 1;
+  const exact = MIN_LINE_TOTAL_TZS / product.retail_price;
+  return WEIGHED.has(product.unit.trim().toLowerCase()) ? Math.max(0.5, Math.ceil(exact * 2) / 2) : Math.max(1, Math.ceil(exact));
+}

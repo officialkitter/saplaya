@@ -287,7 +287,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block font-display text-lg font-extrabold text-ink">
-                          {cabinet.name}{cabinet.local_name ? <span className="font-semibold text-ink-soft"> / {cabinet.local_name}</span> : null}
+                          {cabinet.name}
                         </span>
                         <span className="block text-sm font-semibold text-ink-soft">
                           {cabinet.drawer_count} {cabinet.drawer_count === 1 ? 'option' : 'options'} · from {market.formatPrice(cabinet.price_from)} / {cabinet.price_from_unit}

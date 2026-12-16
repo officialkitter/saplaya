@@ -22,7 +22,7 @@ import { API_URL } from '../lib/supabase';
 import { availableDailyDeliveryWindows, dailyDeliveryDay } from '../lib/delivery-time';
 import CountryCodePicker from '../components/CountryCodePicker';
 import { orderMode } from '../lib/volume';
-import { labeledName } from '../lib/variants';
+import { labeledName, lineCounts, MIN_LINE_TOTAL_TZS } from '../lib/variants';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -57,7 +57,14 @@ type CheckoutOptions = {
 };
 
 export default function CheckoutScreen({ navigation }: any) {
-  const { lines, mode, priceOf, clear, setLastOrderId } = useStore();
+  const { lines: basketLines, mode, priceOf, clear, setLastOrderId } = useStore();
+  // Lines worth less than TZS 1,000 stay in the basket but are left out of this order.
+  const lineEstimate = (line: (typeof basketLines)[number]) => {
+    const unit = priceOf(line.product, line.qty);
+    return unit === null ? null : Math.round(unit * line.qty);
+  };
+  const lines = useMemo(() => basketLines.filter((line) => lineCounts(lineEstimate(line))), [basketLines, priceOf]);
+  const leftOut = basketLines.filter((line) => !lineCounts(lineEstimate(line)));
   const { profile, user, addresses, isSignedIn, selectAddress } = useAccount();
   const place = useDeliveryPlace();
   const { setPlace } = useDeliveryActions();
@@ -97,7 +104,7 @@ export default function CheckoutScreen({ navigation }: any) {
   const dailyDelivery = mode === 'retail' || mode === 'wholesale';
   const dailyWindows = useMemo(() => availableDailyDeliveryWindows(deliveryClock), [deliveryClock]);
   const effectiveMode = orderMode(lines, mode === 'wholesale' ? 'wholesale' : 'retail');
-  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) =>
+  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => option.value === 'emergency' ||
     dailyDelivery ? dailyWindows.includes(option.value as 'morning' | 'evening')
       : option.value !== 'morning' && option.value !== 'evening',
   ), [deliveryOptions, dailyDelivery, dailyWindows]);
@@ -604,10 +611,13 @@ export default function CheckoutScreen({ navigation }: any) {
                     ? `${dailyDeliveryDay(option.value, deliveryClock)} · ${deliveryWindowLabel(option.value)}`
                     : option.title}
                 </Text>
-                <Text style={styles.choiceHint}>{option.fee === 0 ? 'No timeframe surcharge' : `+${formatTZS(option.fee)}`}</Text>
+                <Text style={styles.choiceHint}>{option.fee === null ? 'Priced by distance and load' : option.fee === 0 ? 'No timeframe surcharge' : `+${formatTZS(option.fee)}`}</Text>
               </Pressable>
             ))}
           </View>
+          {deliveryWindow === 'emergency' && (
+            <Text style={styles.emergencyNote}>Emergency delivery leaves as soon as a rider is free, any time of day. The charge depends on distance and how much you order{quote ? `: ${formatTZS(quote.delivery_fee)} for this basket.` : '.'}</Text>
+          )}
           {availableDeliveryOptions.length === 0 && (
             <Text style={styles.warning}>{dailyDelivery ? 'Daily delivery windows are temporarily unavailable.' : 'Bulk delivery timeframes are unavailable until an owner configures their prices.'}</Text>
           )}
@@ -627,6 +637,12 @@ export default function CheckoutScreen({ navigation }: any) {
           )}
 
           <Text style={styles.heading}>Your order</Text>
+          {leftOut.map((line) => (
+            <View key={line.product.id} style={styles.leftOut}>
+              <Text style={styles.orderName}>{line.qty} × {labeledName(line.product)}</Text>
+              <Text style={styles.leftOutText}>Not in this order: each item starts from {formatTZS(MIN_LINE_TOTAL_TZS)}. Add more in your basket to include it.</Text>
+            </View>
+          ))}
           {lines.map((line) => {
             const quotedItem = quote?.items.find((item) => item.requested_product_id === line.product.id);
             const unitPrice = payment?.items.find((item) => item.product_id === quotedItem?.product_id)?.unit_price
@@ -645,7 +661,7 @@ export default function CheckoutScreen({ navigation }: any) {
               label={`Distance-based delivery · ${km === undefined ? 'pending' : `${km.toFixed(1)} km`}`}
               value={quote ? quote.distance_fee === 0 ? 'FREE' : formatTZS(quote.distance_fee) : 'Unavailable'}
             />
-            <SummaryRow label={`${deliveryWindow} delivery surcharge`} value={speedFee === undefined ? 'Unavailable' : speedFee === 0 ? 'FREE' : formatTZS(speedFee)} />
+            <SummaryRow label={deliveryWindow === 'emergency' ? 'Emergency delivery' : `${deliveryWindow} delivery surcharge`} value={speedFee === undefined ? 'Unavailable' : speedFee === 0 ? 'FREE' : formatTZS(speedFee)} />
             {payment && <SummaryRow label="Confirmed delivery fee" value={payment.delivery_fee === 0 ? 'FREE' : formatTZS(payment.delivery_fee)} />}
             <View style={styles.divider} />
             <SummaryRow
@@ -932,6 +948,9 @@ const styles = StyleSheet.create({
   choiceTitle: { color: colors.ink, fontSize: 13, fontWeight: '900' },
   choiceHint: { color: colors.muted, fontSize: 11, lineHeight: 15 },
   warning: { color: '#A15C00', fontWeight: '700', marginBottom: 12 },
+  emergencyNote: { color: colors.ink, backgroundColor: '#FFF8E1', borderColor: '#FFD54F', borderWidth: 2, borderRadius: 12, padding: 12, marginBottom: 12, fontWeight: '600' },
+  leftOut: { backgroundColor: '#FFF8E1', borderColor: '#FFD54F', borderWidth: 1, borderRadius: 12, padding: 10, marginBottom: 8 },
+  leftOutText: { color: colors.ink, fontSize: 13, fontWeight: '600', marginTop: 2 },
   acceptDelivery: { ...glassSoft, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 12, marginBottom: 10, borderRadius: radius.lg },
   savedMethods: { marginBottom: 10, padding: 13, borderRadius: radius.md, backgroundColor: colors.white },
   savedMethod: { minHeight: 54, marginTop: 8, paddingHorizontal: 11, borderWidth: 1, borderColor: colors.line, borderRadius: radius.sm, flexDirection: 'row', alignItems: 'center', gap: 10 },

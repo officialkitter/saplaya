@@ -99,7 +99,7 @@ function overviewRows(product: StorefrontProduct, grades: StorefrontProduct[]) {
   return [
     { label: 'Category', value: product.category || 'Fresh produce' },
     { label: 'Grade', value: product.variant?.grade ?? (gradeList.length ? gradeList.join(', ') : 'Standard') },
-    ...(product.variant?.family ? [{ label: 'Family', value: [product.variant.family.name, product.variant.family.local_name].filter(Boolean).join(' / ') }] : []),
+    ...(product.variant?.family ? [{ label: 'Family', value: [product.variant.family.name].filter(Boolean).join(' / ') }] : []),
     ...(product.variant?.variety ? [{ label: 'Variety', value: product.variant.variety }] : []),
     ...(product.variant?.tier ? [{ label: 'Class', value: product.variant.tier.charAt(0).toUpperCase() + product.variant.tier.slice(1) }] : []),
     ...(product.variant?.origin ? [{ label: 'Origin', value: product.variant.origin }] : []),

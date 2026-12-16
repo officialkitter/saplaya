@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { basketTarget } from '../src/lib/product-card';
-import { COLOR_SWATCH, drawerDimensions, drawerFor, labeledName, drawerTitle, drawersComplete, groupProductFamilies, minimumQty, packChoices } from '../src/lib/product-variants';
+import { COLOR_SWATCH, drawerDimensions, drawerFor, labeledName, lineCounts, packagedPrice, drawerTitle, drawersComplete, groupProductFamilies, minimumQty, packChoices } from '../src/lib/product-variants';
 import type { ProductVariant, StorefrontProduct } from '../src/lib/storefront-contract';
 
 const family = { id: 'f-apple', name: 'Apple', local_name: 'Tufaha' };
@@ -56,4 +56,15 @@ test('colour is its own option and shoppers see the clean name with a short labe
   assert.equal(labeledName(red), 'Apple (Red · Grade A)');
   assert.equal(labeledName({ name: 'Salt', variant: undefined }), 'Salt');
   assert.ok(COLOR_SWATCH.mixed.includes('gradient'));
+});
+
+test('package prices come from the product, never from a public percentage', () => {
+  const product = { ...redA, package_prices: { classic: { retail: 2100, wholesale: 1900 }, premium: { retail: 2240, wholesale: 2016 } } };
+  assert.equal(packagedPrice(product, 2000, 'essential'), 2000);
+  assert.equal(packagedPrice(product, 2000, 'premium'), 2240);
+  assert.equal(packagedPrice(product, 1900, 'classic'), 1900);
+  assert.equal(packagedPrice(product, 1000, 'premium'), 1120);
+  assert.equal(packagedPrice({ ...redA }, 2000, 'premium'), 2000);
+  assert.equal(lineCounts(999), false);
+  assert.equal(lineCounts(1000), true);
 });

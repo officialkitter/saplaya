@@ -19,8 +19,8 @@ import { availableDailyDeliveryWindows } from '@/lib/delivery-time';
 
 type Product = { id: string; name: string; category: string; unit: string; retail_price: number; stock: number; image_url: string | null };
 type Line = { product: Product; qty: number };
-type DeliveryEta = 'morning' | 'evening' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
-type DeliveryOption = { value: DeliveryEta; title: string; fee: number };
+type DeliveryEta = 'morning' | 'evening' | 'emergency' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
+type DeliveryOption = { value: DeliveryEta; title: string; fee: number | null };
 type Quote = {
   mode?: 'retail' | 'wholesale' | 'bulk' | 'mega_bulk';
   items: { product_id: string; qty: number; unit_price: number }[];
@@ -168,7 +168,7 @@ function AssistedOrder() {
 
   // A bulk basket needs a bulk timeframe, a normal basket a morning or evening window.
   const isDaily = deliveryWindow === 'morning' || deliveryWindow === 'evening';
-  const windowChoices = windows.filter((option) => (isDaily
+  const windowChoices = windows.filter((option) => option.value !== 'emergency' && (isDaily
     ? daily.includes(option.value as 'morning' | 'evening')
     : option.value !== 'morning' && option.value !== 'evening'));
 

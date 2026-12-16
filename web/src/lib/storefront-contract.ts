@@ -45,6 +45,8 @@ export type StorefrontProduct = {
   updated_at?: string;
   farm_distance_km?: number | null;
   variant?: ProductVariant;
+  /** Unit prices with Classic or Premium packaging at the public price tiers. */
+  package_prices?: Record<'classic' | 'premium', { retail: number; wholesale: number }>;
 };
 
 export type StorefrontPageData = {

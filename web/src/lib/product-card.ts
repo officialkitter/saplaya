@@ -1,3 +1,4 @@
+import { MIN_LINE_TOTAL_TZS, isWeighed } from './product-variants';
 import type { StorefrontProduct } from './storefront-contract';
 
 export type ProductGroup = 'horticulture' | 'grains' | 'essentials';
@@ -29,16 +30,25 @@ export function harvestedWithinDay(product: Pick<StorefrontProduct, 'harvested_a
   return isHorticulture(product.category) && now > 0 && Number.isFinite(harvested) && age >= 0 && age < 24 * 60 * 60 * 1000;
 }
 
+/** The smallest amount worth TZS 1,000: whole units, or half kilos and litres. */
+export function smallestWorthwhile(product: Pick<StorefrontProduct, 'retail_price' | 'unit'>) {
+  if (!(product.retail_price > 0)) return 1;
+  const exact = MIN_LINE_TOTAL_TZS / product.retail_price;
+  return isWeighed(product.unit) ? Math.max(0.5, Math.ceil(exact * 2) / 2) : Math.max(1, Math.ceil(exact));
+}
+
 /**
- * The quantity the basket button should set. Retail adds one; in wholesale mode the first tap
- * jumps straight to the wholesale minimum so the wholesale price applies. Never exceeds stock.
+ * The quantity the basket button should set. Retail adds one (the first tap starts at an amount
+ * worth at least TZS 1,000); in wholesale mode the first tap jumps straight to the wholesale minimum
+ * so the wholesale price applies. Never exceeds stock.
  */
-export function basketTarget(product: Pick<StorefrontProduct, 'stock' | 'wholesale_min_qty' | 'variant'>, currentQty: number, preferredMode: 'retail' | 'wholesale') {
+export function basketTarget(product: Pick<StorefrontProduct, 'stock' | 'wholesale_min_qty' | 'variant' | 'retail_price' | 'unit'>, currentQty: number, preferredMode: 'retail' | 'wholesale') {
   const cap = Math.min(product.stock, 10000);
   if (cap <= 0) return 0;
+  const first = currentQty <= 0 ? Math.max(1, smallestWorthwhile(product)) : 0;
   const next = preferredMode === 'wholesale'
-    ? Math.max(currentQty + 1, Math.max(1, product.wholesale_min_qty))
-    : currentQty + 1;
+    ? Math.max(currentQty + 1, Math.max(1, product.wholesale_min_qty), first)
+    : Math.max(currentQty + 1, first);
   // A drawer with a minimum order starts at that minimum.
   const minimum = product.variant?.min_order_qty ?? 0;
   const target = Math.max(next, minimum);

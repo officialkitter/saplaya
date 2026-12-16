@@ -236,7 +236,7 @@ function minimumFailure(product: any, qty: number): ToolOutcome | null {
 
 /** Fields the browser basket needs; protected tier prices are never sent. */
 function basketProduct(product: any) {
-  const keep = ['id', 'supplier_id', 'name', 'description', 'category', 'unit', 'retail_price', 'wholesale_price', 'wholesale_min_qty', 'bulk_price', 'mega_bulk_price', 'stock', 'image_url', 'harvested_at', 'updated_at', 'farm_distance_km', 'variant'];
+  const keep = ['id', 'supplier_id', 'name', 'description', 'category', 'unit', 'retail_price', 'wholesale_price', 'wholesale_min_qty', 'bulk_price', 'mega_bulk_price', 'stock', 'image_url', 'harvested_at', 'updated_at', 'farm_distance_km', 'variant', 'package_prices'];
   return Object.fromEntries(keep.filter((key) => key in product).map((key) => [key, product[key]]));
 }
 
@@ -298,7 +298,7 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       if (status >= 400) return fail('The catalog could not be searched right now.');
       const items = (body?.items ?? []).filter((item: any) => Number(item.stock) > 0).slice(0, 10).map(productSummary);
       const families = (Array.isArray(body?.families) ? body.families : []).map((family: any) => ({
-        name: family.name, local_name: family.local_name ?? undefined, choices: Number(family.drawer_count), price_from_tzs: money(family.price_from), unit: family.price_from_unit,
+        name: family.name, choices: Number(family.drawer_count), price_from_tzs: money(family.price_from), unit: family.price_from_unit,
       }));
       return json({ query: input.query, count: items.length, ...(families.length ? { families } : {}), items });
     }
@@ -318,6 +318,13 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       }
       const belowMinimum = minimumFailure(product, next);
       if (belowMinimum) return belowMinimum;
+      // Each basket line must be worth at least TZS 1,000, or it is left out of the order.
+      const price = Number(product.retail_price);
+      if (price > 0 && price * next < 1000) {
+        const weighed = /^(kg|kilogram|kilo|l|litre|liter|ltr)$/i.test(String(product.unit).trim());
+        const smallest = weighed ? Math.max(0.5, Math.ceil((1000 / price) * 2) / 2) : Math.max(1, Math.ceil(1000 / price));
+        return fail(`Each item needs at least TZS 1,000. The smallest amount of ${labeledName(product)} is ${smallest} ${product.unit}. Ask whether to add that.`);
+      }
       upsertLine(state, { product_id: product.id, qty: next, pkg: input.package ?? state.basket.find((line) => line.product_id === product.id)?.pkg, name: labeledName(product), unit: product.unit });
       ctx.emit({ type: 'action', action: { type: 'add', product: basketProduct(product), qty: input.qty, ...(input.package ? { pkg: input.package } : {}) } });
       return json({ added: { name: labeledName(product), qty: input.qty, unit: product.unit, price_tzs: money(product.retail_price), package: input.package ?? 'essential' }, basket_qty_now: next });

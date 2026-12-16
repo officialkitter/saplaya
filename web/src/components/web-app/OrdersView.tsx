@@ -29,7 +29,7 @@ type Order = {
   payment_method: string | null;
   order_items: { product_id?: string; qty: number; unit_price: number; products: { name: string; unit: string } | null }[];
 };
-type DeliveryOption = { value: string; title: string; fee: number };
+type DeliveryOption = { value: string; title: string; fee: number | null };
 type Tab = 'plan' | 'track' | 'history';
 
 const STEPS = ['pending', 'packing', 'en_route', 'delivered'] as const;
@@ -167,7 +167,9 @@ function PlanBuilder({ open, onClose, options, initial, api }: { open: boolean; 
       setBusy(false);
     }
   };
-  const dailyOptions = options.length ? options : [{ value: 'morning', title: 'Morning (07:00–10:00)', fee: 0 }, { value: 'evening', title: 'Evening (15:00–18:00)', fee: 0 }];
+  // Plans run on a schedule, so emergency delivery is not offered for them.
+  const scheduled = options.filter((option) => option.value === 'morning' || option.value === 'evening');
+  const dailyOptions = scheduled.length ? scheduled : [{ value: 'morning', title: 'Morning (07:00–10:00)', fee: 0 }, { value: 'evening', title: 'Evening (15:00–18:00)', fee: 0 }];
 
   return (
     <Modal open={open} onClose={onClose} title={initial ? `Edit "${initial.name}"` : 'Plan an order'} wide>

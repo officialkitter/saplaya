@@ -8,8 +8,7 @@ import { useStorefrontCart } from '@/lib/cart';
 import { useCustomerSession } from '@/lib/customer-session';
 import { useGlobalMarket } from '@/lib/global-market';
 import { cn, formatTZS } from '@/lib/format';
-import { usePackagePercentages } from '@/lib/packages';
-import { isPackageId, labeledName } from '@/lib/product-variants';
+import { isPackageId, labeledName, lineCounts, packagedPrice } from '@/lib/product-variants';
 import { isStorefrontProduct } from '@/lib/storefront';
 import { getCheckoutToken } from '@/lib/storefront-auth';
 import { IntelligenceMark } from './IntelligenceMark';
@@ -120,7 +119,6 @@ export function AssistantWidget() {
   const cart = useStorefrontCart();
   const session = useCustomerSession();
   const market = useGlobalMarket();
-  const percentages = usePackagePercentages();
   const [available, setAvailable] = useState(false);
   const [tiers, setTiers] = useState<Tier[]>([]);
   const [tier, setTier] = useState<Tier['id']>('standard');
@@ -480,8 +478,8 @@ export function AssistantWidget() {
   if (!available || hidden) return null;
 
   const estimate = cart.lines.reduce((sum, line) => {
-    const pct = line.pkg && line.pkg !== 'essential' ? (percentages as Record<string, number>)[line.pkg] ?? 0 : 0;
-    return sum + Math.round((line.product.retail_price * (100 + pct)) / 100) * line.qty;
+    const total = Math.round(packagedPrice(line.product, line.product.retail_price, line.pkg ?? 'essential') * line.qty);
+    return lineCounts(total) ? sum + total : sum;
   }, 0);
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();

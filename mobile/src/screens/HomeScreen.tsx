@@ -299,7 +299,7 @@ export default function HomeScreen({ navigation }: any) {
           >
             <ProductImage uri={cabinet.image_url ?? lead.image_url} name={cabinet.name} style={styles.cabinetImage} fallbackColor={colors.cream} iconColor={colors.green} iconSize={28} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={styles.cabinetName}>{cabinet.name}{cabinet.local_name ? ` / ${cabinet.local_name}` : ''}</Text>
+              <Text numberOfLines={1} style={styles.cabinetName}>{cabinet.name}</Text>
               <Text numberOfLines={1} style={styles.cabinetMeta}>{cabinet.drawer_count} {cabinet.drawer_count === 1 ? 'option' : 'options'} · from {formatPrice(cabinet.price_from)} / {cabinet.price_from_unit}</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.green} />

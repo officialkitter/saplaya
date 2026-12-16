@@ -137,6 +137,7 @@ const createAdminStore: StateCreator<DB> = (set) => {
       wholesaleMinDefault: 10,
       tierPricePercentages: { wholesale: 70, bulk: 65, mega_bulk: 55 },
       packagePercentages: { classic: 5, premium: 12 },
+      emergencyDelivery: { baseFee: 5000, perKm: 800, perKg: 100, minFee: 5000 },
       deliveryOptionFees: {
         morning: 0, evening: 0,
         '12h': null, '24h': null, '48h': null, '72h': null, '7d': null, '10d': null, '14d': null,
@@ -423,6 +424,12 @@ const createAdminStore: StateCreator<DB> = (set) => {
           tier_price_percentages: settings.tierPricePercentages,
           package_percentages: settings.packagePercentages,
           delivery_option_fees: settings.deliveryOptionFees,
+          emergency_delivery: {
+            base_fee: settings.emergencyDelivery.baseFee,
+            per_km: settings.emergencyDelivery.perKm,
+            per_kg: settings.emergencyDelivery.perKg,
+            min_fee: settings.emergencyDelivery.minFee,
+          },
         }),
       });
       await reload(['settings']);

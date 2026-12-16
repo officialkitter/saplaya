@@ -291,7 +291,7 @@ Products can be grouped like a cabinet with drawers:
 
 - **Family (cabinet):** the base product, for example Apple / Tufaha. Searching "apples", "apple" or "tufaha" shows the family first, then each option. Every family has a page at `/products/family/<id>`.
 - **Option (drawer):** each catalog product in the family. Staff set its variety, class (Essential, Classic, Premium), grade (A, B, C), size, origin, farming (organic or conventional) and state (fresh or dried).
-- **Packs:** the sizes shoppers pick, in the product's own unit, for example "1 apple" = 1, "Fungu of 5" = 5, "2 kg" = 2. Without packs, the standard sizes for the unit are shown.
+- **Packs:** the sizes shoppers pick, in the product's own unit, for example "1 apple" = 1, "Pack of 5" = 5, "2 kg" = 2. Without packs, the standard sizes for the unit are shown.
 - **Minimum order:** the smallest quantity per order line, in the product's unit (for example 10 pieces or 2 kg). There is also an optional minimum line value in TZS for each class.
 
 Set these in **Admin → Catalog → Options** on any product. Class minimums are in the same window and need the settings permission.
@@ -301,6 +301,14 @@ Minimums are checked by the API before any payment starts (quote, online payment
 The class of an option describes the product. The Essential, Classic and Premium *package* chosen at checkout is how it is packed, and it is still priced by the package percentages.
 
 The migration `20261216090000_product_families_and_variants.sql` added the tables and set up apples as the first family.
+
+## Units, packaging, the TZS 1,000 rule and emergency delivery
+
+- **Units:** listings are sold per kg, litre, piece, head, bunch, pack, packet, cob or bucket. Odd units ("1/2kg", "3 Pieces", "2pct") were converted on 17 Dec 2026, with prices rounded up and stock scaled to match. Converted multi-piece listings got "Pack of N" choices. Each order line keeps the unit it was sold in (`order_items.unit`).
+- **Half kilos:** kg and litre products offer 100 g to 10 kg; the product page opens on 1 kg, 1 litre or 1 piece when that is worth at least TZS 1,000.
+- **TZS 1,000 per item:** a basket line worth less stays in the basket, marked "Not in this order", and is left out of the order. The API rejects such lines (`code: 'line_minimum'`).
+- **Packaging:** shoppers add upgrades (hand-sorted in a sturdy crate, then washed, gift-ready and packed first), which lifts the level from Essential to Classic to Premium. Each product carries its package prices (`package_prices`); the percentages are set in Admin > Settings > Packages and are never shown to shoppers. `GET /packages` no longer returns them.
+- **Emergency delivery:** any time, for any basket, besides the morning and evening windows. The charge is base + per km + per kg of estimated load, never below the minimum, rounded up to TZS 500 (`public.emergency_delivery_fee`, rates in Admin > Settings > Emergency delivery). Shoppers see only the total in the quote. Not offered for scheduled plans or assisted orders.
 
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.

@@ -76,28 +76,68 @@ export const PACKAGES: Record<PackageId, { label: string; tagline: string; featu
   premium: { label: 'Premium', tagline: 'Everything included', features: PACKAGE_FEATURES.map((feature) => feature.key) },
 };
 
-export type PackagePercentages = Record<PackageId, number>;
-export const DEFAULT_PACKAGE_PERCENTAGES: PackagePercentages = { essential: 0, classic: 5, premium: 12 };
+/**
+ * Packaging is built up step by step: Essential is included, each upgrade adds its features
+ * and lifts the level. Shoppers see the added amount, never the percentage behind it.
+ */
+export const PACKAGE_STEPS: { level: Exclude<PackageId, 'essential'>; title: string; detail: string; features: FeatureKey[] }[] = [
+  { level: 'classic', title: 'Hand-sorted in a sturdy crate', detail: 'Even sizes, packed in a reusable bag or crate.', features: ['sorted', 'crate'] },
+  { level: 'premium', title: 'Washed, gift-ready and packed first', detail: 'Washed and trimmed, branded pack, first in line for delivery.', features: ['washed', 'branded', 'priority'] },
+];
+
+export const PACKAGE_LEVEL: Record<PackageId, number> = { essential: 0, classic: 1, premium: 2 };
 
 export function isPackageId(value: unknown): value is PackageId {
   return value === 'essential' || value === 'classic' || value === 'premium';
 }
 
-/** Unit price with the package add-on, rounded to whole TZS like the server. */
-export function packagedUnitPrice(unitPrice: number, packageId: PackageId, percentages: PackagePercentages) {
-  if (packageId === 'essential') return unitPrice;
-  return Math.round((unitPrice * (100 + (percentages[packageId] ?? 0))) / 100);
+/**
+ * Unit price with packaging, from the package prices the API sends with each product.
+ * A guide only: the checkout quote is what is charged.
+ */
+export function packagedPrice(
+  product: Pick<StorefrontProduct, 'retail_price' | 'wholesale_price' | 'package_prices'>,
+  basePrice: number,
+  packageId: PackageId,
+): number {
+  if (packageId === 'essential') return basePrice;
+  const prices = product.package_prices?.[packageId];
+  if (!prices) return basePrice;
+  if (basePrice === product.retail_price) return prices.retail;
+  if (basePrice === product.wholesale_price) return prices.wholesale;
+  return product.retail_price > 0 ? Math.round((basePrice * prices.retail) / product.retail_price) : basePrice;
 }
 
 /* ------------------------------------------------------------------- sizes */
 
+/** Basket lines worth less than this are left out of an order (the server checks the same). */
 export const MIN_LINE_TOTAL_TZS = 1000;
+
+/** Whether a basket line is worth enough to be ordered; unpriced lines are left to the server. */
+export function lineCounts(lineTotal: number | null) {
+  return lineTotal === null || lineTotal >= MIN_LINE_TOTAL_TZS;
+}
+
+/** "3 pieces", "1 bunch", "2.5 kg": counted units take a plural, weights and volumes do not. */
+export function quantityLabel(qty: number, unit: string) {
+  const amount = Number.isInteger(qty) ? String(qty) : String(Math.round(qty * 1000) / 1000);
+  const name = unit.trim();
+  if (qty === 1 || isWeighed(name) || /s$/i.test(name)) return `${amount} ${name}`;
+  return `${amount} ${/(ch|sh|x)$/i.test(name) ? `${name}es` : `${name}s`}`;
+}
+
+const WEIGHED_UNITS = new Set(['kg', 'kilogram', 'kilo', 'l', 'litre', 'liter', 'ltr']);
+/** Sold by weight or volume, so halves and quarters can be bought. */
+export function isWeighed(unit: string) {
+  return WEIGHED_UNITS.has(unit.trim().toLocaleLowerCase());
+}
 
 /** Sizes offered on the product page, in the product's own unit. */
 export function sizeOptions(unit: string): { qty: number; label: string }[] {
   const value = unit.trim().toLocaleLowerCase();
   if (value === 'kg' || value === 'kilogram' || value === 'kilo') {
     return [
+      { qty: 0.1, label: '100 g' },
       { qty: 0.25, label: '250 g' },
       { qty: 0.5, label: '500 g' },
       { qty: 1, label: '1 kg' },
@@ -114,7 +154,8 @@ export function sizeOptions(unit: string): { qty: number; label: string }[] {
       { qty: 5, label: '5 litres' },
     ];
   }
-  return [1, 2, 3, 5, 10].map((qty) => ({ qty, label: `${qty} ${value || 'pc'}` }));
+  const plural = (qty: number) => (qty === 1 || !value ? value || 'pc' : value.endsWith('s') ? value : value === 'bunch' ? 'bunches' : `${value}s`);
+  return [1, 2, 3, 5, 10].map((qty) => ({ qty, label: `${qty} ${plural(qty)}` }));
 }
 
 /** A size is offered only when one pack costs at least MIN_LINE_TOTAL_TZS. */

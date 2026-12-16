@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { CartLine, Mode, Product } from '../types';
 import { orderMode, volumePrice, volumeTier, type BaseMode } from '../lib/volume';
-import { minimumQty } from '../lib/variants';
+import { minimumQty, smallestWorthwhile } from '../lib/variants';
 
 type Ctx = {
   mode: Mode;
@@ -37,7 +37,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (found) return prev.map((l) => (l.product.id === product.id
         ? { ...l, qty: Math.min(product.stock, 10000, l.qty + qty) }
         : l));
-      return [...prev, { product, qty: Math.min(product.stock, 10000, Math.max(qty, minimumQty(product))) }];
+      // The first add starts at an amount worth TZS 1,000, and at any minimum order.
+      return [...prev, { product, qty: Math.min(product.stock, 10000, Math.max(qty, minimumQty(product), smallestWorthwhile(product))) }];
     });
   }, []);
 
