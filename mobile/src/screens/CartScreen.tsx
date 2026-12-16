@@ -11,10 +11,10 @@ import CelebrationModal from '../components/CelebrationModal';
 import AssistantLauncher from '../components/AssistantLauncher';
 import type { CartLine } from '../types';
 import ProductImage from '../components/ProductImage';
-import { MIN_LINE_TOTAL_TZS, optionLabel } from '../lib/variants';
+import { MIN_LINE_TOTAL_TZS, PACKAGE_IDS, PACKAGES, optionLabel } from '../lib/variants';
 
 export default function CartScreen({ navigation }: any) {
-  const { lines, setQty, subtotal, priceOf, tierOf, mode, baseMode } = useStore();
+  const { lines, setQty, setPackage, subtotal, linePrice, tierOf, mode, baseMode } = useStore();
   const { formatPrice } = useCurrency();
   const [unlocked, setUnlocked] = useState<{ name: string; tier: 'bulk' | 'mega_bulk' } | null>(null);
   const activeTier = lines.reduce<'retail' | 'wholesale' | 'bulk' | 'mega_bulk'>((highest, line) => {
@@ -78,10 +78,29 @@ export default function CartScreen({ navigation }: any) {
               <Text style={styles.name} numberOfLines={1}>{item.product.name}</Text>
               {optionLabel(item.product) ? <Text style={styles.option} numberOfLines={1}>{optionLabel(item.product)}</Text> : null}
               <Text style={[styles.price, { color: tierTheme.accent }]}>
-                {priceOf(item.product, item.qty) === null ? 'Price confirmed at checkout' : formatPrice((priceOf(item.product, item.qty) ?? 0) * item.qty)}
+                {linePrice(item) === null ? 'Price confirmed at checkout' : formatPrice((linePrice(item) ?? 0) * item.qty)}
               </Text>
+              {(item.product.package_prices?.classic || item.product.package_prices?.premium) ? (
+                <View style={styles.packages} accessibilityRole="radiogroup" accessibilityLabel={`Packaging for ${item.product.name}`}>
+                  {PACKAGE_IDS.filter((id) => id === 'essential' || item.product.package_prices?.[id]).map((id) => {
+                    const active = (item.pkg ?? 'essential') === id;
+                    const look = PACKAGES[id];
+                    return (
+                      <Pressable
+                        key={id}
+                        onPress={() => setPackage(item.product.id, id)}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: active }}
+                        style={[styles.package, active && { backgroundColor: id === 'essential' ? colors.white : look.color, borderColor: id === 'essential' ? colors.green : look.color }]}
+                      >
+                        <Text style={[styles.packageText, active && { color: look.ink }]}>{look.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
               {(() => {
-                const unit = priceOf(item.product, item.qty);
+                const unit = linePrice(item);
                 const total = unit === null ? null : Math.round(unit * item.qty);
                 return total !== null && total < MIN_LINE_TOTAL_TZS
                   ? <Text style={styles.short}>Add {formatPrice(MIN_LINE_TOTAL_TZS - total)} more to include this item</Text>
@@ -171,6 +190,9 @@ function Row({ label, value, accent }: { label: string; value: string; accent?: 
 }
 
 const styles = StyleSheet.create({
+  packages: { flexDirection: 'row', gap: 6, marginTop: 6 },
+  package: { minHeight: 30, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 15, borderWidth: 1.5, borderColor: colors.line, backgroundColor: 'rgba(255,255,255,0.7)' },
+  packageText: { fontSize: 12, fontWeight: '800', color: colors.muted },
   root: { flex: 1, backgroundColor: colors.cream },
   empty: { alignItems: 'center', justifyContent: 'center', padding: 30 },
   emptyTitle: { fontSize: 24, fontWeight: '900', color: colors.ink, marginTop: 14 },

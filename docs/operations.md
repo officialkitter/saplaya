@@ -331,6 +331,13 @@ The migration `20261216090000_product_families_and_variants.sql` added the table
 - **Product percentages:** Admin > Catalog > Options > Packaging levels sets a product's own Classic / Premium percentage (0 to 1000%); empty uses Settings > Packages. Checkout, the cash order function and the paid order function all use `package_unit_price(base, package, product)`, which applies the product's own percentage first.
 - **Options switch in place:** on the product page, picking a colour, type, grade or any other option switches the photo, price, stock and details at once, updates the address, and keeps the chosen packaging level. Each option's photo is the one set in Edit product; a row of option photos under the main photo lets shoppers pick by picture.
 
+## Mobile app: option photos and packaging (18 Dec 2026)
+
+- **Same as the website.** On a product, the photo follows the chosen option (it fades from one to the next), the option name shows over the photo, and a row of option photos lets shoppers switch by picture. Options are grouped by heading (Type, Colour with its dot, Grade, Origin, Ripeness and any option admin added); "Standard" stands for an option that is not set.
+- **Packaging levels:** Essential (included), Classic and Premium cards show the extra per unit for this product, with the details each level adds. The chosen level stays while switching options and goes into the basket with the item.
+- **Basket and checkout:** each line shows Essential / Classic / Premium and can be changed there. Quotes, cash orders and online payments send the level per item (`package`), so the server charges the same price the website does; the order summary names the packaging.
+- The product sheet now scrolls, with the quantity and Add to basket kept above the tab bar.
+
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.
 - The mobile account migration revokes direct client execution of the legacy `place_order()` RPC. The backend verifies Pesapal status, then creates the order using the server-priced checkout snapshot in one transaction.

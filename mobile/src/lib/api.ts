@@ -1,6 +1,6 @@
 import { API_URL, supabase } from './supabase';
 import { getCustomerApiToken } from './customer-auth';
-import { Cabinet, Mode, Product, Promo } from '../types';
+import { Cabinet, Mode, PackageId, Product, Promo } from '../types';
 import { confirmedOrder } from './payment-confirmation';
 import { safeHttpErrorMessage, UserFacingError } from './user-facing-error';
 import { fetchPublicJson } from './public-request';
@@ -80,7 +80,7 @@ export type CheckoutInput = {
   delivery_fee_accepted: boolean;
   quoted_delivery_fee: number;
   quoted_subtotal?: number;
-  items: { product_id: string; qty: number }[];
+  items: { product_id: string; qty: number; package?: PackageId }[];
   lat: number;
   lng: number;
   customer: { name: string; email: string; phone: string };
@@ -108,6 +108,7 @@ export type CheckoutQuote = {
     qty: number;
     unit_price: number;
     distance_km: number;
+    package?: PackageId;
   }[];
   subtotal: number;
   distance_km: number;
@@ -125,7 +126,7 @@ export async function fetchCheckoutQuote(input: {
   mode: Mode;
   delivery_window: DeliveryEta;
   requested_delivery_at?: string;
-  items: { product_id: string; qty: number }[];
+  items: { product_id: string; qty: number; package?: PackageId }[];
   lat: number;
   lng: number;
 }): Promise<CheckoutQuote> {

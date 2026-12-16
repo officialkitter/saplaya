@@ -17,6 +17,8 @@ export type Product = {
   harvested_at: string;
   /** The drawer this listing sits in (family, options, packs, minimum order), when configured. */
   variant?: ProductVariant;
+  /** Unit prices with Classic or Premium packaging, worked out by the server for this product. */
+  package_prices?: Partial<Record<'classic' | 'premium', { retail: number; wholesale: number }>>;
 };
 
 export type ProductVariant = {
@@ -34,6 +36,8 @@ export type ProductVariant = {
   ripeness?: 'ripe' | 'ready_soon' | 'green' | null;
   min_order_qty: number | null;
   packs: { label: string; qty: number; kind: 'piece' | 'bundle' | 'weight' }[];
+  /** Options the admin added, e.g. { name: 'Shape', value: 'Long' }. */
+  custom?: { name: string; value: string }[];
 };
 
 /** A product family matched by a search, e.g. Apple for "apples". */
@@ -55,4 +59,6 @@ export type Promo = {
   image_url: string;
 };
 
-export type CartLine = { product: Product; qty: number };
+export type PackageId = 'essential' | 'classic' | 'premium';
+/** A basket line; pkg is left out for Essential packaging. */
+export type CartLine = { product: Product; qty: number; pkg?: PackageId };

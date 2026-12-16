@@ -22,7 +22,7 @@ import { API_URL } from '../lib/supabase';
 import { availableDailyDeliveryWindows, customDeliveryDays, customSlotLabel, dailyDeliveryDay } from '../lib/delivery-time';
 import CountryCodePicker from '../components/CountryCodePicker';
 import { orderMode } from '../lib/volume';
-import { labeledName, lineCounts, MIN_LINE_TOTAL_TZS } from '../lib/variants';
+import { labeledName, lineCounts, MIN_LINE_TOTAL_TZS, PACKAGES } from '../lib/variants';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -57,13 +57,13 @@ type CheckoutOptions = {
 };
 
 export default function CheckoutScreen({ navigation }: any) {
-  const { lines: basketLines, mode, priceOf, clear, setLastOrderId } = useStore();
+  const { lines: basketLines, mode, linePrice, clear, setLastOrderId } = useStore();
   // Lines worth less than TZS 1,000 stay in the basket but are left out of this order.
   const lineEstimate = (line: (typeof basketLines)[number]) => {
-    const unit = priceOf(line.product, line.qty);
+    const unit = linePrice(line);
     return unit === null ? null : Math.round(unit * line.qty);
   };
-  const lines = useMemo(() => basketLines.filter((line) => lineCounts(lineEstimate(line))), [basketLines, priceOf]);
+  const lines = useMemo(() => basketLines.filter((line) => lineCounts(lineEstimate(line))), [basketLines, linePrice]);
   const leftOut = basketLines.filter((line) => !lineCounts(lineEstimate(line)));
   const { profile, user, addresses, isSignedIn, selectAddress } = useAccount();
   const place = useDeliveryPlace();
@@ -137,7 +137,7 @@ export default function CheckoutScreen({ navigation }: any) {
   const quoteKey = useMemo(
     () => JSON.stringify({
       mode: effectiveMode,
-      lines: lines.map(({ product, qty }) => [product.id, qty]),
+      lines: lines.map(({ product, qty, pkg }) => [product.id, qty, pkg ?? null]),
       lat: place.lat,
       lng: place.lng,
       approximate: place.approximate,
@@ -153,7 +153,7 @@ export default function CheckoutScreen({ navigation }: any) {
   const estimate = quote?.amount ?? 0;
   const paidDelivery = (quote?.delivery_fee ?? 0) > 0;
   const basketKey = useMemo(
-    () => JSON.stringify({ mode: effectiveMode, lines: lines.map(({ product, qty }) => [product.id, qty]), lat: place.lat, lng: place.lng, label: place.label, approximate: place.approximate, name, email, phone, paymentPhone, deliveryWindow, customTime, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient }),
+    () => JSON.stringify({ mode: effectiveMode, lines: lines.map(({ product, qty, pkg }) => [product.id, qty, pkg ?? null]), lat: place.lat, lng: place.lng, label: place.label, approximate: place.approximate, name, email, phone, paymentPhone, deliveryWindow, customTime, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient }),
     [effectiveMode, lines, place.lat, place.lng, place.label, place.approximate, name, email, phone, paymentPhone, deliveryWindow, customTime, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient],
   );
   const currentBasketKey = useRef(basketKey);
@@ -183,7 +183,7 @@ export default function CheckoutScreen({ navigation }: any) {
       mode: effectiveMode,
       delivery_window: deliveryWindow,
       ...(deliveryWindow === 'custom' ? { requested_delivery_at: customTime } : {}),
-      items: lines.map((line) => ({ product_id: line.product.id, qty: line.qty })),
+      items: lines.map((line) => ({ product_id: line.product.id, qty: line.qty, ...(line.pkg ? { package: line.pkg } : {}) })),
       lat: place.lat,
       lng: place.lng,
       currency: checkoutPayment === 'online' ? currency : 'TZS',
@@ -402,7 +402,7 @@ export default function CheckoutScreen({ navigation }: any) {
       items.push({
         qty: line.qty,
         unit_price: priced.unit_price,
-        products: { name: labeledName(line.product), unit: line.product.unit, image_url: line.product.image_url },
+        products: { name: line.pkg ? `${labeledName(line.product)} · ${PACKAGES[line.pkg].label} packaging` : labeledName(line.product), unit: line.product.unit, image_url: line.product.image_url },
       });
     }
     return items;
@@ -423,7 +423,7 @@ export default function CheckoutScreen({ navigation }: any) {
           quoted_delivery_fee: quote!.delivery_fee,
           quoted_subtotal: quote!.subtotal,
           request_key: requestKey,
-          items: quote!.items.map((item) => ({ product_id: item.product_id, qty: item.qty })),
+          items: quote!.items.map((item) => ({ product_id: item.product_id, qty: item.qty, ...(item.package ? { package: item.package } : {}) })),
           lat: place.lat,
           lng: place.lng,
           customer: { name: name.trim(), email: email.trim(), phone: phone.trim().startsWith('+') ? phone.trim() : `${phoneDial}${phone.replace(/[^0-9]/g, '').replace(/^0/, '')}` },
@@ -458,7 +458,7 @@ export default function CheckoutScreen({ navigation }: any) {
           delivery_fee_accepted: acceptedDeliveryFee,
           quoted_delivery_fee: quote!.delivery_fee,
           quoted_subtotal: quote!.subtotal,
-          items: quote!.items.map((item) => ({ product_id: item.product_id, qty: item.qty })),
+          items: quote!.items.map((item) => ({ product_id: item.product_id, qty: item.qty, ...(item.package ? { package: item.package } : {}) })),
           lat: place.lat,
           lng: place.lng,
           customer: { name: name.trim(), email: email.trim(), phone: phone.trim().startsWith('+') ? phone.trim() : `${phoneDial}${phone.replace(/[^0-9]/g, '').replace(/^0/, '')}` },
@@ -688,10 +688,10 @@ export default function CheckoutScreen({ navigation }: any) {
             const quotedItem = quote?.items.find((item) => item.requested_product_id === line.product.id);
             const unitPrice = payment?.items.find((item) => item.product_id === quotedItem?.product_id)?.unit_price
               ?? quotedItem?.unit_price
-              ?? priceOf(line.product, line.qty);
+              ?? linePrice(line);
             return (
               <View key={line.product.id} style={styles.orderLine}>
-                <Text style={styles.orderName}>{line.qty} × {labeledName(line.product)}</Text>
+                <Text style={styles.orderName}>{line.qty} × {labeledName(line.product)}{line.pkg ? ` · ${PACKAGES[line.pkg].label} packaging` : ''}</Text>
                 <Text style={[styles.orderPrice, { color: tierTheme.accent }]}>{unitPrice === null ? 'Confirmed at checkout' : formatTZS(unitPrice * line.qty)}</Text>
               </View>
             );
