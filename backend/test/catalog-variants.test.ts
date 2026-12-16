@@ -91,3 +91,26 @@ test('custom delivery slots run 07:00 to 19:00 Tanzania time, two hours to seven
 test('ripeness is part of the option label', () => {
   assert.equal(variantLabel({ color: null, variety: 'Malindi', tier: null, grade: 'A', size_class: null, origin: null, ripeness: 'ripe' }), 'Malindi · Ripe · Grade A');
 });
+
+test('admin-defined options are cleaned, ordered and shown in the label', async () => {
+  const { parseCustomOptions, customOptionsSchema, publicVariant } = await import('../src/catalog-variants.js');
+  assert.deepEqual(parseCustomOptions({ Size: 'Family pack', Cut: ' Sliced ', Empty: '', Bad: 3 }), [
+    { name: 'Cut', value: 'Sliced' },
+    { name: 'Size', value: 'Family pack' },
+  ]);
+  assert.deepEqual(parseCustomOptions(['x']), []);
+  assert.equal(customOptionsSchema.safeParse({ a: '1', b: '2', c: '3', d: '4', e: '5', f: '6', g: '7' }).success, false);
+  assert.equal(customOptionsSchema.safeParse({ Cut: 'Whole', cut: 'Sliced' }).success, false);
+  assert.equal(customOptionsSchema.safeParse({ Cut: 'Sliced' }).success, true);
+  const variant = publicVariant({ id: 'x', family_id: null, variety: null, tier: 'premium', grade: null, origin: null, size_class: null, cultivation: null, condition: null, custom_options: { Cut: 'Sliced' }, min_order_qty: null, pack_options: null }, null);
+  assert.equal(variant?.label, 'Premium · Sliced');
+  assert.deepEqual(variant?.custom, [{ name: 'Cut', value: 'Sliced' }]);
+});
+
+test('packaging percentages may go up to 1000% for care and logistics', async () => {
+  const { packagePercentagesFrom, packageUnitPrice } = await import('../src/storefront.js');
+  const rates = packagePercentagesFrom({ classic: 150, premium: 1000 });
+  assert.deepEqual(rates, { classic: 150, premium: 1000 });
+  assert.equal(packageUnitPrice(1000, 'premium', rates), 11000);
+  assert.equal(packagePercentagesFrom({ classic: 1001, premium: -1 }).classic, 5);
+});

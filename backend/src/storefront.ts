@@ -36,11 +36,14 @@ export type PackagePercentages = { classic: number; premium: number };
 export const DEFAULT_PACKAGE_PERCENTAGES: PackagePercentages = { classic: 5, premium: 12 };
 
 /** Reads platform_settings.package_percentages, falling back to the defaults for missing or invalid values. */
+/** Packaging may cost up to ten times the base price on top, for care and logistics. */
+export const MAX_PACKAGE_PERCENT = 1000;
+
 export function packagePercentagesFrom(raw: unknown): PackagePercentages {
   const source = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
   const pick = (key: keyof PackagePercentages) => {
     const value = Number(source[key]);
-    return Number.isInteger(value) && value >= 0 && value <= 100 ? value : DEFAULT_PACKAGE_PERCENTAGES[key];
+    return Number.isInteger(value) && value >= 0 && value <= MAX_PACKAGE_PERCENT ? value : DEFAULT_PACKAGE_PERCENTAGES[key];
   };
   return { classic: pick('classic'), premium: pick('premium') };
 }

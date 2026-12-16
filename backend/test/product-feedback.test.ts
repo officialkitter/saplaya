@@ -45,5 +45,5 @@ test('package percentages fall back to defaults for missing or invalid settings'
   assert.deepEqual(packagePercentagesFrom(null), DEFAULT_PACKAGE_PERCENTAGES);
   assert.deepEqual(packagePercentagesFrom({ classic: 8, premium: 20 }), { classic: 8, premium: 20 });
   assert.deepEqual(packagePercentagesFrom({ classic: -1, premium: 'x' }), DEFAULT_PACKAGE_PERCENTAGES);
-  assert.deepEqual(packagePercentagesFrom({ classic: 7.5, premium: 101 }), DEFAULT_PACKAGE_PERCENTAGES);
+  assert.deepEqual(packagePercentagesFrom({ classic: 7.5, premium: 1001 }), DEFAULT_PACKAGE_PERCENTAGES);
 });

@@ -74,3 +74,14 @@ test('package prices come from the product, never from a public percentage', () 
   assert.equal(lineCounts(999), false);
   assert.equal(lineCounts(1000), true);
 });
+
+test('options admin adds become their own choice rows, with words not repeated', () => {
+  const whole = drawer('8', 'Pumpkin', 3000, { custom: [{ name: 'Cut', value: 'Whole' }] });
+  const sliced = drawer('9', 'Pumpkin', 3600, { custom: [{ name: 'Cut', value: 'Sliced' }] });
+  const family = [whole, sliced];
+  const dimensions = drawerDimensions(family);
+  assert.deepEqual(dimensions.map((dimension) => dimension.label), ['Cut']);
+  assert.deepEqual(dimensions[0].values.map((value) => choiceLabel(dimensions[0].key, value)), ['Sliced', 'Whole']);
+  assert.equal(drawerFor(family, whole, dimensions[0].key, 'Sliced')?.id, '9');
+  assert.equal(drawerTitle(sliced, family), 'Sliced');
+});

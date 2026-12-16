@@ -9,7 +9,7 @@ import { City, Country, State } from 'country-state-city';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { DEFAULT_PACKAGE_PERCENTAGES, PACKAGE_IDS, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
+import { DEFAULT_PACKAGE_PERCENTAGES, MAX_PACKAGE_PERCENT, PACKAGE_IDS, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
 import { customerOrders } from './customer-orders.js';
 import { orderDeliveryDetails } from './order-delivery.js';
 import {
@@ -59,7 +59,7 @@ import { DEFAULT_ASSISTANT_MODEL, sdkStreamingClient } from './assistant/agent.j
 import { createAssistantRouter, loopbackShopApi } from './assistant/router.js';
 import { DEFAULT_GEMINI_FALLBACKS, DEFAULT_GEMINI_MODEL } from './assistant/gemini.js';
 import {
-  VARIANT_COLUMNS, displayName, familyMatchesQuery, familySchema, minimumOf, minimumProblem, publicVariant, tierMinimumsFrom, variantUpdateSchema,
+  VARIANT_COLUMNS, displayName, familyBasePriceSchema, familyMatchesQuery, familySchema, minimumOf, minimumProblem, publicVariant, tierMinimumsFrom, variantUpdateSchema,
   type CatalogVariantRow, type FamilyRow,
 } from './catalog-variants.js';
 
@@ -1245,12 +1245,22 @@ app.get('/products', async (req, res) => {
     .map(({ product, distance }) => storefrontItem(product, distance, variantOf(product), rates));
   // Sidebar facts for the Market page: counts per category and the retail price range, across
   // every listed product (not only this page), so the filters describe the whole catalog.
+  // A product family is one product to shoppers, however many options it has.
+  const productKey = (product: { id: string; catalog_product_id: string | null }) => {
+    const familyId = product.catalog_product_id ? catalogById.get(product.catalog_product_id)?.family_id : null;
+    return familyId ? `family:${familyId}` : `id:${product.id}`;
+  };
   const categoryCounts: Record<string, number> = {};
+  const counted = new Set<string>();
   let lowestPrice = Infinity;
   let highestPrice = 0;
   for (const { product } of selectedProducts) {
     const category = typeof product.category === 'string' ? product.category.trim() : '';
-    if (category) categoryCounts[category] = (categoryCounts[category] ?? 0) + 1;
+    const key = `${category}|${productKey(product)}`;
+    if (category && !counted.has(key)) {
+      counted.add(key);
+      categoryCounts[category] = (categoryCounts[category] ?? 0) + 1;
+    }
     const price = Number(product.retail_price);
     if (Number.isFinite(price) && price > 0) {
       lowestPrice = Math.min(lowestPrice, price);
@@ -1263,7 +1273,7 @@ app.get('/products', async (req, res) => {
     categories,
     category_counts: categoryCounts,
     price_range: highestPrice > 0 ? { min: lowestPrice, max: highestPrice } : null,
-    total: results.length,
+    total: new Set(results.map(({ product }) => productKey(product))).size,
     interpretation,
     families: cabinets.map(({ drawers: _drawers, ...cabinet }) => cabinet),
   });
@@ -3695,6 +3705,28 @@ app.patch('/admin/families/:id', requirePerm('catalog.manage'), async (req: Auth
   return res.json(data);
 });
 
+/** A product's base price; every option priced by percentage is repriced with it. */
+app.put('/admin/families/:id/base-price', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  const parsed = familyBasePriceSchema.safeParse(req.body);
+  if (!id.success || !parsed.success) {
+    return res.status(400).json({ error: parsed.success ? 'Invalid product family ID.' : parsed.error.flatten() });
+  }
+  const { data: repriced, error } = await db.rpc('set_family_base_price', {
+    p_family: id.data,
+    p_base: parsed.data.base_retail_price,
+    p_unit: parsed.data.base_unit ?? null,
+  });
+  if (error) {
+    if (error.code === 'P0002') return res.status(404).json({ error: 'Product family not found.' });
+    if (error.code === '22023') return res.status(400).json({ error: error.message });
+    console.error('Could not set a base price:', error.message);
+    return res.status(500).json({ error: 'Could not set this base price.' });
+  }
+  const { data: family } = await db.from('product_families').select('*').eq('id', id.data).maybeSingle();
+  return res.json({ family, repriced: Number(repriced) || 0 });
+});
+
 /** Drawer settings for one catalog product: family, attributes, pack sizes and minimum order. */
 app.patch('/admin/catalog/:id/variant', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
   const id = z.string().uuid().safeParse(req.params.id);
@@ -3702,15 +3734,27 @@ app.patch('/admin/catalog/:id/variant', requirePerm('catalog.manage'), async (re
   if (!id.success || !parsed.success) {
     return res.status(400).json({ error: parsed.success ? 'Invalid catalog product ID.' : parsed.error.flatten() });
   }
-  const { data, error } = await db.from('catalog_products')
-    .update(parsed.data).eq('id', id.data).select('id, name, unit, family_id, color, variety, tier, grade, origin, size_class, cultivation, condition, ripeness, min_order_qty, pack_options').maybeSingle();
+  const { price_percent: pricePercent, ...fields } = parsed.data;
+  const columns = 'id, name, unit, family_id, retail_price, price_percent, color, variety, tier, grade, origin, size_class, cultivation, condition, ripeness, custom_options, min_order_qty, pack_options';
+  const { data, error } = Object.keys(fields).length
+    ? await db.from('catalog_products').update(fields).eq('id', id.data).select(columns).maybeSingle()
+    : await db.from('catalog_products').select(columns).eq('id', id.data).maybeSingle();
   if (error) {
     if (error.code === '23503') return res.status(400).json({ error: 'That product family does not exist.' });
     console.error('Could not update drawer settings:', error.message);
     return res.status(500).json({ error: 'Could not update this product.' });
   }
   if (!data) return res.status(404).json({ error: 'Catalog product not found.' });
-  return res.json(data);
+  if (pricePercent === undefined) return res.json(data);
+  // The option's price follows its percentage; wholesale, bulk and farm listings follow the price.
+  const priced = await db.rpc('set_option_price', { p_id: id.data, p_percent: pricePercent });
+  if (priced.error) {
+    if (priced.error.code === '22023') return res.status(400).json({ error: priced.error.message });
+    console.error('Could not set an option price:', priced.error.message);
+    return res.status(500).json({ error: 'Could not set this option price.' });
+  }
+  const { data: updated } = await db.from('catalog_products').select(columns).eq('id', id.data).maybeSingle();
+  return res.json(updated ?? data);
 });
 
 app.put('/admin/tier-minimums', requirePerm('settings.manage'), async (req: AuthedRequest, res: Response) => {
@@ -5351,8 +5395,8 @@ const settingsSchema = z.object({
   }),
   /** Optional so older admin builds that do not send it keep working. */
   package_percentages: z.object({
-    classic: z.number().int().min(0).max(100),
-    premium: z.number().int().min(0).max(100),
+    classic: z.number().int().min(0).max(MAX_PACKAGE_PERCENT),
+    premium: z.number().int().min(0).max(MAX_PACKAGE_PERCENT),
   }).optional(),
   emergency_delivery: deliveryRatesSchema.optional(),
   custom_delivery: deliveryRatesSchema.optional(),

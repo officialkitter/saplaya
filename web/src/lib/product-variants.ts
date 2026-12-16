@@ -190,10 +190,14 @@ export function packChoices(product: Pick<StorefrontProduct, 'unit' | 'variant'>
   return packs.length ? packs.map((pack) => ({ qty: pack.qty, label: pack.label })) : sizeOptions(product.unit);
 }
 
-export type DrawerDimension = 'variety' | 'color' | 'tier' | 'grade' | 'origin' | 'size_class' | 'cultivation' | 'condition' | 'ripeness';
+export type FixedDimension = 'variety' | 'color' | 'tier' | 'grade' | 'origin' | 'size_class' | 'cultivation' | 'condition' | 'ripeness';
+/** A fixed option, or one admin added to the product ("custom:Cut"). */
+export type DrawerDimension = FixedDimension | `custom:${string}`;
+const CUSTOM_PREFIX = 'custom:';
+const isCustom = (key: DrawerDimension): key is `custom:${string}` => key.startsWith(CUSTOM_PREFIX);
 
 /** The drawers of a product's cabinet, in the order shoppers choose them. */
-export const DRAWER_DIMENSIONS: { key: DrawerDimension; label: string }[] = [
+export const DRAWER_DIMENSIONS: { key: FixedDimension; label: string }[] = [
   { key: 'variety', label: 'Type' },
   { key: 'color', label: 'Colour' },
   { key: 'tier', label: 'Class' },
@@ -205,7 +209,7 @@ export const DRAWER_DIMENSIONS: { key: DrawerDimension; label: string }[] = [
   { key: 'ripeness', label: 'Ripeness' },
 ];
 
-const VALUE_LABELS: Partial<Record<DrawerDimension, Record<string, string>>> = {
+const VALUE_LABELS: Partial<Record<FixedDimension, Record<string, string>>> = {
   tier: { essential: 'Essential', classic: 'Classic', premium: 'Premium' },
   size_class: { small: 'Small', medium: 'Medium', large: 'Large' },
   cultivation: { organic: 'Organic', conventional: 'Conventional' },
@@ -236,7 +240,25 @@ export function labeledName(product: Pick<StorefrontProduct, 'name' | 'variant'>
 
 export function drawerValue(product: Pick<StorefrontProduct, 'name' | 'variant'>, key: DrawerDimension): string | null {
   if (key === 'grade') return productGrade(product);
+  if (isCustom(key)) {
+    const name = key.slice(CUSTOM_PREFIX.length).toLocaleLowerCase('en');
+    return product.variant?.custom?.find((option) => option.name.toLocaleLowerCase('en') === name)?.value ?? null;
+  }
   return (product.variant?.[key as keyof ProductVariant] as string | null | undefined) ?? null;
+}
+
+/** Every option these drawers use: the fixed ones in order, then the ones admin added. */
+export function dimensionsOf(drawers: Pick<StorefrontProduct, 'variant'>[]): { key: DrawerDimension; label: string }[] {
+  const custom = new Map<string, string>();
+  for (const drawer of drawers) {
+    for (const option of drawer.variant?.custom ?? []) {
+      const id = option.name.toLocaleLowerCase('en');
+      if (!custom.has(id)) custom.set(id, option.name);
+    }
+  }
+  const extra = [...custom.values()].sort((a, b) => a.localeCompare(b, 'en'))
+    .map((name) => ({ key: `${CUSTOM_PREFIX}${name}` as DrawerDimension, label: name }));
+  return [...DRAWER_DIMENSIONS, ...extra];
 }
 
 /** The value as a choice, with "not set" as its own choice. */
@@ -248,27 +270,27 @@ export function optionValue(product: Pick<StorefrontProduct, 'name' | 'variant'>
 export function drawerValueLabel(key: DrawerDimension, value: string) {
   if (value === NOT_SET) return choiceLabel(key, value);
   if (key === 'grade') return `Grade ${value}`;
-  return VALUE_LABELS[key]?.[value] ?? value;
+  return isCustom(key) ? value : VALUE_LABELS[key]?.[value] ?? value;
 }
 
 /** A value under its own heading, so words are not repeated: "A" under Grade, "Mtwara" under Origin. */
 export function choiceLabel(key: DrawerDimension, value: string) {
   if (value === NOT_SET) return key === 'color' ? 'Assorted' : 'Standard';
   if (key === 'grade') return value;
-  return VALUE_LABELS[key]?.[value] ?? value;
+  return isCustom(key) ? value : VALUE_LABELS[key]?.[value] ?? value;
 }
 
-const ORDER: Partial<Record<DrawerDimension, string[]>> = {
+const ORDER: Partial<Record<FixedDimension, string[]>> = {
   tier: ['essential', 'classic', 'premium'], grade: ['A', 'B', 'C'], size_class: ['small', 'medium', 'large'],
   ripeness: ['ripe', 'ready_soon', 'green'],
 };
 
 /** Options on which the drawers differ, with their values in a stable order ("Standard" last). */
 export function drawerDimensions(drawers: StorefrontProduct[]) {
-  return DRAWER_DIMENSIONS.flatMap(({ key, label }) => {
+  return dimensionsOf(drawers).flatMap(({ key, label }) => {
     const values = [...new Set(drawers.map((drawer) => optionValue(drawer, key)))];
     if (values.length < 2) return [];
-    const rank = (value: string) => (value === NOT_SET ? 99 : ORDER[key]?.indexOf(value) ?? 50);
+    const rank = (value: string) => (value === NOT_SET ? 99 : isCustom(key) ? 50 : ORDER[key]?.indexOf(value) ?? 50);
     return [{ key, label, values: values.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)) }];
   });
 }
@@ -276,7 +298,7 @@ export function drawerDimensions(drawers: StorefrontProduct[]) {
 /** Options every drawer shares, shown once as the product's details. */
 export function sharedDetails(product: StorefrontProduct, drawers: StorefrontProduct[]) {
   const varying = new Set(drawerDimensions(drawers.length ? drawers : [product]).map((dimension) => dimension.key));
-  return DRAWER_DIMENSIONS.flatMap(({ key, label }) => {
+  return dimensionsOf([product, ...drawers]).flatMap(({ key, label }) => {
     const value = drawerValue(product, key);
     return value && !varying.has(key) ? [{ key, label, value, text: choiceLabel(key, value) }] : [];
   });
@@ -288,7 +310,8 @@ export function sharedDetails(product: StorefrontProduct, drawers: StorefrontPro
  */
 export function drawerFor(drawers: StorefrontProduct[], current: StorefrontProduct, key: DrawerDimension, value: string) {
   const candidates = drawers.filter((drawer) => optionValue(drawer, key) === value);
-  const score = (drawer: StorefrontProduct) => DRAWER_DIMENSIONS
+  const all = dimensionsOf(drawers);
+  const score = (drawer: StorefrontProduct) => all
     .filter((dimension) => dimension.key !== key && optionValue(drawer, dimension.key) === optionValue(current, dimension.key)).length;
   return candidates.sort((a, b) => score(b) - score(a) || a.retail_price - b.retail_price)[0] ?? null;
 }
@@ -297,7 +320,7 @@ export function drawerFor(drawers: StorefrontProduct[], current: StorefrontProdu
 export function drawerTitle(product: StorefrontProduct, drawers: StorefrontProduct[]) {
   const pool = drawers.length ? drawers : [product];
   // Any option that is not the same on every drawer, including ones only some drawers have.
-  const keys = DRAWER_DIMENSIONS.filter(({ key }) => new Set(pool.map((drawer) => drawerValue(drawer, key))).size > 1).map(({ key }) => key);
+  const keys = dimensionsOf(pool).filter(({ key }) => new Set(pool.map((drawer) => drawerValue(drawer, key))).size > 1).map(({ key }) => key);
   return keys.map((key) => {
     const value = drawerValue(product, key);
     return value ? drawerValueLabel(key, value) : null;

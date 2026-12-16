@@ -23,7 +23,27 @@ export const packOptionSchema = z.object({
 });
 export type PackOption = z.infer<typeof packOptionSchema>;
 
-export const VARIANT_COLUMNS = 'id, price_approved, family_id, color, variety, tier, grade, origin, size_class, cultivation, condition, ripeness, min_order_qty, pack_options';
+export const VARIANT_COLUMNS = 'id, price_approved, family_id, color, variety, tier, grade, origin, size_class, cultivation, condition, ripeness, custom_options, min_order_qty, pack_options';
+
+/** Admin-defined option details, e.g. { "Cut": "Sliced" }. */
+export const MAX_CUSTOM_OPTIONS = 6;
+const customKey = z.string().trim().min(1).max(30).regex(/^[\p{L}\p{N} ()&/'-]+$/u, 'Use letters, numbers and spaces.');
+const customValue = z.string().trim().min(1).max(40);
+export const customOptionsSchema = z.record(customKey, customValue)
+  .refine((value) => Object.keys(value).length <= MAX_CUSTOM_OPTIONS, `Up to ${MAX_CUSTOM_OPTIONS} extra options per product.`)
+  .refine((value) => new Set(Object.keys(value).map((key) => key.toLocaleLowerCase('en'))).size === Object.keys(value).length, 'Each option name must be different.');
+
+export type CustomOption = { name: string; value: string };
+
+/** Extra options in a stable order; anything malformed is dropped. */
+export function parseCustomOptions(raw: unknown): CustomOption[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  return Object.entries(raw as Record<string, unknown>)
+    .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[0].trim().length > 0 && entry[1].trim().length > 0)
+    .map(([name, value]) => ({ name: name.trim().slice(0, 30), value: value.trim().slice(0, 40) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en'))
+    .slice(0, MAX_CUSTOM_OPTIONS);
+}
 
 export type CatalogVariantRow = {
   id: string;
@@ -38,6 +58,7 @@ export type CatalogVariantRow = {
   cultivation: string | null;
   condition: string | null;
   ripeness?: string | null;
+  custom_options?: unknown;
   min_order_qty: number | string | null;
   pack_options: unknown;
 };
@@ -57,6 +78,8 @@ export type PublicVariant = {
   cultivation: string | null;
   condition: string | null;
   ripeness?: string | null;
+  /** Options admin added for this product, e.g. [{ name: "Cut", value: "Sliced" }]. */
+  custom?: CustomOption[];
   min_order_qty: number | null;
   packs: PackOption[];
 };
@@ -93,12 +116,13 @@ export function publicVariant(row: CatalogVariantRow | null | undefined, family:
     cultivation: row.cultivation ?? null,
     condition: row.condition ?? null,
     ripeness: row.ripeness ?? null,
+    custom: parseCustomOptions(row.custom_options),
     min_order_qty: minimumOf(row),
     packs: parsePackOptions(row.pack_options),
   };
   variant.label = variantLabel(variant);
   const empty = !variant.family && !variant.variety && !variant.tier && !variant.grade && !variant.origin
-    && !variant.size_class && !variant.cultivation && !variant.condition && !variant.ripeness && variant.min_order_qty === null && !variant.packs.length;
+    && !variant.size_class && !variant.cultivation && !variant.condition && !variant.ripeness && !variant.custom?.length && variant.min_order_qty === null && !variant.packs.length;
   return empty ? null : variant;
 }
 
@@ -109,7 +133,7 @@ const TITLE: Record<string, string> = {
 const capital = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
 /** "Red · Ripe · Premium · Grade A · Large · From Bukoba", in a fixed order. */
-export function variantLabel(variant: Pick<PublicVariant, 'color' | 'variety' | 'tier' | 'grade' | 'size_class' | 'origin'> & { ripeness?: string | null }): string {
+export function variantLabel(variant: Pick<PublicVariant, 'color' | 'variety' | 'tier' | 'grade' | 'size_class' | 'origin'> & { ripeness?: string | null; custom?: CustomOption[] }): string {
   return [
     variant.color ? capital(variant.color) : null,
     variant.variety,
@@ -118,6 +142,7 @@ export function variantLabel(variant: Pick<PublicVariant, 'color' | 'variety' | 
     variant.grade ? `Grade ${variant.grade}` : null,
     variant.size_class ? TITLE[variant.size_class] ?? capital(variant.size_class) : null,
     variant.origin ? `From ${variant.origin}` : null,
+    ...(variant.custom ?? []).map((option) => option.value),
   ].filter(Boolean).join(' · ');
 }
 
@@ -185,10 +210,19 @@ export const variantUpdateSchema = z.object({
   cultivation: z.enum(CULTIVATION_IDS).nullable(),
   condition: z.enum(CONDITION_IDS).nullable(),
   ripeness: z.enum(RIPENESS_IDS).nullable().optional(),
+  custom_options: customOptionsSchema.optional(),
+  /** Percentage over the product's base price; null keeps a fixed price. Applied through set_option_price. */
+  price_percent: z.number().min(-90).max(1000).nullable().optional(),
   min_order_qty: z.number().positive().max(10000).nullable(),
   pack_options: z.array(packOptionSchema).max(8).nullable()
     .refine((packs) => !packs || new Set(packs.map((pack) => pack.qty)).size === packs.length, 'Each pack size must be different.'),
 }).partial();
+
+/** A product's base price per base unit; every option priced by percentage follows it. */
+export const familyBasePriceSchema = z.object({
+  base_retail_price: z.number().int().min(2).max(100_000_000),
+  base_unit: z.string().trim().min(1).max(24).optional(),
+}).strict();
 
 export const familySchema = z.object({
   name: z.string().trim().min(2).max(80),

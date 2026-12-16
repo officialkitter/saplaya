@@ -22,7 +22,7 @@ import {
   pickFeatured,
   siblingGrades,
   sizeAllowed,
-  sizeOptions, labeledName, DRAWER_DIMENSIONS, choiceLabel, drawerValue } from '@/lib/product-variants';
+  sizeOptions, labeledName, dimensionsOf, choiceLabel, drawerValue } from '@/lib/product-variants';
 import { publicMetadata, SITE_URL } from '@/lib/seo';
 import { catalogFacts, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront-contract';
 import {
@@ -101,7 +101,7 @@ function overviewRows(product: StorefrontProduct, grades: StorefrontProduct[]) {
     { label: 'Grade', value: product.variant?.grade ?? (gradeList.length ? gradeList.join(', ') : 'Standard') },
     ...(product.variant?.family ? [{ label: 'Family', value: [product.variant.family.name].filter(Boolean).join(' / ') }] : []),
     // Each option once, under its own heading: "A" under Grade, "Mtwara" under Origin.
-    ...DRAWER_DIMENSIONS.flatMap(({ key, label }) => {
+    ...dimensionsOf([product]).flatMap(({ key, label }) => {
       if (key === 'grade') return [];
       const value = drawerValue(product, key);
       return value ? [{ label, value: choiceLabel(key, value) }] : [];

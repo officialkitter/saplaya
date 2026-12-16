@@ -13,6 +13,9 @@ import { useDB, useToast } from '@/lib/store';
 import { fetchAdmin } from '@/lib/supabase';
 import { DELIVERY_ETAS, type DeliveryEta } from '@/lib/types';
 
+/** Packaging may add up to ten times the base price, for care and logistics (matches the server). */
+const MAX_PACKAGE_PERCENT = 1000;
+
 type GatewayStatus = {
   mode: 'explicit' | 'legacy';
   environment: 'live' | 'test';
@@ -145,7 +148,7 @@ function SettingsPage() {
     && f.tierPricePercentages.wholesale > f.tierPricePercentages.bulk
     && f.tierPricePercentages.bulk > f.tierPricePercentages.mega_bulk
     && Object.values(f.tierPricePercentages).every((percent) => Number.isFinite(percent) && percent >= 1 && percent <= 99)
-    && Object.values(f.packagePercentages).every((percent) => Number.isInteger(percent) && percent >= 0 && percent <= 100)
+    && Object.values(f.packagePercentages).every((percent) => Number.isInteger(percent) && percent >= 0 && percent <= MAX_PACKAGE_PERCENT)
     && Object.values(f.emergencyDelivery).every((amount) => Number.isSafeInteger(amount) && amount >= 0)
     && Object.values(f.customDelivery).every((amount) => Number.isSafeInteger(amount) && amount >= 0)
     && Object.values(f.deliveryOptionFees).every((price) => price === null || (Number.isSafeInteger(price) && price >= 0));
@@ -197,7 +200,7 @@ function SettingsPage() {
             At the default rates, wholesale is 70% of retail, bulk is 65%, and mega-bulk is 55%.
           </p>
           <h3 className="mt-6 text-sm font-extrabold text-ink">Packages</h3>
-          <p className="mt-1 text-sm text-ink-soft">Essential is the normal price. Classic and Premium add this percentage to the unit price; the server applies it at checkout. Private: shoppers only see the amount each upgrade adds, never the percentage.</p>
+          <p className="mt-1 text-sm text-ink-soft">Essential is the normal price. Classic and Premium add this percentage to the unit price; the server applies it at checkout. Private: shoppers only see the amount each upgrade adds, never the percentage. Up to {MAX_PACKAGE_PERCENT.toLocaleString('en')}% to cover extra care and logistics.</p>
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             {([
               ['classic', 'Classic'],
@@ -206,12 +209,12 @@ function SettingsPage() {
               <Field
                 key={pkg}
                 label={`${label} · +${f.packagePercentages[pkg]}%`}
-                error={Number.isInteger(f.packagePercentages[pkg]) && f.packagePercentages[pkg] >= 0 && f.packagePercentages[pkg] <= 100 ? undefined : 'Use a whole number from 0 to 100.'}
+                error={Number.isInteger(f.packagePercentages[pkg]) && f.packagePercentages[pkg] >= 0 && f.packagePercentages[pkg] <= MAX_PACKAGE_PERCENT ? undefined : `Use a whole number from 0 to ${MAX_PACKAGE_PERCENT.toLocaleString('en')}.`}
               >
                 <Input
                   type="number"
                   min={0}
-                  max={100}
+                  max={MAX_PACKAGE_PERCENT}
                   step="1"
                   value={f.packagePercentages[pkg]}
                   onChange={(event) => setPackagePercentage(pkg, event.target.value)}

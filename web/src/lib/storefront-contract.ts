@@ -11,6 +11,8 @@ export type ProductVariant = {
   size_class: 'small' | 'medium' | 'large' | null;
   cultivation: 'organic' | 'conventional' | null;
   condition: 'fresh' | 'dried' | null;
+  /** Options admin added for this product, e.g. [{ name: "Cut", value: "Sliced" }]. */
+  custom?: { name: string; value: string }[];
   ripeness?: 'ripe' | 'ready_soon' | 'green' | null;
   /** Smallest quantity per order line, in the listing's unit. */
   min_order_qty: number | null;

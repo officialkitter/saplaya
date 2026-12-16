@@ -21,11 +21,22 @@ export type VariantFields = {
   cultivation?: 'organic' | 'conventional' | null;
   condition?: 'fresh' | 'dried' | null;
   ripeness?: 'ripe' | 'ready_soon' | 'green' | null;
+  /** Options admin added, e.g. { Cut: "Sliced" }. */
+  custom_options?: Record<string, string> | null;
+  /** Percentage over the product's base price; null keeps a fixed price. */
+  price_percent?: number | string | null;
+  retail_price?: number;
   min_order_qty?: number | string | null;
   pack_options?: { label: string; qty: number; kind: 'piece' | 'bundle' | 'weight' }[] | null;
 };
 
-type Family = { id: string; name: string; local_name: string | null };
+type Family = { id: string; name: string; local_name: string | null; base_retail_price?: number | null; base_unit?: string | null };
+type Extra = { name: string; value: string };
+const MAX_EXTRA = 6;
+const MAX_PERCENT = 1000;
+const MIN_PERCENT = -90;
+const formatTZS = (value: number) => `TZS ${Math.round(value).toLocaleString('en')}`;
+const optionPrice = (base: number, percent: number) => Math.max(2, Math.round((base * (100 + percent)) / 100));
 type Pack = { label: string; qty: string; kind: 'piece' | 'bundle' | 'weight' };
 type Tiers = { essential?: number; classic?: number; premium?: number };
 
@@ -36,10 +47,12 @@ const blank = (value: string) => (value.trim() ? value.trim() : null);
  * "Cabinet and drawer" settings for one catalog product: which family it belongs to, the
  * options that tell it apart, the pack sizes shoppers can pick, and the minimum order.
  */
-export function VariantEditor({ item, onClose, onSaved }: {
+export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
   item: ({ id: string; name: string; unit: string; category: string } & VariantFields) | null;
   onClose: () => void;
   onSaved: (id: string, fields: VariantFields) => void;
+  /** Called after a base price change repriced options, so the list can reload. */
+  onRepriced?: () => void;
 }) {
   const { push } = useToast();
   const [families, setFamilies] = useState<Family[]>([]);
@@ -48,6 +61,9 @@ export function VariantEditor({ item, onClose, onSaved }: {
   const [newFamily, setNewFamily] = useState({ name: '', local_name: '' });
   const [fields, setFields] = useState({ color: '', variety: '', tier: '', grade: '', origin: '', size_class: '', cultivation: '', condition: '', ripeness: '', min_order_qty: '' });
   const [packs, setPacks] = useState<Pack[]>([]);
+  const [extras, setExtras] = useState<Extra[]>([]);
+  const [percent, setPercent] = useState('');
+  const [basePrice, setBasePrice] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -67,13 +83,28 @@ export function VariantEditor({ item, onClose, onSaved }: {
       min_order_qty: item.min_order_qty == null ? '' : String(item.min_order_qty),
     });
     setPacks((item.pack_options ?? []).map((pack) => ({ label: pack.label, qty: String(pack.qty), kind: pack.kind })));
+    setExtras(Object.entries(item.custom_options ?? {}).map(([name, value]) => ({ name, value: String(value) })));
+    setPercent(item.price_percent == null || item.price_percent === '' ? '' : String(Number(Number(item.price_percent).toFixed(2))));
     void fetchAdmin<{ items: Family[]; tier_min_order_value: Tiers }>('/admin/families')
-      .then((result) => { setFamilies(result.items); setTiers(result.tier_min_order_value ?? {}); })
+      .then((result) => {
+        setFamilies(result.items);
+        setTiers(result.tier_min_order_value ?? {});
+        const own = result.items.find((family) => family.id === item.family_id);
+        setBasePrice(own?.base_retail_price ? String(own.base_retail_price) : '');
+      })
       .catch((error: unknown) => push(userFacingMessage(error, 'Could not load product families.'), 'bad'));
   }, [item, push]);
 
   if (!item) return <Modal open={false} onClose={onClose} title="Options"><span /></Modal>;
 
+  const family = families.find((entry) => entry.id === familyId) ?? null;
+  const familyBase = family?.base_retail_price ?? null;
+  const baseUnit = family?.base_unit ?? item.unit;
+  const sameUnit = baseUnit === item.unit;
+  const percentValue = percent.trim() === '' ? null : Number(percent);
+  const percentValid = percentValue === null || (Number.isFinite(percentValue) && percentValue >= MIN_PERCENT && percentValue <= MAX_PERCENT);
+  const previewPrice = familyBase && percentValue !== null && percentValid && sameUnit ? optionPrice(familyBase, percentValue) : null;
+  const originalPercent = item.price_percent == null || item.price_percent === '' ? null : Number(item.price_percent);
   const set = (key: keyof typeof fields) => (event: { target: { value: string } }) => setFields((current) => ({ ...current, [key]: event.target.value }));
 
   const save = async () => {
@@ -91,6 +122,20 @@ export function VariantEditor({ item, onClose, onSaved }: {
       push('Each pack size must be different.', 'bad');
       return;
     }
+    const extraOptions = extras.filter((extra) => extra.name.trim() || extra.value.trim());
+    if (extraOptions.some((extra) => !extra.name.trim() || !extra.value.trim())) {
+      push('Give each extra option a name and a value, for example Cut and Sliced.', 'bad');
+      return;
+    }
+    if (new Set(extraOptions.map((extra) => extra.name.trim().toLocaleLowerCase('en'))).size !== extraOptions.length) {
+      push('Each extra option needs its own name.', 'bad');
+      return;
+    }
+    if (!percentValid) {
+      push(`Use an option percentage from ${MIN_PERCENT} to ${MAX_PERCENT}.`, 'bad');
+      return;
+    }
+    const percentChanged = percentValue !== originalPercent && (percentValue === null || (familyBase !== null && sameUnit));
     setSaving(true);
     try {
       let family: string | null = familyId || null;
@@ -115,19 +160,44 @@ export function VariantEditor({ item, onClose, onSaved }: {
         cultivation: (blank(fields.cultivation) as VariantFields['cultivation']) ?? null,
         condition: (blank(fields.condition) as VariantFields['condition']) ?? null,
         ripeness: (blank(fields.ripeness) as VariantFields['ripeness']) ?? null,
+        custom_options: Object.fromEntries(extraOptions.map((extra) => [extra.name.trim(), extra.value.trim()])),
         min_order_qty: minimum,
         pack_options: packOptions.length ? packOptions : null,
+        ...(percentChanged && family === null ? {} : percentChanged ? { price_percent: percentValue } : {}),
       };
-      await fetchAdmin(`/admin/catalog/${item.id}/variant`, {
+      const saved = await fetchAdmin<{ retail_price?: number; price_percent?: number | string | null }>(`/admin/catalog/${item.id}/variant`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      onSaved(item.id, body);
+      onSaved(item.id, { ...body, ...(saved?.retail_price ? { retail_price: saved.retail_price } : {}), price_percent: saved?.price_percent ?? body.price_percent ?? item.price_percent ?? null });
       push(`Options saved for ${item.name}.`, 'good');
       onClose();
     } catch (error) {
       push(userFacingMessage(error, 'Could not save these options.'), 'bad');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveBasePrice = async () => {
+    const value = Number(basePrice.replace(/[^\d]/g, ''));
+    if (!family || !Number.isSafeInteger(value) || value < 2) {
+      push('Enter a base price of at least TZS 2.', 'bad');
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await fetchAdmin<{ family: Family; repriced: number }>(`/admin/families/${family.id}/base-price`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base_retail_price: value, base_unit: baseUnit }),
+      });
+      setFamilies((current) => current.map((entry) => (entry.id === family.id ? { ...entry, ...result.family } : entry)));
+      push(result.repriced ? `Base price saved. ${result.repriced} option${result.repriced === 1 ? '' : 's'} repriced.` : 'Base price saved.', 'good');
+      onRepriced?.();
+    } catch (error) {
+      push(userFacingMessage(error, 'Could not save the base price.'), 'bad');
     } finally {
       setSaving(false);
     }
@@ -165,6 +235,41 @@ export function VariantEditor({ item, onClose, onSaved }: {
             <Field label="Family name (English)"><Input value={newFamily.name} onChange={(event) => setNewFamily({ ...newFamily, name: event.target.value })} placeholder="Apple" /></Field>
             <Field label="Local name"><Input value={newFamily.local_name} onChange={(event) => setNewFamily({ ...newFamily, local_name: event.target.value })} placeholder="Tufaha" /></Field>
           </div>
+        )}
+
+        {family && (
+          <section className="rounded-2xl border-2 border-leaf/30 bg-leaf-soft/40 p-4" aria-labelledby="option-price-title">
+            <h3 id="option-price-title" className="font-display text-base font-extrabold text-ink">Price</h3>
+            <p className="mt-1 text-sm text-ink-soft">
+              {family.name} has one base price per {baseUnit}. Each option adds or takes off a percentage. Wholesale, bulk and farm listings follow the new price.
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+              <Field label={`Base price for ${family.name} (per ${baseUnit})`} hint="Changes the price of every option priced by percentage.">
+                <Input inputMode="numeric" value={basePrice} onChange={(event) => setBasePrice(event.target.value)} placeholder="1000" />
+              </Field>
+              <Button variant="soft" disabled={saving || !basePrice.trim() || Number(basePrice.replace(/[^\d]/g, '')) === familyBase} onClick={() => void saveBasePrice()}>Save base price</Button>
+            </div>
+            {sameUnit ? (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 sm:items-end">
+                <Field
+                  label="This option's percentage"
+                  hint={`From ${MIN_PERCENT}% to +${MAX_PERCENT.toLocaleString('en')}%. Leave empty to keep a fixed price.`}
+                  error={percentValid ? undefined : `Use ${MIN_PERCENT} to ${MAX_PERCENT}.`}
+                >
+                  <Input inputMode="decimal" value={percent} onChange={(event) => setPercent(event.target.value)} placeholder="0" disabled={!familyBase} />
+                </Field>
+                <p className="rounded-xl bg-white px-3 py-2.5 text-sm font-bold text-ink" aria-live="polite">
+                  {!familyBase ? 'Save a base price first.'
+                    : previewPrice !== null ? <>Price: {formatTZS(previewPrice)} per {item.unit}{item.retail_price && previewPrice !== item.retail_price ? <span className="font-normal text-ink-soft"> (now {formatTZS(item.retail_price)})</span> : null}</>
+                      : <>Fixed price{item.retail_price ? `: ${formatTZS(item.retail_price)} per ${item.unit}` : ''}</>}
+                </p>
+              </div>
+            ) : (
+              <p className="mt-3 rounded-xl border border-sun bg-sun-soft px-3 py-2.5 text-sm text-ink">
+                This option is sold per {item.unit}, but {family.name} is priced per {baseUnit}, so it keeps its own fixed price{item.retail_price ? ` of ${formatTZS(item.retail_price)}` : ''}. Change it in the catalog price editor.
+              </p>
+            )}
+          </section>
         )}
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -227,6 +332,23 @@ export function VariantEditor({ item, onClose, onSaved }: {
           </ul>
           {packs.length < 8 && (
             <Button variant="soft" className="mt-2" icon={<Plus size={16} />} onClick={() => setPacks((current) => [...current, { label: '', qty: '', kind: 'bundle' }])}>Add pack</Button>
+          )}
+        </fieldset>
+
+        <fieldset>
+          <legend className="text-[15px] font-bold text-ink">More options</legend>
+          <p className="text-sm text-ink-soft">Add any other option shoppers choose by, such as Cut: Sliced or Packing: Gift box. Options with the same name across {family ? family.name : 'a family'} become one choice row.</p>
+          <ul className="mt-3 space-y-2">
+            {extras.map((extra, index) => (
+              <li key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+                <Input aria-label="Option name" value={extra.name} maxLength={30} placeholder="Cut" onChange={(event) => setExtras((current) => current.map((entry, i) => (i === index ? { ...entry, name: event.target.value } : entry)))} />
+                <Input aria-label="Option value" value={extra.value} maxLength={40} placeholder="Sliced" onChange={(event) => setExtras((current) => current.map((entry, i) => (i === index ? { ...entry, value: event.target.value } : entry)))} />
+                <Button variant="ghost" aria-label="Remove option" onClick={() => setExtras((current) => current.filter((_, i) => i !== index))} icon={<Trash2 size={16} />}>{''}</Button>
+              </li>
+            ))}
+          </ul>
+          {extras.length < MAX_EXTRA && (
+            <Button variant="soft" className="mt-2" icon={<Plus size={16} />} onClick={() => setExtras((current) => [...current, { name: '', value: '' }])}>Add option</Button>
           )}
         </fieldset>
 

@@ -313,6 +313,16 @@ The migration `20261216090000_product_families_and_variants.sql` added the table
 - **Custom time delivery:** the shopper picks a half hour from 07:00 to 18:30 Tanzania time, at least two hours ahead and within seven days. Priced like emergency but cheaper (`public.custom_delivery_fee`; defaults base TZS 10,000, TZS 1,000 per km, TZS 150 per kg, minimum TZS 12,000; Admin > Settings > Custom time delivery). The chosen time is kept on `orders.requested_delivery_at` and shown on the order. The API refuses times outside those hours.
 - **Options:** each product family offers Type, Colour, Class, Grade, Origin, Size, Cultivation, Condition and Ripeness as choices. A drawer with an option left empty is shown as "Standard" ("Assorted" for colour). Ripeness (`catalog_products.ripeness`: ripe, ready_soon, green) is set in Admin > Catalog > Options.
 
+## One product, priced by option (18 Dec 2026)
+
+- **One product:** each product family (Banana, Apple, Tomato...) is one product to shoppers: one card, one page and one count in the market, with every option chosen inside it.
+- **Base price and option percentages:** a family has a base unit and a base retail price (`product_families.base_unit`, `base_retail_price`). Each option in that unit has a percentage over the base (`catalog_products.price_percent`, -90% to +1000%). Its retail price is the base plus the percentage, rounded to the shilling; wholesale, bulk, mega-bulk and farm listings follow the retail price as before.
+- **Conversion:** on 18 Dec 2026 every option's price was turned into a percentage of its family's base (the plain option, or the cheapest one). Prices did not change: all 173 percentage-priced options reproduce their old price exactly.
+- **Fixed-price options:** 18 options are sold in a different unit from their family (for example a Tomato pack when Tomato is priced per bucket, Apple per kg when Apple is priced per piece). They keep a fixed price until an admin moves them to the base unit or sets their price directly.
+- **Admin:** Admin > Catalog > Options shows the base price (saving it reprices every percentage-priced option, through `set_family_base_price`) and the option's own percentage (`set_option_price`). Editing a price directly updates that option's percentage to match. Both functions are server-only.
+- **Any option:** under More options an admin can add up to six named options per product, such as Cut: Sliced (`catalog_products.custom_options`). Options with the same name across a family become one choice row on the product page.
+- **Packaging percentages** (Classic, Premium) may now be set from 0% to 1000% for care and logistics. Current values are unchanged.
+
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.
 - The mobile account migration revokes direct client execution of the legacy `place_order()` RPC. The backend verifies Pesapal status, then creates the order using the server-priced checkout snapshot in one transaction.

@@ -480,6 +480,7 @@ function SharedCatalog() {
         item={optionsFor}
         onClose={() => setOptionsFor(null)}
         onSaved={(id, fields) => setItems((current) => current.map((entry) => (entry.id === id ? { ...entry, ...fields } : entry)))}
+        onRepriced={() => { void reload(); }}
       />
       <Modal open={removing !== null} onClose={() => { if (!saving) setRemoving(null); }} title="Remove approved product?">
         {removing && (
