@@ -5,7 +5,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import sharp from 'sharp';
 import { z } from 'zod';
 import {
-  CLEAN_PHOTO_PATTERN, PHOTO_SIZES, PhotoError, checkPhoto, cleanPhoto, downloadPhoto, heuristicScore,
+  CLEAN_PHOTO_PATTERN, PHOTO_SIZES, PhotoError, checkPhoto, cleanPhoto, downloadPhoto, heuristicScore, titleLooksOff,
   searchOpenverse, searchWikimedia, type CleanReport, type PhotoCandidate, type PhotoCheck,
 } from './photos.js';
 
@@ -131,7 +131,8 @@ export async function rankWithClaude(
 export function combineScores(candidates: RankedCandidate[]): RankedCandidate[] {
   return candidates
     .map((candidate) => {
-      const pixels = candidate.check ? heuristicScore(candidate.check) : 0;
+      // Without Claude, a drawing on white would beat a real photo; a title that says so costs it the lead.
+      const pixels = (candidate.check ? heuristicScore(candidate.check) : 0) - (titleLooksOff(candidate.title) ? 40 : 0);
       const score = candidate.same_product === null
         ? pixels
         : (candidate.same_product ? 100 : 0) + (candidate.ai_score ?? 0) * 6 + pixels * 0.4;

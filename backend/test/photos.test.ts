@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { checkPhoto, cleanPhoto, licenseAllowed, photoSizeUrl, heuristicScore } from '../src/photos.js';
+import { checkPhoto, cleanPhoto, licenseAllowed, photoSizeUrl, heuristicScore, titleLooksOff } from '../src/photos.js';
 import { combineScores, rankWithClaude, type RankedCandidate } from '../src/photo-routes.js';
 
 /** A red "tomato" on a plain grey studio background. */
@@ -56,6 +56,14 @@ test('the right product always ranks above a cleaner photo of something else', (
   const ranked = combineScores([candidate('baseball', 100, 2000, false, 9), candidate('apple', 60, 800, true, 6)]);
   assert.equal(ranked[0].id, 'apple');
   assert.ok(heuristicScore(ranked[1].check!) > heuristicScore(ranked[0].check!));
+});
+
+test('without Claude, drawings and dishes do not outrank a real photo', () => {
+  for (const title of ['Lemon fruit hand drawn illustration', 'Lime, fruit illustration', 'Key Lime Pie', 'The acid lime fruit in Hawaii (1923)']) assert.equal(titleLooksOff(title), true, title);
+  for (const title of ['Lemons', 'Mango on a white background', 'Lime-Whole-Split.jpg', 'Bottle Gourd.png']) assert.equal(titleLooksOff(title), false, title);
+  const drawing = { ...candidate('drawing', 100, 4000, null, null), title: 'Lemon fruit hand drawn illustration' };
+  const ranked = combineScores([drawing, candidate('lemons', 100, 1024, null, null)]);
+  assert.equal(ranked[0].id, 'lemons');
 });
 
 test('Claude verdicts are read from the JSON answer, and a bad answer is ignored', async () => {

@@ -298,9 +298,17 @@ export async function searchWikimedia(query: string, limit = 12): Promise<PhotoC
     gsrsearch: `${query} filetype:bitmap`, gsrlimit: String(limit), prop: 'imageinfo',
     iiprop: 'url|size|mime|extmetadata', iiurlwidth: '1600',
   })) url.searchParams.set(key, value);
-  const response = await fetch(url, { signal: AbortSignal.timeout(10_000), headers: { 'User-Agent': USER_AGENT } });
-  if (!response.ok) return [];
-  const body = await response.json() as { query?: { pages?: Array<{ pageid: number; title: string; imageinfo?: Array<Record<string, any>> }> } };
+  type WikimediaBody = { error?: { code?: string }; query?: { pages?: Array<{ pageid: number; title: string; imageinfo?: Array<Record<string, any>> }> } };
+  let body: WikimediaBody = {};
+  // Commons often answers 429 or "search too busy" for a moment; one retry after a pause usually works.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((resolve) => setTimeout(resolve, 1500));
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000), headers: { 'User-Agent': USER_AGENT } });
+    const busy = response.status === 429 || response.status === 503;
+    if (!response.ok && !busy) return [];
+    body = busy ? {} : await response.json() as WikimediaBody;
+    if (!busy && body.error?.code !== 'cirrussearch-too-busy-error') break;
+  }
   return (body.query?.pages ?? []).flatMap((page) => {
     const info = page.imageinfo?.[0];
     const meta = info?.extmetadata ?? {};
@@ -350,6 +358,13 @@ export async function searchOpenverse(query: string, limit = 12): Promise<PhotoC
       height: typeof item.height === 'number' ? item.height : null,
     }];
   });
+}
+
+/** Titles that point to drawings, old book plates, dishes or merchandise rather than the product itself. */
+const NOT_A_PRODUCT_PHOTO = /illustrat|drawing|sticker|vector|clip ?art|cartoon|icon|logo|diagram|painting|engraving|lithograph|\(1[5-9]\d\d\)|recipe|\bpie\b|soap|cocktail|t-?shirt|poster/i;
+
+export function titleLooksOff(title: string) {
+  return NOT_A_PRODUCT_PHOTO.test(title);
 }
 
 /** Score from the pixels alone: white plain background first, then sharpness (size). */
