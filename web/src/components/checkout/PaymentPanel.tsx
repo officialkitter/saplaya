@@ -20,6 +20,13 @@ export function NetworkBadge({ network, size = 44 }: { network: keyof typeof NET
 
 function OptionIcon({ option }: { option: PayOption }) {
   if (option.kind === 'mobile_push') return <NetworkBadge network={option.network} />;
+  if (option.kind === 'mobile_hosted' && option.cards) {
+    return (
+      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-leaf-soft text-leaf-deep">
+        <span className="flex items-center gap-0.5"><Smartphone size={16} aria-hidden="true" /><CreditCard size={16} aria-hidden="true" /></span>
+      </span>
+    );
+  }
   const icon: Record<string, ReactNode> = {
     mobile_hosted: <Smartphone size={20} aria-hidden="true" />,
     card: <CreditCard size={20} aria-hidden="true" />,
@@ -125,7 +132,9 @@ export function PaymentPanel({ options, selectedKey, onSelect, amountLabel, curr
           {selected.kind === 'mobile_hosted' && (
             <div className="space-y-2">
               {hostedPhoneField}
-              <p className="text-xs leading-5 text-ink-mute">You’ll choose your network on the secure payment page and approve with your PIN.</p>
+              <p className="text-xs leading-5 text-ink-mute">{selected.cards
+                ? 'On the secure Pesapal page, choose your mobile network and approve with your PIN, or pay with Visa or Mastercard. Saplaya never sees or stores your card number.'
+                : 'You’ll choose your network on the secure payment page and approve with your PIN.'}</p>
             </div>
           )}
           {(selected.kind === 'card' || selected.kind === 'wallet') && (

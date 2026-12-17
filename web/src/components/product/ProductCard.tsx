@@ -11,7 +11,7 @@ import { useStorefrontCart } from '@/lib/cart';
 import { useLists } from '@/lib/lists';
 import { listContainsProduct } from '@/lib/lists-model';
 import { basketTarget, cardDescription } from '@/lib/product-card';
-import { optionLabel, productGrade } from '@/lib/product-variants';
+import { COLOR_SWATCH, drawerTitle, optionLabel, productGrade } from '@/lib/product-variants';
 import type { StorefrontProduct } from '@/lib/storefront';
 import { useDismiss } from '@/lib/use-dismiss';
 import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
@@ -110,6 +110,42 @@ function AddToListPopover({ product, onClose, anchorRef, panelRef }: {
 /** Round photo icons: frosted, soft shadow, readable on any photo. */
 const iconButton = 'relative grid h-10 w-10 place-items-center rounded-full shadow-[0_4px_14px_rgba(0,0,0,0.28)] ring-1 ring-black/10 sm:h-11 sm:w-11 transition duration-200 motion-safe:hover:scale-110 motion-safe:active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-leaf';
 
+/**
+ * The options of one product as small chips ("Grade A", a colour dot with "Red"). Choosing one switches
+ * the whole card to it: photo, price, stock and what goes into the basket.
+ */
+function OptionChips({ options, current, onPick, name, className = '' }: {
+  options: StorefrontProduct[];
+  current: StorefrontProduct;
+  onPick: (option: StorefrontProduct) => void;
+  name: string;
+  className?: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={`${name} options`} className={`flex min-w-0 flex-wrap items-end gap-1 ${className}`}>
+      {options.map((option) => {
+        const active = option.id === current.id;
+        const label = drawerTitle(option, options) || optionLabel(option) || 'Standard';
+        const swatch = option.variant?.color ? COLOR_SWATCH[option.variant.color] : undefined;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            aria-label={`${label}${option.stock < 1 ? ', sold out' : ''}`}
+            onClick={(event) => { event.preventDefault(); event.stopPropagation(); onPick(option); }}
+            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-extrabold shadow-sm ring-1 transition ${active ? 'bg-leaf text-white ring-leaf' : 'bg-white/95 text-ink ring-black/10 hover:ring-leaf'} ${option.stock < 1 ? 'opacity-60 line-through' : ''}`}
+          >
+            {swatch && <span aria-hidden className="h-2.5 w-2.5 rounded-full ring-1 ring-black/15" style={{ background: swatch }} />}
+            <span className="max-w-[7rem] truncate">{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function formatQty(qty: number) {
   return Number.isInteger(qty) ? String(qty) : qty.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
@@ -120,7 +156,7 @@ function formatQty(qty: number) {
  * on a phone) slides up the name, price and a short description; the icons stay on top and
  * usable the whole time.
  */
-export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes, priority = false, variants }: {
+export function ProductCard({ product: lead, fresh = false, onCategory, onAdded, sizes, priority = false, variants }: {
   product: StorefrontProduct;
   fresh?: boolean;
   onCategory?: (category: string) => void;
@@ -134,6 +170,11 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
 }) {
   const reduce = useReducedMotion();
   const market = useGlobalMarket();
+  // Every option of this product; the card starts on the lead, or on one in stock when the lead is sold out.
+  const options = [lead, ...(variants ?? [])];
+  const [activeId, setActiveId] = useState(() => (lead.stock < 1 ? options.find((option) => option.stock > 0)?.id : undefined) ?? lead.id);
+  const product = options.find((option) => option.id === activeId) ?? lead;
+  const switchable = options.length > 1;
   const { add, setQuantity, lines, preferredMode } = useStorefrontCart();
   const { lists } = useLists();
   const saved = lists.some((list) => listContainsProduct(list, product.id));
@@ -166,7 +207,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
   const target = basketTarget(product, qty, preferredMode);
   const canAdd = target > qty;
   const soldOut = product.stock < 1;
-  const grades = [product, ...(variants ?? [])].map((item) => productGrade(item)).filter((value): value is string => Boolean(value));
+  const grades = options.map((item) => productGrade(item)).filter((value): value is string => Boolean(value));
   const minimum = Math.max(1, product.wholesale_min_qty);
 
   const increase = () => {
@@ -195,7 +236,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
     <article
       ref={cardRef}
       onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}
-      className="group relative isolate aspect-[4/5] overflow-hidden rounded-3xl bg-milk shadow-soft ring-1 ring-black/5 transition duration-500 hover:shadow-lift motion-safe:hover:-translate-y-1"
+      className="group relative isolate aspect-[4/5] overflow-clip rounded-3xl bg-white shadow-soft ring-1 ring-black/5 transition duration-500 hover:shadow-lift motion-safe:hover:-translate-y-1"
     >
       {/* The whole card is the photo. */}
       <Link
@@ -205,18 +246,27 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
         aria-expanded={hoverable ? undefined : open}
         className="absolute inset-0 block focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-leaf"
       >
-        <SmartImage
-          src={product.image_url ?? undefined}
-          alt=""
-          label={product.name}
-          priority={priority}
-          sizes={sizes ?? '(max-width: 639px) 50vw, (max-width: 1279px) 33vw, 25vw'}
-          className="absolute inset-0 h-full w-full"
-          imgClassName={`!object-cover motion-safe:transition motion-safe:duration-700 motion-safe:group-hover:scale-110 ${soldOut ? 'grayscale' : ''}`}
-        />
-        {/* Soft shade so the white icons read on bright photos. */}
-        <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/25 to-transparent" />
-        <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/30 to-transparent" />
+        {/* The whole product, on white, inside the card: never cropped or spilling past the edges. */}
+        <AnimatePresence initial={false}>
+          <motion.span
+            key={product.image_url ?? product.id}
+            initial={reduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="absolute inset-x-3 bottom-14 top-12 sm:inset-x-5 sm:bottom-16 sm:top-14"
+          >
+            <SmartImage
+              src={product.image_url ?? undefined}
+              alt=""
+              label={product.name}
+              priority={priority}
+              sizes={sizes ?? '(max-width: 639px) 50vw, (max-width: 1279px) 33vw, 25vw'}
+              className="absolute inset-0 h-full w-full"
+              imgClassName={`!object-contain motion-safe:transition motion-safe:duration-500 motion-safe:group-hover:scale-105 ${soldOut ? 'grayscale' : ''}`}
+            />
+          </motion.span>
+        </AnimatePresence>
       </Link>
 
       {/* Icon 1, top-left: category. */}
@@ -279,15 +329,25 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
         </AnimatePresence>
       </div>
 
+      {switchable && (
+        <OptionChips
+          options={options}
+          current={product}
+          onPick={(option) => setActiveId(option.id)}
+          name={product.name}
+          className={`absolute bottom-3 left-2.5 right-16 z-20 transition duration-200 sm:bottom-4 sm:left-3 sm:right-[4.5rem] ${open ? 'pointer-events-none opacity-0' : ''} group-has-[:focus-visible]:pointer-events-none group-has-[:focus-visible]:opacity-0 [@media(hover:hover)]:group-hover:pointer-events-none [@media(hover:hover)]:group-hover:opacity-0`}
+        />
+      )}
+
       {/* Details: slide up on hover / tap / keyboard focus; leave room for the basket icon. */}
       <div
-        className={`absolute inset-x-2 bottom-2 z-20 rounded-2xl bg-white/95 p-2.5 pr-14 shadow-lift sm:p-3 sm:pr-16 backdrop-blur-md transition duration-300 ease-out motion-reduce:transition-none ${shown} group-focus-within:translate-y-0 group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100`}
+        className={`absolute inset-x-2 bottom-2 z-20 rounded-2xl bg-white/95 p-2.5 pr-14 shadow-lift sm:p-3 sm:pr-16 backdrop-blur-md transition duration-300 ease-out motion-reduce:transition-none ${shown} max-h-[calc(100%-1rem)] overflow-y-auto overscroll-contain [scrollbar-width:none] group-has-[:focus-visible]:translate-y-0 group-has-[:focus-visible]:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100`}
       >
         <h3 className="line-clamp-2 break-words font-display text-[15px] font-extrabold leading-snug text-ink [overflow-wrap:anywhere] sm:text-base">
           <Link href={href} tabIndex={-1} className="hover:text-leaf-deep">{product.name}</Link>
         </h3>
-        {variants && variants.length > 0
-          ? <p className="text-xs font-bold text-leaf-deep">{variants.length + 1} options</p>
+        {switchable
+          ? <OptionChips options={options} current={product} onPick={(option) => setActiveId(option.id)} name={product.name} className="mt-1 pb-0.5" />
           : optionLabel(product) ? <p className="line-clamp-1 text-xs font-bold text-ink-soft">{optionLabel(product)}</p> : null}
         <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 font-display text-base font-extrabold" style={{ color: theme.accent }}>
           {price === null ? 'Price at checkout' : market.formatPrice(price)}

@@ -367,6 +367,25 @@ The migration `20261216090000_product_families_and_variants.sql` added the table
 
 - In the app, the quantity stepper no longer runs off narrow screens, and the checkout bar sits above the tab bar instead of under it.
 
+## Checkout: three delivery choices, one Pesapal payment (18 Dec 2026)
+
+- **Delivery** shows three coloured choices on the website and in the app:
+  - **Window delivery** (green): the morning and evening windows, the lowest price.
+  - **Custom delivery** (blue): the shopper picks the day and half hour.
+  - **Emergency delivery** (red-orange): a dedicated rider, any hour.
+- Before this, a precedence mistake in the delivery filter hid custom and emergency delivery from the checkout. A choice is greyed out only when it has nothing to offer, for example no window left today.
+- **Payment:** Pesapal takes mobile money (M-Pesa, Airtel Money, Mixx by Yas, Halopesa) and Visa or Mastercard on the same secure page. When the same provider handles both, checkout shows one choice, **Mobile money or card**, instead of separate "Mobile money" and "Visa / Mastercard" choices. In the app, the "Mobile money" and "Cards & wallets" tabs merge the same way. If a different card provider (such as Stripe) is switched on later, cards show as their own choice again.
+
+## Market cards: photos fit, options switch on the card (18 Dec 2026)
+
+- The whole product photo sits on white inside the card. It is never cropped and never spills past the edges.
+- A family with several options shows them as small buttons on the card. Tapping one switches the card's photo, price, stock and Add to basket to that option, without opening the details. The card opens on an option that is in stock.
+
+## Duplicate listings merged (18 Dec 2026)
+
+- **Avocado - Grade B (2)** was merged into **Avocado - Grade B**, and **Beetroot (2)** into **Beetroot**, with `merge_farm_products`. Stock moved to the kept listing (Avocado - Grade B: 11,010; Beetroot: 1,999), and the moves are recorded in `inventory_movements`.
+- The two duplicate catalog options are hidden (`price_approved = false`), not deleted. Neither had open orders.
+
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.
 - The mobile account migration revokes direct client execution of the legacy `place_order()` RPC. The backend verifies Pesapal status, then creates the order using the server-priced checkout snapshot in one transaction.

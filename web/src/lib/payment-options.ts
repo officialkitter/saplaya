@@ -20,7 +20,7 @@ export const NETWORKS: Record<MobileNetwork, { label: string; short: string; col
 
 export type PayOption =
   | { key: `push:${MobileNetwork}`; kind: 'mobile_push'; providerId: 'snippe'; network: MobileNetwork; label: string; detail: string }
-  | { key: 'mobile_hosted'; kind: 'mobile_hosted'; providerId: ProviderId; label: string; detail: string }
+  | { key: 'mobile_hosted'; kind: 'mobile_hosted'; providerId: ProviderId; label: string; detail: string; cards?: boolean }
   | { key: 'card'; kind: 'card'; providerId: ProviderId; label: string; detail: string }
   | { key: 'paypal'; kind: 'wallet'; providerId: 'paypal'; label: string; detail: string }
   | { key: 'cash'; kind: 'cash'; label: string; detail: string };
@@ -34,7 +34,7 @@ function supports(provider: PaymentProviderOption, channel: PaymentChannel) {
 
 /**
  * The single list of ways to pay, in the order shown at checkout:
- * mobile networks (phone prompt), other mobile money, cards, PayPal, then pay on delivery.
+ * mobile networks (phone prompt), other mobile money (with cards when one provider takes both), cards, PayPal, then pay on delivery.
  */
 export function buildPayOptions(input: {
   providers: PaymentProviderOption[];
@@ -52,14 +52,19 @@ export function buildPayOptions(input: {
         label: NETWORKS[network].label, detail: 'Pay with a PIN prompt on your phone',
       });
     }
-  } else {
-    const hosted = usable.find((provider) => provider.id !== 'snippe' && supports(provider, 'mobile_money'));
-    if (hosted) options.push({ key: 'mobile_hosted', kind: 'mobile_hosted', providerId: hosted.id, label: 'Mobile money', detail: 'M-Pesa, Airtel Money, Mixx by Yas and more' });
   }
+  const hosted = snippe && input.currency === 'TZS' ? undefined : usable.find((provider) => provider.id !== 'snippe' && supports(provider, 'mobile_money'));
   const card = (['stripe', 'pesapal', 'paypal'] as const)
     .map((id) => usable.find((provider) => provider.id === id && supports(provider, 'cards')))
     .find(Boolean);
-  if (card) options.push({ key: 'card', kind: 'card', providerId: card.id, label: 'Visa / Mastercard', detail: 'Pay with a debit or credit card' });
+  // Pesapal takes mobile money and cards on one secure page, so that is one choice, not two.
+  const combined = Boolean(hosted && card && hosted.id === card.id && supports(hosted, 'cards'));
+  if (hosted) {
+    options.push(combined
+      ? { key: 'mobile_hosted', kind: 'mobile_hosted', providerId: hosted.id, label: 'Mobile money or card', detail: 'M-Pesa, Airtel Money, Mixx by Yas, Halopesa, Visa or Mastercard', cards: true }
+      : { key: 'mobile_hosted', kind: 'mobile_hosted', providerId: hosted.id, label: 'Mobile money', detail: 'M-Pesa, Airtel Money, Mixx by Yas and more' });
+  }
+  if (card && !combined) options.push({ key: 'card', kind: 'card', providerId: card.id, label: 'Visa / Mastercard', detail: 'Pay with a debit or credit card' });
   if (usable.some((provider) => provider.id === 'paypal') && card?.id !== 'paypal') {
     options.push({ key: 'paypal', kind: 'wallet', providerId: 'paypal', label: 'PayPal', detail: 'Pay with your PayPal balance or card' });
   }

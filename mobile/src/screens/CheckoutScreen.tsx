@@ -24,6 +24,15 @@ import CountryCodePicker from '../components/CountryCodePicker';
 import { orderMode } from '../lib/volume';
 import { labeledName, lineCounts, MIN_LINE_TOTAL_TZS, PACKAGES } from '../lib/variants';
 
+type DeliveryKind = 'window' | 'custom' | 'emergency';
+const deliveryKindOf = (value: string): DeliveryKind => (value === 'custom' || value === 'emergency' ? value : 'window');
+/** Each way to deliver has its own colour: green windows, blue custom time, red-orange emergency. */
+const DELIVERY_LOOK: Record<DeliveryKind, { title: string; color: string; soft: string; ink: string; icon: 'time-outline' | 'calendar-outline' | 'flash-outline' }> = {
+  window: { title: 'Window delivery', color: '#2E7D32', soft: '#E8F5E9', ink: '#1B5E20', icon: 'time-outline' },
+  custom: { title: 'Custom delivery', color: '#1565C0', soft: '#E3F2FD', ink: '#0D47A1', icon: 'calendar-outline' },
+  emergency: { title: 'Emergency delivery', color: '#D84315', soft: '#FBE9E7', ink: '#BF360C', icon: 'flash-outline' },
+};
+
 WebBrowser.maybeCompleteAuthSession();
 
 type PaymentSession = Awaited<ReturnType<typeof initializePayment>>;
@@ -110,16 +119,26 @@ export default function CheckoutScreen({ navigation }: any) {
   const activeCustomDay = customDays.find((day) => day.key === customDay) ?? customDays[0];
   const customTime = deliveryWindow === 'custom' && activeCustomDay?.slots.some((slot) => slot.iso === requestedAt) ? requestedAt : '';
   const customField = deliveryWindow === 'custom' && customTime ? { requested_delivery_at: customTime } : {};
-  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => option.value === 'emergency' || (option.value === 'custom' && customDays.length > 0) ||
-    dailyDelivery ? dailyWindows.includes(option.value as 'morning' | 'evening')
-      : option.value !== 'morning' && option.value !== 'evening',
-  ), [deliveryOptions, dailyDelivery, dailyWindows, customDays.length]);
+  // Emergency is always offered and custom whenever a slot is left; the windows depend on the order type.
+  // (The old single expression let the ternary swallow both, so only windows ever showed.)
+  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => {
+    if (option.value === 'emergency') return true;
+    if (option.value === 'custom') return customDays.length > 0;
+    return dailyDelivery
+      ? dailyWindows.includes(option.value as 'morning' | 'evening')
+      : option.value !== 'morning' && option.value !== 'evening';
+  }), [deliveryOptions, dailyDelivery, dailyWindows, customDays.length]);
   const tierTheme = volumeTheme(mode);
   const currencyPaymentProviders = (checkoutOptions?.payment_providers ?? [])
     .filter((provider) => provider.currencies.includes(currency));
-  const availablePaymentChannels = paymentChannels.filter((channel) =>
-    currencyPaymentProviders.some((provider) => providerSupportsChannel(provider, channel.id)),
-  );
+  const channelProviderIds = (channel: PaymentChannel) => currencyPaymentProviders
+    .filter((provider) => providerSupportsChannel(provider, channel)).map((provider) => provider.id).join(',');
+  // One provider such as Pesapal takes mobile money and cards on the same page: show them as one choice.
+  const cardsWithMobile = channelProviderIds('cards') !== '' && channelProviderIds('cards') === channelProviderIds('mobile_money');
+  const availablePaymentChannels = paymentChannels
+    .filter((channel) => currencyPaymentProviders.some((provider) => providerSupportsChannel(provider, channel.id)))
+    .filter((channel) => !(cardsWithMobile && channel.id === 'cards'))
+    .map((channel) => cardsWithMobile && channel.id === 'mobile_money' ? { ...channel, label: 'Mobile money & cards' } : channel);
   const selectedChannel = availablePaymentChannels.find((channel) => channel.id === paymentChannel)
     ?? availablePaymentChannels[0];
   const channelPaymentProviders = selectedChannel
@@ -601,16 +620,16 @@ export default function CheckoutScreen({ navigation }: any) {
             )}
           </View>
 
-          <Text style={[styles.heading, { color: tierTheme.accent }]}>{dailyDelivery ? 'Choose a delivery window' : 'Choose a bulk delivery timeframe'}</Text>
-          <Text style={styles.subheading}>{dailyDelivery
-            ? 'Choose morning 07:00–10:00 or evening 15:00–18:00 local time.'
-            : 'Bulk orders use a scheduled delivery timeframe configured by the owner.'}</Text>
+          <Text style={[styles.heading, { color: tierTheme.accent }]}>Choose delivery</Text>
+          <Text style={styles.subheading}>Window delivery (green) is the lowest price, custom delivery (blue) lets you pick the time, emergency delivery (orange) comes as soon as your order is packed.</Text>
           <View style={styles.choiceRow}>
-            {availableDeliveryOptions.map((option) => (
+            {availableDeliveryOptions.map((option) => {
+              const look = DELIVERY_LOOK[deliveryKindOf(option.value)];
+              return (
               <Pressable
                 key={option.value}
                 disabled={!!pendingVerification}
-                style={[styles.choiceCard, deliveryWindow === option.value && [styles.choiceSelected, { borderColor: tierTheme.button, backgroundColor: tierTheme.soft }]]}
+                style={[styles.choiceCard, { borderLeftWidth: 5, borderLeftColor: look.color }, deliveryWindow === option.value && [styles.choiceSelected, { borderColor: look.color, backgroundColor: look.soft }]]}
                 onPress={() => {
                   setDeliveryWindow(option.value);
                   setPayment(null);
@@ -619,7 +638,8 @@ export default function CheckoutScreen({ navigation }: any) {
                 accessibilityRole="radio"
                 accessibilityState={{ selected: deliveryWindow === option.value }}
               >
-                <Ionicons name="time-outline" size={20} color={deliveryWindow === option.value ? tierTheme.icon : colors.muted} />
+                <Text style={[styles.choiceKind, { color: look.ink }]}>{look.title}</Text>
+                <Ionicons name={look.icon} size={20} color={look.color} />
                 <Text style={styles.choiceTitle}>
                   {(option.value === 'morning' || option.value === 'evening')
                     ? `${dailyDeliveryDay(option.value, deliveryClock)} · ${deliveryWindowLabel(option.value)}`
@@ -627,7 +647,8 @@ export default function CheckoutScreen({ navigation }: any) {
                 </Text>
                 <Text style={styles.choiceHint}>{option.fee === null ? 'Priced by distance and load' : option.fee === 0 ? 'No timeframe surcharge' : `+${formatTZS(option.fee)}`}</Text>
               </Pressable>
-            ))}
+              );
+            })}
           </View>
           {deliveryWindow === 'custom' && (
             <View style={styles.customBox}>
@@ -760,7 +781,7 @@ export default function CheckoutScreen({ navigation }: any) {
                       <Text style={styles.choiceHint}>Available options depend on your currency and location.</Text>
                     </View>
                   </View>
-                  {availablePaymentChannels.length > 0 && (
+                  {availablePaymentChannels.length > 1 && (
                     <View style={styles.paymentChannels}>
                       {availablePaymentChannels.map((channel) => {
                         const selected = selectedChannel?.id === channel.id;
@@ -819,7 +840,11 @@ export default function CheckoutScreen({ navigation }: any) {
                             : <Ionicons name="card-outline" size={21} color={selected ? tierTheme.icon : colors.muted} />}
                         <View style={{ flex: 1 }}>
                           <Text style={styles.choiceTitle}>{provider.label}</Text>
-                          <Text style={styles.choiceHint}>{provider.methods.join(' · ')}</Text>
+                          <Text style={styles.choiceHint}>
+                            {cardsWithMobile && selectedChannel?.id === 'mobile_money'
+                              ? 'M-Pesa, Airtel Money, Mixx by Yas, Halopesa, Visa or Mastercard'
+                              : provider.methods.join(' · ')}
+                          </Text>
                         </View>
                         <Ionicons
                           name={selected ? 'checkmark-circle' : 'ellipse-outline'}
@@ -989,15 +1014,16 @@ const styles = StyleSheet.create({
   choiceTitle: { color: colors.ink, fontSize: 13, fontWeight: '900' },
   choiceHint: { color: colors.muted, fontSize: 11, lineHeight: 15 },
   warning: { color: '#A15C00', fontWeight: '700', marginBottom: 12 },
-  customBox: { borderWidth: 2, borderColor: colors.green, backgroundColor: '#EFF7EC', borderRadius: 12, padding: 12, marginBottom: 12, gap: 8 },
-  customTitle: { color: colors.green, fontSize: 14, fontWeight: '900' },
+  choiceKind: { fontSize: 11, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 0.4 },
+  customBox: { borderWidth: 2, borderColor: '#1565C0', backgroundColor: '#E3F2FD', borderRadius: 12, padding: 12, marginBottom: 12, gap: 8 },
+  customTitle: { color: '#0D47A1', fontSize: 14, fontWeight: '900' },
   slotRow: { gap: 8 },
   slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   slotChip: { minHeight: 40, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: '#C8E6C9', backgroundColor: '#FFFFFF' },
-  slotChipOn: { backgroundColor: colors.green, borderColor: colors.green },
+  slotChipOn: { backgroundColor: '#1565C0', borderColor: '#1565C0' },
   slotText: { color: colors.ink, fontSize: 13, fontWeight: '800' },
   slotTextOn: { color: '#FFFFFF' },
-  emergencyNote: { color: colors.ink, backgroundColor: '#FFF8E1', borderColor: '#FFD54F', borderWidth: 2, borderRadius: 12, padding: 12, marginBottom: 12, fontWeight: '600' },
+  emergencyNote: { color: colors.ink, backgroundColor: '#FBE9E7', borderColor: '#D84315', borderWidth: 2, borderRadius: 12, padding: 12, marginBottom: 12, fontWeight: '600' },
   leftOut: { backgroundColor: '#FFF8E1', borderColor: '#FFD54F', borderWidth: 1, borderRadius: 12, padding: 10, marginBottom: 8 },
   leftOutText: { color: colors.ink, fontSize: 13, fontWeight: '600', marginTop: 2 },
   acceptDelivery: { ...glassSoft, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 12, marginBottom: 10, borderRadius: radius.lg },

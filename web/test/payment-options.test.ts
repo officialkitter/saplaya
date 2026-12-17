@@ -12,10 +12,17 @@ test('with Snippe, each network is its own phone-prompt option, then cards, then
   assert.deepEqual(keys, ['push:mpesa', 'push:airtel', 'push:mixx', 'push:halotel', 'card', 'cash']);
 });
 
-test('without Snippe, mobile money falls back to the hosted checkout', () => {
+test('Pesapal alone gives one choice for mobile money and cards', () => {
   const options = buildPayOptions({ providers: [pesapal], currency: 'TZS', onlinePayment: true, cashOnDelivery: true });
+  assert.deepEqual(options.map((o) => o.key), ['mobile_hosted', 'cash']);
+  assert.equal(options[0].kind === 'mobile_hosted' && options[0].providerId, 'pesapal');
+  assert.equal(options[0].label, 'Mobile money or card');
+});
+
+test('different mobile money and card providers stay separate choices', () => {
+  const options = buildPayOptions({ providers: [pesapal, stripe], currency: 'TZS', onlinePayment: true, cashOnDelivery: true });
   assert.deepEqual(options.map((o) => o.key), ['mobile_hosted', 'card', 'cash']);
-  assert.equal(options[1].kind === 'card' && options[1].providerId, 'pesapal');
+  assert.equal(options[1].kind === 'card' && options[1].providerId, 'stripe');
 });
 
 test('other currencies hide Tanzanian mobile money and show only what supports them', () => {

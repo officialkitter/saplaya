@@ -2,6 +2,7 @@
 
 import { userFacingMessage } from '@/lib/user-facing-error';
 import Link from 'next/link';
+import { CalendarClock, Clock, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStorefrontCart } from '@/lib/cart';
 import { useGlobalMarket } from '@/lib/global-market';
@@ -20,6 +21,15 @@ import { buildPayOptions, maskPhone, tanzanianLocal, type PayOption, type Paymen
 
 type DeliveryEta = 'morning' | 'evening' | 'emergency' | 'custom' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
 type DeliveryOption = { value: DeliveryEta; title: string; fee: number | null; priced_at_checkout?: boolean };
+
+type DeliveryKind = 'window' | 'custom' | 'emergency';
+const DELIVERY_KINDS: DeliveryKind[] = ['window', 'custom', 'emergency'];
+/** Each way to deliver has its own colour: green windows, blue custom time, red-orange emergency. */
+const DELIVERY_LOOK: Record<DeliveryKind, { title: string; blurb: string; unavailable: string; color: string; soft: string; ink: string; icon: typeof Clock }> = {
+  window: { title: 'Window delivery', blurb: 'A set delivery window. The lowest price.', unavailable: 'No window left today.', color: '#2E7D32', soft: '#E8F5E9', ink: '#1B5E20', icon: Clock },
+  custom: { title: 'Custom delivery', blurb: 'You pick the day and half hour.', unavailable: 'No time left to book.', color: '#1565C0', soft: '#E3F2FD', ink: '#0D47A1', icon: CalendarClock },
+  emergency: { title: 'Emergency delivery', blurb: 'A dedicated rider, any hour, as soon as packed.', unavailable: 'Not available right now.', color: '#D84315', soft: '#FBE9E7', ink: '#BF360C', icon: Zap },
+};
 
 type CheckoutQuote = {
   /** Order mode worked out by the server from the farms that will supply each line. */
@@ -83,10 +93,41 @@ export default function CheckoutPage() {
   const [requestedAt, setRequestedAt] = useState('');
   const activeCustomDay = customDays.find((day) => day.key === customDay) ?? customDays[0];
   const customTime = deliveryWindow === 'custom' && activeCustomDay?.slots.some((slot) => slot.iso === requestedAt) ? requestedAt : '';
-  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => option.value === 'emergency' || (option.value === 'custom' && customDays.length > 0) ||
-    isDailyDelivery ? dailyWindows.includes(option.value as 'morning' | 'evening')
-      : option.value !== 'morning' && option.value !== 'evening',
-  ), [deliveryOptions, isDailyDelivery, dailyWindows, customDays.length]);
+  // Emergency is always offered and custom whenever a slot is left; the windows depend on the order type.
+  // (The old single expression let the ternary swallow both, so only windows ever showed.)
+  const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => {
+    if (option.value === 'emergency') return true;
+    if (option.value === 'custom') return customDays.length > 0;
+    return isDailyDelivery
+      ? dailyWindows.includes(option.value as 'morning' | 'evening')
+      : option.value !== 'morning' && option.value !== 'evening';
+  }), [deliveryOptions, isDailyDelivery, dailyWindows, customDays.length]);
+  const windowOptions = availableDeliveryOptions.filter((option) => option.value !== 'custom' && option.value !== 'emergency');
+  const deliveryKind: DeliveryKind = deliveryWindow === 'custom' ? 'custom' : deliveryWindow === 'emergency' ? 'emergency' : 'window';
+  const [lastWindow, setLastWindow] = useState<DeliveryEta | null>(null);
+  const chooseKind = (kind: DeliveryKind) => {
+    if (kind === 'window') {
+      const keep = windowOptions.find((option) => option.value === lastWindow) ?? windowOptions[0];
+      if (keep) setDeliveryWindow(keep.value);
+      return;
+    }
+    if (deliveryKind === 'window') setLastWindow(deliveryWindow);
+    setDeliveryWindow(kind);
+  };
+  const windowTitle = (option: DeliveryOption) => {
+    const title = option.value === 'morning' ? 'Morning (07:00–10:00)'
+      : option.value === 'evening' ? 'Evening (15:00–18:00)'
+        : option.title.replace(/\s+delivery window$/i, '');
+    const day = option.value === 'morning' || option.value === 'evening' ? dailyDeliveryDay(option.value, deliveryClock) : '';
+    return `${day ? `${day} · ` : ''}${title}`;
+  };
+  const kindAvailable = (kind: DeliveryKind) => kind === 'window' ? windowOptions.length > 0 : availableDeliveryOptions.some((option) => option.value === kind);
+  const cheapestWindow = windowOptions.reduce<number | null>((low, option) => (option.fee === null ? low : low === null ? option.fee : Math.min(low, option.fee)), null);
+  const kindPrice = (kind: DeliveryKind) => {
+    if (kind === deliveryKind && quote) return formatTZS(quote.delivery_fee);
+    if (kind === 'window') return cheapestWindow === null ? 'Priced for your basket' : cheapestWindow === 0 ? 'Free' : `From ${formatTZS(cheapestWindow)}`;
+    return 'Priced for your basket';
+  };
   const theme = volumeTheme(mode);
   const payOptions = useMemo<PayOption[]>(() => {
     const built = buildPayOptions({
@@ -97,7 +138,7 @@ export default function CheckoutPage() {
     });
     // Older API responses omit payment_providers; those deployments are Pesapal-only.
     if (options?.online_payment && !options.payment_providers) {
-      built.unshift({ key: 'mobile_hosted', kind: 'mobile_hosted', providerId: 'pesapal', label: 'Mobile money and cards', detail: 'Secure Pesapal checkout' });
+      built.unshift({ key: 'mobile_hosted', kind: 'mobile_hosted', providerId: 'pesapal', label: 'Mobile money or card', detail: 'M-Pesa, Airtel Money, Mixx by Yas, Halopesa, Visa or Mastercard', cards: true });
     }
     return built;
   }, [options, market.currency]);
@@ -122,17 +163,16 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      storefrontRequest<DeliveryOption[]>('/delivery-options'),
-      storefrontRequest<CheckoutOptions>('/checkout/options'),
-    ]).then(([delivery, checkout]) => {
-      if (!active) return;
-      setDeliveryOptions(delivery);
-      setOptions(checkout);
-    }).catch((cause: unknown) => {
-      if (!active) return;
-      setSetupError(userFacingMessage(cause, 'Checkout options are unavailable.'));
-    });
+    // Loaded separately so one failing request does not hide the delivery choices.
+    const failed = (cause: unknown) => {
+      if (active) setSetupError(userFacingMessage(cause, 'Checkout options are unavailable.'));
+    };
+    storefrontRequest<DeliveryOption[]>('/delivery-options')
+      .then((delivery) => { if (active) setDeliveryOptions(delivery); })
+      .catch(failed);
+    storefrontRequest<CheckoutOptions>('/checkout/options')
+      .then((checkout) => { if (active) setOptions(checkout); })
+      .catch(failed);
     return () => { active = false; };
   }, []);
 
@@ -400,23 +440,53 @@ export default function CheckoutPage() {
               <option value="wholesale">Wholesale</option>
             </select>
           </label>
-          <label className="block text-sm font-bold">Delivery time
-            <select value={deliveryWindow} onChange={(event) => setDeliveryWindow(event.target.value as DeliveryEta)} className="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5">
-              {availableDeliveryOptions.map((option) => {
-                const title = option.value === 'morning' ? 'Morning (07:00–10:00)'
-                  : option.value === 'evening' ? 'Evening (15:00–18:00)'
-                    : option.title.replace(/\s+delivery window$/i, '');
-                const day = option.value === 'morning' || option.value === 'evening'
-                  ? dailyDeliveryDay(option.value, deliveryClock)
-                  : '';
-                const price = option.fee === null ? 'priced for your basket' : formatTZS(option.fee);
-                return <option key={option.value} value={option.value}>{day ? `${day} · ` : ''}{title} · {price}</option>;
+          <fieldset className="space-y-2">
+            <legend className="mb-1 text-sm font-bold">Delivery</legend>
+            <div role="radiogroup" aria-label="How should we deliver?" className="grid gap-2 sm:grid-cols-3">
+              {DELIVERY_KINDS.map((kind) => {
+                const look = DELIVERY_LOOK[kind];
+                const active = deliveryKind === kind;
+                const available = kindAvailable(kind);
+                const Icon = look.icon;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={!available}
+                    onClick={() => chooseKind(kind)}
+                    style={{ borderColor: active ? look.color : undefined, background: active ? look.soft : undefined }}
+                    className="flex min-h-[5.5rem] flex-col gap-1 rounded-2xl border-2 border-line bg-white p-3 text-left transition hover:shadow-soft disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white" style={{ background: look.color }}><Icon size={16} aria-hidden /></span>
+                      <span className="text-sm font-extrabold" style={{ color: active ? look.ink : undefined }}>{look.title}</span>
+                    </span>
+                    <span className="text-xs text-ink-soft">{available ? look.blurb : look.unavailable}</span>
+                    <span className="mt-auto text-xs font-extrabold" style={{ color: look.ink }}>{available ? kindPrice(kind) : ''}</span>
+                  </button>
+                );
               })}
-            </select>
-          </label>
+            </div>
+          </fieldset>
+          {deliveryKind === 'window' && windowOptions.length > 0 && (
+            <fieldset className="space-y-2 rounded-xl border-2 p-3" style={{ borderColor: DELIVERY_LOOK.window.color, background: DELIVERY_LOOK.window.soft }}>
+              <legend className="px-1 text-sm font-extrabold" style={{ color: DELIVERY_LOOK.window.ink }}>Your delivery window</legend>
+              <div className="grid gap-1.5">
+                {windowOptions.map((option) => (
+                  <label key={option.value} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl bg-white px-3 py-2 text-sm font-bold ring-1 ring-line has-[:checked]:ring-2 has-[:checked]:ring-leaf">
+                    <input type="radio" name="delivery-window" value={option.value} checked={deliveryWindow === option.value} onChange={() => setDeliveryWindow(option.value)} className="accent-leaf" />
+                    <span className="flex-1">{windowTitle(option)}</span>
+                    <span className="text-xs font-extrabold text-leaf-deep">{option.fee === null ? 'Priced for your basket' : option.fee === 0 ? 'Free' : formatTZS(option.fee)}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {deliveryWindow === 'custom' && (
-            <fieldset className="space-y-2 rounded-xl border-2 border-leaf bg-leaf-soft p-3">
-              <legend className="px-1 text-sm font-extrabold text-leaf-deep">Your delivery time</legend>
+            <fieldset className="space-y-2 rounded-xl border-2 p-3" style={{ borderColor: DELIVERY_LOOK.custom.color, background: DELIVERY_LOOK.custom.soft }}>
+              <legend className="px-1 text-sm font-extrabold" style={{ color: DELIVERY_LOOK.custom.ink }}>Your delivery time</legend>
               <p className="text-xs text-ink-soft">Any half hour from 07:00 to 19:00, at least two hours from now. Priced below emergency delivery.</p>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block text-xs font-bold">Day
@@ -431,11 +501,11 @@ export default function CheckoutPage() {
                   </select>
                 </label>
               </div>
-              {customTime && <p className="text-sm font-bold text-leaf-deep">{customSlotLabel(customTime, deliveryClock)}{quote ? ` · ${formatTZS(quote.delivery_fee)}` : ''}</p>}
+              {customTime && <p className="text-sm font-bold" style={{ color: DELIVERY_LOOK.custom.ink }}>{customSlotLabel(customTime, deliveryClock)}{quote ? ` · ${formatTZS(quote.delivery_fee)}` : ''}</p>}
             </fieldset>
           )}
           {deliveryWindow === 'emergency' && (
-            <p className="rounded-xl border-2 border-sun bg-sun-soft p-3 text-sm text-ink">
+            <p className="rounded-xl border-2 p-3 text-sm text-ink" style={{ borderColor: DELIVERY_LOOK.emergency.color, background: DELIVERY_LOOK.emergency.soft }}>
               <strong>Emergency delivery, 24 hours.</strong> A dedicated rider leaves as soon as your order is packed, at any hour, and handles it with extra care. It is our dearest delivery: the charge depends on distance and how much you order{quote ? <>: <strong>{formatTZS(quote.delivery_fee)}</strong> for this basket.</> : '. It shows below once your basket is priced.'}
             </p>
           )}
@@ -498,7 +568,7 @@ export default function CheckoutPage() {
                     <span className="mb-1 block text-sm font-bold">Country code</span>
                     <CountryCodePicker value={paymentPhoneDial} onChange={setPaymentPhoneDial} />
                   </div>
-                  <label className="block text-sm font-bold">Mobile money number
+                  <label className="block text-sm font-bold">{selectedPay?.kind === 'mobile_hosted' && selectedPay.cards ? 'Phone number' : 'Mobile money number'}
                     <input type="tel" autoComplete="tel" value={paymentPhone} onChange={(event) => setPaymentPhone(event.target.value)} placeholder="Optional" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
                   </label>
                 </div>

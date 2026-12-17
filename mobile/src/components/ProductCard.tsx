@@ -93,7 +93,7 @@ export default function ProductCard({ product, index, wide, onPress }: { product
 const styles = StyleSheet.create({
   wrap: { flex: 1, padding: 6 },
   card: { backgroundColor: 'rgba(255,255,255,0.88)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.92)', borderRadius: radius.lg, overflow: 'hidden' },
-  img: { width: '100%', aspectRatio: 1, backgroundColor: colors.line },
+  img: { width: '100%', aspectRatio: 1, backgroundColor: '#FFFFFF' },
   wideImage: { aspectRatio: 2 },
   body: { ...glass, padding: 12 },
   name: { fontSize: 16, fontWeight: '700', color: colors.ink },
