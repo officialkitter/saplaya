@@ -94,6 +94,19 @@ export function ProductDetailView({ product, grades, description, overview }: {
               })}
             </div>
           )}
+          {active.image_credit && (
+            <p className="mt-2 text-xs text-ink-mute">
+              Photo:{' '}
+              <a href={active.image_credit.page_url} target="_blank" rel="noopener noreferrer nofollow" className="underline hover:text-leaf-deep">
+                {active.image_credit.author || active.image_credit.title || 'source'}
+              </a>
+              {', '}
+              {active.image_credit.license_url
+                ? <a href={active.image_credit.license_url} target="_blank" rel="noopener noreferrer nofollow" className="underline hover:text-leaf-deep">{active.image_credit.license}</a>
+                : active.image_credit.license}
+              {' · '}{active.image_credit.source}
+            </p>
+          )}
         </div>
         <ProductPurchase key={active.id} product={active} grades={grades} rating={rating} onSelect={select} pkg={pkg} onPkgChange={setPkg} />
       </div>

@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Dimensions, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Dimensions, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/StoreContext';
 import { useFly } from '../store/FlyContext';
-import { colors, radius, volumeTheme } from '../theme';
+import { colors, radius, TAB_BAR_CLEARANCE, volumeTheme } from '../theme';
 import { PackageId, Product } from '../types';
 import { useCurrency } from '../lib/currency';
 import CelebrationModal from '../components/CelebrationModal';
@@ -116,6 +116,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
             fallbackColor={tierTheme.soft}
             iconColor={tierTheme.icon}
             iconSize={68}
+            size={800}
           />
         </MotiView>
         {title ? (
@@ -159,7 +160,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
         from={{ translateY: H * 0.48 }}
         animate={{ translateY: 0 }}
         transition={{ type: 'spring', damping: 16, stiffness: 120 }}
-        style={[styles.sheet, styles.sheetTall, { backgroundColor: tierTheme.surface, borderTopColor: tierTheme.accent, borderTopWidth: tier === 'retail' || tier === 'wholesale' ? 0 : 4, paddingBottom: Math.max(insets.bottom, 10) + 80 }]}
+        style={[styles.sheet, styles.sheetTall, { backgroundColor: tierTheme.surface, borderTopColor: tierTheme.accent, borderTopWidth: tier === 'retail' || tier === 'wholesale' ? 0 : 4, paddingBottom: TAB_BAR_CLEARANCE }]}
       >
         <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
         <View style={[styles.badge, { backgroundColor: tierTheme.soft }]}>
@@ -186,6 +187,16 @@ export default function ProductDetailScreen({ route, navigation }: any) {
           </Text>
         ) : null}
 
+        {product.image_credit ? (
+          <Text
+            style={styles.credit}
+            numberOfLines={1}
+            onPress={() => { void Linking.openURL(product.image_credit!.page_url).catch(() => {}); }}
+            accessibilityRole="link"
+          >
+            Photo: {product.image_credit.author || product.image_credit.title || product.image_credit.source}, {product.image_credit.license}
+          </Text>
+        ) : null}
         {groups.map((group) => (
           <View key={group.key} style={styles.group}>
             <Text style={styles.groupTitle}>{group.label}</Text>
@@ -367,6 +378,7 @@ const styles = StyleSheet.create({
   sheetTall: { height: '64%' },
   heroShort: { height: '38%' },
   body: { flex: 1, minHeight: 0 },
+  credit: { color: colors.muted, fontSize: 11, marginTop: 4, textDecorationLine: 'underline' },
   bodyContent: { paddingBottom: 12 },
   heroBadge: { position: 'absolute', left: 70, right: 16, alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.94)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16 },
   heroBadgeText: { flexShrink: 1, fontWeight: '800', fontSize: 13, color: colors.ink },

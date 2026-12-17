@@ -150,8 +150,9 @@ function SharedCatalog() {
     }
     setUploadingPhoto(true);
     try {
-      if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic'].includes(file.type)) {
-        push('Choose a JPG, PNG, WebP or HEIC photo.', 'bad');
+      // HEIC (iPhone) photos do not show in Chrome or on Android, so they are not accepted.
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        push('Choose a JPG, PNG or WebP photo. On iPhone, set Camera > Formats to Most Compatible.', 'bad');
         return;
       }
       const signed = await fetchAdmin<{ path: string; token: string; public_url: string }>('/admin/catalog-photo-upload', {
@@ -161,8 +162,9 @@ function SharedCatalog() {
       const { error } = await getSupabase().storage.from('catalog-product-images')
         .uploadToSignedUrl(signed.path, signed.token, file, { contentType: file.type, upsert: false });
       if (error) throw error;
-      setForm((current) => current ? { ...current, image_url: signed.public_url } : current);
-      push('Product photo added.');
+      const photo = await preparedPhoto(signed.public_url);
+      setForm((current) => current ? { ...current, image_url: photo.url } : current);
+      push(photo.cleaned ? 'Product photo added on a clean white background.' : 'Product photo added. It could not be cleaned automatically.');
     } catch (error) {
       push(userFacingMessage(error, 'Could not upload this photo.'), 'bad');
     } finally {
@@ -451,7 +453,7 @@ function SharedCatalog() {
                   <span>{uploadingPhoto ? 'Adding photo…' : form.image_url ? 'Change photo' : 'Add photo'}</span>
                   <input
                     type="file"
-                    accept="image/jpeg,image/png,image/webp,image/heic"
+                    accept="image/jpeg,image/png,image/webp"
                     capture="environment"
                     className="sr-only"
                     disabled={uploadingPhoto}
@@ -499,6 +501,16 @@ function SharedCatalog() {
       </Modal>
     </>
   );
+}
+
+/** Cleans an uploaded photo on the server (white background, trimmed, sized); keeps the upload if that fails. */
+async function preparedPhoto(publicUrl: string): Promise<{ url: string; cleaned: boolean }> {
+  try {
+    const prepared = await fetchAdmin<{ image_url: string }>('/admin/photos/prepare', { method: 'POST', body: JSON.stringify({ image_url: publicUrl }) });
+    return { url: prepared.image_url, cleaned: true };
+  } catch {
+    return { url: publicUrl, cleaned: false };
+  }
 }
 
 export default function CatalogPage() {

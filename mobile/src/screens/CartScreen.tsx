@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { View as MotiView } from 'moti/build/components/view';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../store/StoreContext';
-import { colors, glassElevated, radius, shadow, volumeTheme } from '../theme';
+import { colors, glassElevated, radius, shadow, TAB_BAR_CLEARANCE, volumeTheme } from '../theme';
 import { unlockedVolumeTier, volumeTierLabel } from '../lib/volume';
 import { useCurrency } from '../lib/currency';
 import CelebrationModal from '../components/CelebrationModal';
@@ -63,7 +63,7 @@ export default function CartScreen({ navigation }: any) {
       <FlatList
         data={lines}
         keyExtractor={(l) => l.product.id}
-        contentContainerStyle={{ padding: 20, paddingBottom: 160 }}
+        contentContainerStyle={{ padding: 20, paddingBottom: TAB_BAR_CLEARANCE + 120 }}
         renderItem={({ item }) => (
           <View style={[styles.line, glassElevated, { borderColor: tierTheme.accent + '55', backgroundColor: 'rgba(255,255,255,0.88)' }]}>
             <ProductImage
@@ -146,7 +146,7 @@ export default function CartScreen({ navigation }: any) {
           <Text numberOfLines={2} style={[styles.ctaText, { color: tierTheme.buttonText }]}>Checkout</Text>
         </Pressable>
       </View>
-      <AssistantLauncher onPress={openAssistant} bottom={176} />
+      <AssistantLauncher onPress={openAssistant} bottom={TAB_BAR_CLEARANCE + 104} />
     </SafeAreaView>
   );
 }
@@ -206,9 +206,9 @@ const styles = StyleSheet.create({
   price: { fontSize: 16, fontWeight: '800', color: colors.green, marginTop: 2 },
   tierLabel: { color: colors.green, fontWeight: '800', fontSize: 12, marginTop: 3 },
   bulkTier: { color: colors.bulk },
-  stepper: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', marginTop: 8, backgroundColor: '#F1F8E9', borderRadius: 14 },
+  stepper: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', marginTop: 8, backgroundColor: '#F1F8E9', borderRadius: 14 },
   sBtn: { width: 38, height: 34, alignItems: 'center', justifyContent: 'center' },
-  qtyInput: { minWidth: 54, textAlign: 'center', fontWeight: '900', color: colors.ink, paddingVertical: 6 },
+  qtyInput: { width: 60, flexShrink: 1, minWidth: 0, textAlign: 'center', fontWeight: '900', color: colors.ink, paddingVertical: 6 },
   remove: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 5, paddingVertical: 7 },
   removeText: { color: '#C62828', fontSize: 12, fontWeight: '800' },
   summary: { backgroundColor: colors.white, borderRadius: radius.md, padding: 16, marginTop: 4 },
@@ -216,7 +216,8 @@ const styles = StyleSheet.create({
   rowL: { flex: 1, color: colors.muted, fontSize: 15 },
   rowV: { flexShrink: 1, fontWeight: '800', color: colors.ink, fontSize: 15, textAlign: 'right' },
   dist: { marginTop: 6, color: colors.muted, fontSize: 12 },
-  bar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', padding: 20, backgroundColor: colors.white, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, ...shadow },
+  // Sits just above the floating tab bar, as a card of its own.
+  bar: { position: 'absolute', left: 10, right: 10, bottom: TAB_BAR_CLEARANCE, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.white, borderRadius: radius.lg, ...shadow },
   totalBlock: { flexShrink: 1, minWidth: 0 },
   totalLabel: { color: colors.muted, fontSize: 13 },
   total: { flexShrink: 1, fontSize: 20, fontWeight: '900', color: colors.ink },

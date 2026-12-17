@@ -47,6 +47,7 @@ import { locationSearchRouter } from './location-search.js';
 import { publicErrorMessage } from './middleware.js';
 import { createMeRouter } from './me.js';
 import { createProductFeedbackRouter } from './product-feedback.js';
+import { createPhotoRouter } from './photo-routes.js';
 import { createListsRouter } from './lists.js';
 import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
@@ -983,6 +984,14 @@ async function optionalSupabaseUser(req: AuthedRequest, _res: Response, next: Ne
   next();
 }
 
+// Product photos: clean-up, checks and the open-licence photo finder (catalog staff only).
+app.use(createPhotoRouter({
+  db,
+  requireCatalog: requirePerm('catalog.manage') as unknown as express.RequestHandler,
+  anthropic: process.env.ANTHROPIC_API_KEY ? new Anthropic() : null,
+  model: process.env.PHOTO_FINDER_MODEL?.trim() || 'claude-opus-5-5',
+}));
+
 app.use(createProductFeedbackRouter({
   db,
   optionalUser: optionalSupabaseUser,
@@ -1284,7 +1293,47 @@ let packageRates: { value: PackagePercentages; at: number } | null = null;
 /** Each product family's own Classic / Premium percentages, refreshed with the platform ones. */
 let familyPackageRates = new Map<string, Partial<PackagePercentages>>();
 /** Package percentages for pricing, cached for a minute. Never sent to shoppers as percentages. */
+type PhotoCredit = { source: string; title: string | null; author: string | null; license: string; license_url: string | null; page_url: string };
+/** Photos of each family's options (with their colour), so an option without a photo can show a real sibling's. */
+let familyPhotos = new Map<string, { color: string | null; image_url: string }[]>();
+/** Credits for photos taken from open libraries, by photo address. */
+let photoCredits = new Map<string, PhotoCredit>();
+let photoExtrasAt = 0;
+
+async function loadPhotoExtras() {
+  if (Date.now() - photoExtrasAt < 5 * 60_000) return;
+  photoExtrasAt = Date.now();
+  const [options, credits] = await Promise.all([
+    db.from('catalog_products').select('family_id, color, image_url').eq('price_approved', true).not('image_url', 'is', null).not('family_id', 'is', null),
+    db.from('photo_credits').select('image_url, source, title, author, license, license_url, page_url'),
+  ]);
+  if (options.error) console.error('Could not load family photos:', options.error.message);
+  else {
+    const next = new Map<string, { color: string | null; image_url: string }[]>();
+    for (const row of options.data ?? []) {
+      const list = next.get(row.family_id as string) ?? [];
+      list.push({ color: (row.color as string | null) ?? null, image_url: row.image_url as string });
+      next.set(row.family_id as string, list);
+    }
+    familyPhotos = next;
+  }
+  if (credits.error) console.error('Could not load photo credits:', credits.error.message);
+  else photoCredits = new Map((credits.data ?? []).map(({ image_url, ...credit }) => [image_url as string, credit as PhotoCredit]));
+}
+
+/**
+ * A real photo for an option that has none: a sibling of the same colour, or any sibling when
+ * the option has no colour. Never a stock picture, and never a photo of another colour.
+ */
+function familyPhotoFor(variant: { family?: { id: string } | null; color?: string | null } | null | undefined): string | null {
+  const list = variant?.family ? familyPhotos.get(variant.family.id) : undefined;
+  if (!list?.length) return null;
+  const color = variant?.color ?? null;
+  return list.find((photo) => photo.color === color)?.image_url ?? (color ? null : list[0].image_url);
+}
+
 async function loadPackageRates(): Promise<PackagePercentages> {
+  await loadPhotoExtras().catch((error) => console.error('Could not load photo details:', error instanceof Error ? error.message : 'Unknown error'));
   if (packageRates && Date.now() - packageRates.at < 60_000) return packageRates.value;
   const [{ data, error }, families] = await Promise.all([
     db.from('platform_settings').select('package_percentages').eq('id', 'primary').maybeSingle(),
@@ -1345,7 +1394,9 @@ function storefrontItem(product: Record<string, any>, distance: number | null, v
     wholesale_min_qty: product.wholesale_min_qty,
     ...publicTierPrices(),
     stock: product.stock,
-    image_url: product.image_url,
+    image_url: product.image_url ?? familyPhotoFor(variant),
+    /** Who made the photo and its licence, when it came from an open photo library. */
+    image_credit: photoCredits.get(product.image_url ?? familyPhotoFor(variant) ?? '') ?? null,
     harvested_at: product.harvested_at,
     updated_at: product.updated_at,
     farm_distance_km: distance === null ? null : Number(distance.toFixed(2)),

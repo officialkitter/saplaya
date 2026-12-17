@@ -1,0 +1,196 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ImageOff, RefreshCw, Search, Sparkles, Undo2, Wand2 } from 'lucide-react';
+import { Guarded, PageHeader, Panel } from '@/components/admin/Guard';
+import { PhotoFinder } from '@/components/admin/PhotoFinder';
+import { Button } from '@/components/ui/Button';
+import { SmartImage } from '@/components/ui/SmartImage';
+import { fetchAdmin } from '@/lib/supabase';
+import { useToast } from '@/lib/store';
+import { userFacingMessage } from '@/lib/user-facing-error';
+
+type Status = 'missing' | 'small' | 'background' | 'good';
+type AuditItem = {
+  id: string;
+  name: string;
+  family: string | null;
+  color: string | null;
+  variety: string | null;
+  image_url: string | null;
+  can_revert: boolean;
+  cleaned: boolean;
+  check: { width: number; height: number; white_border: number } | null;
+  credit: { source: string; author: string | null; license: string; page_url: string } | null;
+  status: Status;
+};
+
+const STATUS: Record<Status, { label: string; hint: string; tone: string }> = {
+  missing: { label: 'No photo', hint: 'Shoppers see a sibling photo or a plain tile', tone: 'bg-[#FFEBEE] text-[#B71C1C]' },
+  background: { label: 'Background not white', hint: 'A busy or tinted background', tone: 'bg-sun-soft text-ink' },
+  small: { label: 'Small photo', hint: 'Under 600 pixels: looks soft on large screens', tone: 'bg-sun-soft text-ink' },
+  good: { label: 'Good', hint: 'Sharp, on white', tone: 'bg-leaf-soft text-leaf-deep' },
+};
+const ORDER: Status[] = ['missing', 'background', 'small', 'good'];
+
+/** "Apple, red" from the option: what to search for in photo libraries. */
+function searchTerms(item: AuditItem) {
+  const base = (item.family ?? item.name.split(/[/,(-]/)[0]).trim();
+  return [item.color && item.color !== 'mixed' ? item.color : null, item.variety, base].filter(Boolean).join(' ');
+}
+
+export default function PhotosPage() {
+  return (
+    <Guarded perm="catalog.manage">
+      <ProductPhotos />
+    </Guarded>
+  );
+}
+
+function ProductPhotos() {
+  const push = useToast((state) => state.push);
+  const [items, setItems] = useState<AuditItem[]>([]);
+  const [ai, setAi] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<Status | 'all'>('all');
+  const [finding, setFinding] = useState<AuditItem | null>(null);
+  const [cleaning, setCleaning] = useState<{ done: number; failed: number; remaining: number } | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const result = await fetchAdmin<{ items: AuditItem[]; ai: boolean }>('/admin/photos/audit');
+      setItems(result.items);
+      setAi(result.ai);
+    } catch (error) {
+      push(userFacingMessage(error, 'Could not load product photos.'), 'bad');
+    } finally {
+      setLoading(false);
+    }
+  }, [push]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const counts = useMemo(() => Object.fromEntries(ORDER.map((status) => [status, items.filter((item) => item.status === status).length])) as Record<Status, number>, [items]);
+  const shown = items
+    .filter((item) => filter === 'all' || item.status === filter)
+    .sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.name.localeCompare(b.name));
+  const uncleaned = items.filter((item) => item.image_url && !item.cleaned).length;
+
+  /** Cleans every photo a few at a time: white background where plain, trimmed, centred, sized. */
+  const cleanAll = async () => {
+    const skip: string[] = [];
+    let done = 0;
+    setCleaning({ done: 0, failed: 0, remaining: uncleaned });
+    try {
+      for (;;) {
+        const result = await fetchAdmin<{ results: { id: string; ok: boolean }[]; remaining: number }>('/admin/photos/clean-batch', {
+          method: 'POST',
+          body: JSON.stringify({ limit: 6, skip }),
+        });
+        for (const item of result.results) {
+          if (item.ok) done += 1;
+          else skip.push(item.id);
+        }
+        setCleaning({ done, failed: skip.length, remaining: result.remaining });
+        if (!result.results.length || result.remaining === 0) break;
+      }
+      push(skip.length ? `${done} photos cleaned; ${skip.length} could not be read.` : `${done} photos cleaned.`, skip.length ? 'bad' : undefined);
+    } catch (error) {
+      push(userFacingMessage(error, 'Cleaning stopped. Run it again to continue.'), 'bad');
+    } finally {
+      setCleaning(null);
+      void load();
+    }
+  };
+
+  const revert = async (item: AuditItem) => {
+    try {
+      await fetchAdmin(`/admin/photos/catalog/${item.id}/revert`, { method: 'POST' });
+      push(`Earlier photo of ${item.name} is back.`);
+      void load();
+    } catch (error) {
+      push(userFacingMessage(error, 'Could not bring back the earlier photo.'), 'bad');
+    }
+  };
+
+  const filterClass = (active: boolean) => `rounded-full px-3.5 py-2 text-sm font-extrabold transition ${active ? 'bg-leaf text-white' : 'bg-white text-ink-soft ring-1 ring-line hover:text-ink'}`;
+
+  return (
+    <>
+      <PageHeader
+        title="Product photos"
+        subtitle="Every product on a clean white background, sharp and light enough for slow connections."
+        actions={(
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" icon={<RefreshCw size={16} />} onClick={() => void load()} disabled={loading || Boolean(cleaning)}>Refresh</Button>
+            <Button icon={<Wand2 size={16} />} onClick={() => void cleanAll()} disabled={loading || Boolean(cleaning) || uncleaned === 0}>
+              {cleaning ? `Cleaning… ${cleaning.done} done, ${cleaning.remaining} left` : `Clean ${uncleaned} photos`}
+            </Button>
+          </div>
+        )}
+      />
+
+      <Panel className="mb-5">
+        <p className="text-sm text-ink-soft">
+          <strong className="text-ink">Clean</strong> turns plain backgrounds white, trims empty space, centres the product and saves small, medium and large copies
+          (about 15 KB for lists and slow data). Busy backgrounds (a stall, a tree, a hand) are left as they are: use <strong className="text-ink">Find a better photo</strong> for those.
+          Every change can be undone.{ai ? ' Photo suggestions are checked by AI for the right product on white.' : ''}
+        </p>
+      </Panel>
+
+      <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Filter photos">
+        <button type="button" className={filterClass(filter === 'all')} onClick={() => setFilter('all')}>All {items.length}</button>
+        {ORDER.map((status) => (
+          <button key={status} type="button" className={filterClass(filter === status)} onClick={() => setFilter(status)} title={STATUS[status].hint}>
+            {STATUS[status].label} {counts[status] ?? 0}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <p className="py-10 text-center text-ink-soft">Checking photos…</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {shown.map((item) => (
+            <div key={item.id} className="glass-surface flex flex-col overflow-hidden rounded-2xl">
+              <div className="relative aspect-square bg-white">
+                {item.image_url
+                  ? <SmartImage src={item.image_url} alt={item.name} sizes="240px" className="absolute inset-0 h-full w-full" />
+                  : <div className="grid h-full place-items-center text-ink-mute"><ImageOff size={36} aria-hidden /></div>}
+                <span className={`absolute left-2 top-2 rounded-full px-2.5 py-1 text-xs font-extrabold ${STATUS[item.status].tone}`}>{STATUS[item.status].label}</span>
+              </div>
+              <div className="flex flex-1 flex-col gap-1.5 p-3">
+                <p className="line-clamp-2 text-sm font-extrabold">{item.name}</p>
+                <p className="text-xs text-ink-soft">
+                  {item.check ? `${item.check.width}×${item.check.height} · ${item.check.white_border}% white edge` : 'No photo yet'}
+                  {item.cleaned ? ' · cleaned' : ''}
+                </p>
+                {item.credit && <a href={item.credit.page_url} target="_blank" rel="noopener noreferrer nofollow" className="truncate text-xs text-ink-soft underline">{item.credit.license} · {item.credit.author ?? item.credit.source}</a>}
+                <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
+                  <Button size="sm" variant={item.status === 'good' ? 'ghost' : 'soft'} icon={item.status === 'good' ? <Search size={14} /> : <Sparkles size={14} />} onClick={() => setFinding(item)}>
+                    {item.status === 'good' ? 'Find another' : 'Find a better photo'}
+                  </Button>
+                  {item.can_revert && <Button size="sm" variant="ghost" icon={<Undo2 size={14} />} onClick={() => void revert(item)}>Undo</Button>}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {finding && (
+        <PhotoFinder
+          product={[finding.name, finding.family ? `(${finding.family})` : ''].filter(Boolean).join(' ')}
+          defaultQuery={searchTerms(finding)}
+          onClose={() => setFinding(null)}
+          onUse={async (imageUrl) => {
+            await fetchAdmin(`/admin/photos/catalog/${finding.id}`, { method: 'PUT', body: JSON.stringify({ image_url: imageUrl }) });
+            push(`New photo saved for ${finding.name}.`);
+            void load();
+          }}
+        />
+      )}
+    </>
+  );
+}

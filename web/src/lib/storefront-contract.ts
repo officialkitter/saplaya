@@ -20,6 +20,8 @@ export type ProductVariant = {
   packs: { label: string; qty: number; kind: 'piece' | 'bundle' | 'weight' }[];
 };
 
+export type PhotoCredit = { source: string; title: string | null; author: string | null; license: string; license_url: string | null; page_url: string };
+
 /** A product family (cabinet) matched by a search, e.g. Apple for "apples". */
 export type StorefrontCabinet = {
   id: string;
@@ -44,6 +46,8 @@ export type StorefrontProduct = {
   mega_bulk_price: number | null;
   stock: number;
   image_url: string | null;
+  /** Author and licence of a photo taken from an open photo library. */
+  image_credit?: PhotoCredit | null;
   harvested_at: string;
   updated_at?: string;
   farm_distance_km?: number | null;

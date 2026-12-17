@@ -338,6 +338,28 @@ The migration `20261216090000_product_families_and_variants.sql` added the table
 - **Basket and checkout:** each line shows Essential / Classic / Premium and can be changed there. Quotes, cash orders and online payments send the level per item (`package`), so the server charges the same price the website does; the order summary names the packaging.
 - The product sheet now scrolls, with the quantity and Add to basket kept above the tab bar.
 
+## Product photos: real photos, white backgrounds, low data
+
+- **Real photos only.** Shoppers no longer see stock "look-alike" photos. A product shows its own photo; an option with no photo borrows a sibling's photo (same colour first); with nothing at all, a plain white tile with the product name is shown.
+- **Admin > Product photos** (catalog.manage) lists every approved option as Good, Small, Background or Missing.
+  - **Clean N photos** copies each photo, trims it, puts it on a white background when the background is already plain and light, and saves 400 / 800 / 1200 px WebP copies in the `catalog-product-images` bucket (`catalog/clean/...`). Busy or dark backgrounds are not repainted, because that would damage the product; they stay flagged as Background so admin can replace them.
+  - **Find a better photo** searches openly licensed photos (Wikimedia Commons and Openverse, commercial use and changes allowed: CC0, public domain, CC BY, CC BY-SA). Claude ranks the results when `ANTHROPIC_API_KEY` is set (`PHOTO_FINDER_MODEL` overrides the model); otherwise they are ranked by size and background. Nothing changes until admin presses **Use this photo**.
+  - **Undo** puts back the photo the option had before (`image_original_url`).
+  - Photos credited to their author show a credit line with licence links on the product page (website and app), as those licences require.
+- Uploads in Catalog and Products are cleaned the same way automatically. iPhone HEIC files are refused with a message (set Camera > Formats to Most Compatible).
+- **Low data:** the website sends smaller, lighter photos when the phone has Data Saver on or a slow connection; the app loads the 400 px copy in lists and 800 px on the product page.
+- Admin still decides: changing a photo by hand works as before, and the cleaner never replaces a photo on its own.
+
+## Location on devices that could not share it
+
+- **Website:** asks for a quick, approximate position first and then a precise one, keeps the previous place if it fails, and says what to do (allow location, or type the address).
+- **App:** checks permission and that location services are on (on Android it offers to turn them on), uses the last known position if a fresh one is slow, and times out instead of waiting forever. When blocked, an inline message offers **Open Settings** and **Search my address**.
+- **Address search** falls back to OpenStreetMap when Google finds nothing or is unavailable. A nearest match can be chosen; it is marked "Nearest match" and the rider confirms the exact place by phone.
+
+## Basket fixes
+
+- In the app, the quantity stepper no longer runs off narrow screens, and the checkout bar sits above the tab bar instead of under it.
+
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.
 - The mobile account migration revokes direct client execution of the legacy `place_order()` RPC. The backend verifies Pesapal status, then creates the order using the server-priced checkout snapshot in one transaction.

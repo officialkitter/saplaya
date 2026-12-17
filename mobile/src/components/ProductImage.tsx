@@ -1,57 +1,47 @@
 import React, { useEffect, useState } from 'react';
 import { Image } from 'expo-image';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { generatedProductPhotoUri, productPhotoUrl } from '../lib/product-images';
+import { generatedProductPhotoUri, photoSizeUrl } from '../lib/product-images';
 
+/**
+ * The product's own photo on white, at the size the screen needs (small for lists, medium for
+ * the product screen) so it stays light on mobile data. When there is no photo, or it fails, a
+ * clean white tile with the name: never a stock photo that could show a different product.
+ */
 export default function ProductImage({
   uri,
   name,
   style,
-  fallbackColor,
-  iconColor,
-  iconSize = 42,
+  size = 400,
 }: {
   uri: string | null | undefined;
   name: string;
   style: StyleProp<ViewStyle>;
-  fallbackColor: string;
-  iconColor: string;
+  /** Kept for callers; the tile is drawn in the platform colours. */
+  fallbackColor?: string;
+  iconColor?: string;
   iconSize?: number;
+  /** 400 for cards and thumbnails, 800 for the large product photo. */
+  size?: 400 | 800;
 }) {
-  const fallbackUri = productPhotoUrl(name);
-  const generatedUri = generatedProductPhotoUri(name);
-  const [primaryFailed, setPrimaryFailed] = useState(false);
-  const [fallbackFailed, setFallbackFailed] = useState(false);
-  const sourceUri = uri && !primaryFailed ? uri : fallbackFailed ? generatedUri : fallbackUri;
-
-  useEffect(() => {
-    setPrimaryFailed(false);
-    setFallbackFailed(false);
-  }, [uri, fallbackUri]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [uri]);
+  const sourceUri = uri && !failed ? photoSizeUrl(uri, size) : generatedProductPhotoUri(name);
 
   return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={name}
-      style={[style, styles.container, { backgroundColor: '#FFFFFF' }]}
-    >
+    <View accessible accessibilityRole="image" accessibilityLabel={name} style={[style, styles.container]}>
       <Image
-          source={{ uri: sourceUri }}
-          style={StyleSheet.absoluteFill}
-          contentFit="contain"
-          cachePolicy="memory-disk"
-          transition={180}
-          onError={() => {
-            if (uri && !primaryFailed) setPrimaryFailed(true);
-            else setFallbackFailed(true);
-          }}
-        />
+        source={{ uri: sourceUri }}
+        style={StyleSheet.absoluteFill}
+        contentFit="contain"
+        cachePolicy="memory-disk"
+        transition={180}
+        onError={() => setFailed(true)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { overflow: 'hidden' },
-  fallback: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  container: { overflow: 'hidden', backgroundColor: '#FFFFFF' },
 });

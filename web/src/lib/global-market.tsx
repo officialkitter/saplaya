@@ -155,66 +155,64 @@ export function GlobalMarketProvider({ children }: { children: ReactNode }) {
 
   const requestLocation = useCallback(() => {
     const requestId = ++locationRequestId.current;
-    setPlaceName(null);
     setPlaceNameStatus('loading');
-    setCountryName(null);
-    setCountryCode(null);
-    if (!navigator.geolocation) {
-      setLocationError('Location services are not available in this browser.');
+    if (!window.isSecureContext || !navigator.geolocation) {
+      setLocationError('This browser cannot share your location. Search your delivery address instead.');
       setPlaceNameStatus('unavailable');
       return;
     }
     setLocationError('');
-    setLocation(null);
-    try {
-      window.sessionStorage.removeItem(LOCATION_KEY);
-      window.localStorage.removeItem(LOCATION_KEY);
-    } catch (error) {
-      console.error('Could not clear the previous location:', error);
-    }
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
+    // The place already chosen stays until a new one is found, so a failed try loses nothing.
+    const onPosition = (position: GeolocationPosition) => {
+      if (requestId !== locationRequestId.current) return;
+      setPlaceName(null);
+      setCountryName(null);
+      setCountryCode(null);
+      const next = {
+        lat: position.coords.latitude,
+        lng: position.coords.longitude,
+        accuracy: position.coords.accuracy,
+      };
+      setLocation(next);
+      void reverseGeocode(next.lat, next.lng).then((namedLocation) => {
         if (requestId !== locationRequestId.current) return;
-        const next = {
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
-          accuracy: position.coords.accuracy,
-        };
-        setLocation(next);
-        void reverseGeocode(next.lat, next.lng).then((namedLocation) => {
-          if (requestId !== locationRequestId.current) return;
-          setPlaceName(namedLocation.placeName);
-          setCountryName(namedLocation.countryName);
-          setCountryCode(namedLocation.countryCode);
-          setPlaceNameStatus('ready');
-          try {
-            window.localStorage.setItem(LOCATION_KEY, JSON.stringify({ ...next, placeName: namedLocation.placeName }));
-          } catch (error) {
-            console.error('Could not save the named current location:', error);
-          }
-        }).catch((error: unknown) => {
-          if (requestId !== locationRequestId.current) return;
-          console.error('Could not resolve the current location name:', error);
-          setPlaceNameStatus('unavailable');
-        });
+        setPlaceName(namedLocation.placeName);
+        setCountryName(namedLocation.countryName);
+        setCountryCode(namedLocation.countryCode);
+        setPlaceNameStatus('ready');
         try {
-          window.sessionStorage.setItem(LOCATION_KEY, JSON.stringify(next));
+          window.localStorage.setItem(LOCATION_KEY, JSON.stringify({ ...next, placeName: namedLocation.placeName }));
         } catch (error) {
-          console.error('Could not save the market location:', error);
+          console.error('Could not save the named current location:', error);
         }
-      },
-      (error) => {
+      }).catch((error: unknown) => {
         if (requestId !== locationRequestId.current) return;
-        const message = error.code === error.PERMISSION_DENIED
-          ? 'Allow location access in your browser to prioritize nearby farms.'
-          : error.code === error.TIMEOUT
-            ? 'Could not get a precise location in time. Try again or browse without location.'
-            : 'Could not determine your location. Try again or browse without location.';
-        setLocationError(message);
-        setLocation(null);
+        console.error('Could not resolve the current location name:', error);
         setPlaceNameStatus('unavailable');
+      });
+      try {
+        window.sessionStorage.setItem(LOCATION_KEY, JSON.stringify(next));
+      } catch (error) {
+        console.error('Could not save the market location:', error);
+      }
+    };
+    const onFailure = (error: GeolocationPositionError) => {
+      if (requestId !== locationRequestId.current) return;
+      const message = error.code === error.PERMISSION_DENIED
+        ? 'Location is blocked for this site. Allow it in your browser settings, or search your delivery address.'
+        : 'Could not find your position on this device. Search your delivery address instead.';
+      setLocationError(message);
+      setPlaceNameStatus('unavailable');
+    };
+    // A quick network fix first (works on laptops and phones without GPS), then GPS if that fails.
+    navigator.geolocation.getCurrentPosition(
+      onPosition,
+      (first) => {
+        if (requestId !== locationRequestId.current) return;
+        if (first.code === first.PERMISSION_DENIED) return onFailure(first);
+        navigator.geolocation.getCurrentPosition(onPosition, onFailure, { enableHighAccuracy: true, maximumAge: 10 * 60_000, timeout: 20_000 });
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 },
+      { enableHighAccuracy: false, maximumAge: 5 * 60_000, timeout: 8_000 },
     );
   }, []);
 

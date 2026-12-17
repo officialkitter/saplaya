@@ -20,7 +20,7 @@ const nextConfig = {
     remotePatterns,
     deviceSizes: [360, 480, 640, 750, 828, 1080, 1200, 1600],
     imageSizes: [32, 48, 64, 96, 128, 256, 384],
-    qualities: [65, 75],
+    qualities: [45, 65, 75],
   },
 };
 

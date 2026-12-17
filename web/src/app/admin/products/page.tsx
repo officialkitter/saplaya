@@ -241,8 +241,9 @@ function Products() {
 
   async function uploadProductPhoto(file: File | undefined) {
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic'].includes(file.type)) {
-      push('Choose a JPG, PNG, WebP or HEIC photo.', 'bad');
+    // HEIC (iPhone) photos do not show in Chrome or on Android, so they are not accepted.
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      push('Choose a JPG, PNG or WebP photo. On iPhone, set Camera > Formats to Most Compatible.', 'bad');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -258,8 +259,9 @@ function Products() {
       const { error } = await getSupabase().storage.from('catalog-product-images')
         .uploadToSignedUrl(signed.path, signed.token, file, { contentType: file.type, upsert: false });
       if (error) throw error;
-      setForm((current) => ({ ...current, image: signed.public_url }));
-      push('Product photo uploaded.');
+      const photo = await preparedPhoto(signed.public_url);
+      setForm((current) => ({ ...current, image: photo.url }));
+      push(photo.cleaned ? 'Product photo uploaded on a clean white background.' : 'Product photo uploaded. It could not be cleaned automatically.');
     } catch (error) {
       push(userFacingMessage(error, 'Could not upload this product photo.'), 'bad');
     } finally {
@@ -588,7 +590,7 @@ function Products() {
                 <span>{uploadingProductPhoto ? 'Uploading…' : form.image ? 'Change photo' : 'Upload photo'}</span>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,image/webp,image/heic"
+                  accept="image/jpeg,image/png,image/webp"
                   capture="environment"
                   className="sr-only"
                   disabled={uploadingProductPhoto}
@@ -658,6 +660,16 @@ function Products() {
   );
 }
 
+
+/** Cleans an uploaded photo on the server (white background, trimmed, sized); keeps the upload if that fails. */
+async function preparedPhoto(publicUrl: string): Promise<{ url: string; cleaned: boolean }> {
+  try {
+    const prepared = await fetchAdmin<{ image_url: string }>('/admin/photos/prepare', { method: 'POST', body: JSON.stringify({ image_url: publicUrl }) });
+    return { url: prepared.image_url, cleaned: true };
+  } catch {
+    return { url: publicUrl, cleaned: false };
+  }
+}
 export default function ProductsPage() {
   return (
     <Guarded perm="products.view">

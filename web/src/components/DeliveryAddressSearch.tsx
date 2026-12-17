@@ -13,6 +13,7 @@ export function DeliveryAddressSearch() {
   const [places, setPlaces] = useState<SearchPlace[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
   const generation = useRef(0);
 
   const search = async () => {
@@ -44,15 +45,13 @@ export function DeliveryAddressSearch() {
     }
   };
 
+  // A nearest match (common for informal addresses) is accepted; the rider confirms the exact place by phone.
   const choose = (place: SearchPlace) => {
-    if (place.partial_match) {
-      setError('This address is not exact. Add a street or landmark and search again.');
-      return;
-    }
     market.setDeliveryLocation(place);
     setQuery(place.label);
     setPlaces([]);
     setError('');
+    setNote(place.partial_match ? 'Nearest match chosen. Our rider will call to confirm the exact place.' : '');
   };
 
   return (
@@ -87,6 +86,7 @@ export function DeliveryAddressSearch() {
         </button>
       )}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {note && <p role="status" className="text-sm font-semibold text-leaf-deep">{note}</p>}
       {places.length > 0 && (
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">
           {places.map((place) => (
@@ -97,7 +97,7 @@ export function DeliveryAddressSearch() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-bold text-ink">{place.label}</span>
-                  {place.partial_match && <span className="mt-1 block text-xs text-ink-mute">Destination needs a more exact address</span>}
+                  {place.partial_match && <span className="mt-1 block text-xs text-ink-mute">Nearest match · the rider confirms the exact place</span>}
                 </span>
               </button>
             </li>
@@ -109,7 +109,7 @@ export function DeliveryAddressSearch() {
           Delivering to: {market.placeName || `${market.location.lat.toFixed(5)}, ${market.location.lng.toFixed(5)}`}
         </p>
       )}
-      <p className="text-[11px] text-ink-mute">Address suggestions from Google Maps</p>
+      <p className="text-[11px] text-ink-mute">Address suggestions from Google Maps and © OpenStreetMap contributors</p>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { Alert, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, Text
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import ScreenHeader from '../components/ScreenHeader';
-import { useDeliveryActions, useDeliveryPlace } from '../lib/location';
+import { LocationProblem, openLocationSettings, useDeliveryActions, useDeliveryPlace } from '../lib/location';
 import { useAccount } from '../store/AccountContext';
 import { useStore } from '../store/StoreContext';
 import { colors, radius, volumeTheme } from '../theme';
@@ -24,6 +24,8 @@ export default function LocationPickerScreen({ navigation }: any) {
   const [error, setError] = useState('');
   const generation = useRef(0);
   const [busy, setBusy] = useState(false);
+  const [gpsProblem, setGpsProblem] = useState<LocationProblem | null>(null);
+  const searchInput = useRef<TextInput>(null);
 
   const choose = async (place: typeof current) => {
     try {
@@ -36,11 +38,16 @@ export default function LocationPickerScreen({ navigation }: any) {
 
   const locate = async () => {
     setBusy(true);
+    setGpsProblem(null);
     try {
       await useCurrentLocation();
       navigation.goBack();
     } catch (error) {
-      Alert.alert('Could not get location', userFacingMessage(error, 'Allow location access or choose a saved address.'));
+      // No GPS, location off or blocked: say why and offer the address search right here.
+      setGpsProblem(error instanceof LocationProblem
+        ? error
+        : new LocationProblem('unavailable', userFacingMessage(error, 'Could not find your position. Search your address instead.')));
+      searchInput.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -81,6 +88,7 @@ export default function LocationPickerScreen({ navigation }: any) {
         <View style={styles.searchBox}>
           <Ionicons name="search" size={20} color={colors.muted} />
           <TextInput
+            ref={searchInput}
             value={label}
             onChangeText={(text) => {
               generation.current += 1;
@@ -117,19 +125,23 @@ export default function LocationPickerScreen({ navigation }: any) {
             accessibilityRole="button"
             style={styles.resultRow}
             onPress={() => {
-              if (result.partial_match) {
-                setError('This address is not exact. Add a street or landmark and search again.');
-                return;
-              }
-              setBusy(true);
-              void choose({ lat: result.lat, lng: result.lng, label: result.label, approximate: false })
-                .finally(() => setBusy(false));
+              const pick = () => {
+                setBusy(true);
+                // A partial match (common for informal addresses) is kept as approximate: the rider confirms by phone.
+                void choose({ lat: result.lat, lng: result.lng, label: result.label, approximate: result.partial_match })
+                  .finally(() => setBusy(false));
+              };
+              if (!result.partial_match) return pick();
+              Alert.alert('Use this area?', `${result.label}\n\nThis is the nearest match. Our rider will call to confirm the exact place.`, [
+                { text: 'Search again', style: 'cancel' },
+                { text: 'Use this area', onPress: pick },
+              ]);
             }}
           >
             <View style={styles.resultIcon}><Ionicons name="location-outline" size={20} color={theme.icon} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.itemTitle}>{result.label}</Text>
-              {result.partial_match && <Text style={styles.subtitle}>Check that this destination is correct</Text>}
+              {result.partial_match && <Text style={styles.subtitle}>Nearest match · the rider confirms the exact place</Text>}
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
           </Pressable>
@@ -147,6 +159,21 @@ export default function LocationPickerScreen({ navigation }: any) {
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.muted} />
             </Pressable>
+            {gpsProblem ? (
+              <View style={styles.gpsProblem} accessibilityRole="alert">
+                <Text style={styles.gpsProblemText}>{gpsProblem.message}</Text>
+                <View style={styles.gpsProblemActions}>
+                  {gpsProblem.reason === 'blocked' || gpsProblem.reason === 'services_off' ? (
+                    <Pressable onPress={openLocationSettings} accessibilityRole="button" style={styles.gpsProblemButton}>
+                      <Text style={styles.gpsProblemButtonText}>Open Settings</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable onPress={() => searchInput.current?.focus()} accessibilityRole="button" style={styles.gpsProblemButton}>
+                    <Text style={styles.gpsProblemButtonText}>Search my address</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
 
             {addresses.length > 0 && (
               <>
@@ -183,13 +210,18 @@ export default function LocationPickerScreen({ navigation }: any) {
           </>
         )}
 
-        <Text style={styles.providerNote}>Address suggestions from Google Maps</Text>
+        <Text style={styles.providerNote}>Address suggestions from Google Maps and © OpenStreetMap contributors</Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  gpsProblem: { marginTop: 10, padding: 12, borderRadius: radius.md, backgroundColor: '#FFF8E1', borderWidth: 1, borderColor: colors.yellow },
+  gpsProblemText: { color: colors.ink, fontWeight: '700', fontSize: 14 },
+  gpsProblemActions: { flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' },
+  gpsProblemButton: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.green, justifyContent: 'center' },
+  gpsProblemButtonText: { color: colors.green, fontWeight: '900', fontSize: 13 },
   root: { flex: 1, backgroundColor: colors.cream },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 36 },
   heading: { color: colors.ink, fontSize: 28, lineHeight: 34, fontWeight: '900', marginBottom: 14 },

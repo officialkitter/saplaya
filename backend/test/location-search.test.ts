@@ -88,3 +88,29 @@ test('map failures and missing configuration are explicit and never return inven
   assert.equal(unconfigured.status, 503);
   assert.match((await unconfigured.json()).error, /not configured/);
 });
+
+test('when Google finds nothing, OpenStreetMap places are offered as nearest matches', async (t) => {
+  const request = await setup(t);
+  t.mock.method(globalThis, 'fetch', async (input: URL) => {
+    const url = new URL(input);
+    if (url.hostname === 'maps.googleapis.com') return Response.json({ status: 'ZERO_RESULTS', results: [] });
+    assert.equal(url.hostname, 'nominatim.openstreetmap.org');
+    assert.equal(url.searchParams.get('q'), 'Sinza Mori, Dar es Salaam');
+    return Response.json([{ place_id: 42, display_name: 'Sinza Mori, Ubungo, Dar es Salaam, Tanzania', lat: '-6.7735', lon: '39.2205' }]);
+  });
+  const response = await request('Sinza Mori, Dar es Salaam');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    places: [{ id: 'osm-42', label: 'Sinza Mori, Ubungo, Dar es Salaam, Tanzania', lat: -6.7735, lng: 39.2205, partial_match: true }],
+  });
+});
+
+test('when Google is down, OpenStreetMap still answers', async (t) => {
+  const request = await setup(t);
+  t.mock.method(globalThis, 'fetch', async (input: URL) => (new URL(input).hostname === 'maps.googleapis.com'
+    ? new Response('down', { status: 500 })
+    : Response.json([{ place_id: 'w1', display_name: 'Mlimani City, Dar es Salaam', lat: '-6.7726', lon: '39.2186' }])));
+  const response = await request('Mlimani City');
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).places[0].id, 'osm-w1');
+});

@@ -4,31 +4,31 @@ import Image from 'next/image';
 import { Sprout } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/format';
-import { generatedProductPhotoUrl, productPhotoUrl } from '@/lib/images';
+import { generatedProductPhotoUrl } from '@/lib/images';
+import { useLowData } from '@/lib/low-data';
 
-/** Tries the uploaded photo, a matching produce photo, then a guaranteed white-background product tile. */
+/**
+ * The product's own photo on white; when it is missing or fails, a clean white tile with the name.
+ * Never a stock photo that could show a different product. Lighter on slow or data-saving connections.
+ */
 export function SmartImage({
-  src, alt, className, imgClassName, sizes = '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 320px', priority = false,
-}: { src?: string; alt: string; className?: string; imgClassName?: string; sizes?: string; priority?: boolean }) {
-  const [primaryFailed, setPrimaryFailed] = useState(false);
-  const [fallbackFailed, setFallbackFailed] = useState(false);
+  src, alt, label, className, imgClassName, sizes = '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 320px', priority = false,
+}: { src?: string; alt: string; /** Name written on the tile when there is no photo (defaults to alt). */ label?: string; className?: string; imgClassName?: string; sizes?: string; priority?: boolean }) {
+  const [fallbackFailed, setFallbackFailed] = useState(!src);
   const [loaded, setLoaded] = useState(false);
-  const fallbackSrc = productPhotoUrl(alt, 800);
-  const generatedSrc = generatedProductPhotoUrl(alt, 800);
-  const imageSrc = src && !primaryFailed ? src : fallbackSrc;
+  const lowData = useLowData();
+  const generatedSrc = generatedProductPhotoUrl(label ?? alt, 800);
   const isAbsolutelyPositioned = className?.split(/\s+/).includes('absolute') ?? false;
 
   useEffect(() => {
-    setPrimaryFailed(false);
-    setFallbackFailed(false);
+    setFallbackFailed(!src);
     setLoaded(false);
-  }, [src, fallbackSrc]);
+  }, [src]);
 
-  if (fallbackFailed) {
+  if (fallbackFailed || !src) {
     return (
       <div
-        role="img"
-        aria-label={alt}
+        {...(alt ? { role: 'img', 'aria-label': alt } : { 'aria-hidden': true })}
         className={cn('grid place-items-center bg-white', className)}
       >
         <Image
@@ -50,18 +50,15 @@ export function SmartImage({
         </div>
       )}
       <Image
-        src={imageSrc}
+        src={src}
         alt={alt}
         fill
         sizes={sizes}
         priority={priority}
-        quality={65}
+        quality={lowData ? 45 : 65}
         referrerPolicy="no-referrer"
         onLoad={() => setLoaded(true)}
-        onError={() => {
-          if (src && !primaryFailed) setPrimaryFailed(true);
-          else setFallbackFailed(true);
-        }}
+        onError={() => setFallbackFailed(true)}
         className={cn('h-full w-full object-contain transition-opacity duration-200', loaded ? 'opacity-100' : 'opacity-0', imgClassName)}
       />
     </div>

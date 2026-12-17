@@ -208,6 +208,7 @@ export function ProductCard({ product, fresh = false, onCategory, onAdded, sizes
         <SmartImage
           src={product.image_url ?? undefined}
           alt=""
+          label={product.name}
           priority={priority}
           sizes={sizes ?? '(max-width: 639px) 50vw, (max-width: 1279px) 33vw, 25vw'}
           className="absolute inset-0 h-full w-full"

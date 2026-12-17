@@ -28,27 +28,6 @@ export const PHOTOS = {
 export type PhotoKey = keyof typeof PHOTOS;
 export const photoUrl = (k: PhotoKey, w = 800) => photo(PHOTOS[k], w);
 
-const PRODUCT_PHOTOS: readonly [RegExp, PhotoKey][] = [
-  [/\btomato(?:es)?\b/i, 'tomato'],
-  [/\bcarrot(?:s)?\b/i, 'carrot'],
-  [/\bspinach\b/i, 'spinach'],
-  [/\bbanana(?:s)?\b/i, 'banana'],
-  [/\bonion(?:s)?\b/i, 'onion'],
-  [/\borange(?:s)?\b/i, 'orange'],
-  [/\bpepper(?:s)?\b/i, 'pepper'],
-  [/\bmango(?:es)?\b/i, 'mango'],
-  [/\bavocado(?:es)?\b/i, 'avocado'],
-  [/\bpineapple(?:s)?\b/i, 'pineapple'],
-  [/\bpotato(?:es)?\b/i, 'potato'],
-  [/\bcabbage\b/i, 'cabbage'],
-  [/\bcucumber(?:s)?\b/i, 'cucumber'],
-  [/\bwatermelon(?:s)?\b/i, 'watermelon'],
-  [/\b(?:maize|corn)\b/i, 'maize'],
-  [/\bstrawberr(?:y|ies)\b/i, 'strawberry'],
-  [/\bkale\b/i, 'kale'],
-  [/\bgarlic\b/i, 'garlic'],
-];
-
 export function generatedProductPhotoUrl(name: string, width = 800): string {
   const safeName = name.trim().slice(0, 28).replace(/[&<>"']/g, '');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${width}" viewBox="0 0 ${width} ${width}">
@@ -60,7 +39,3 @@ export function generatedProductPhotoUrl(name: string, width = 800): string {
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-export function productPhotoUrl(name: string, width = 800): string {
-  const photoKey = PRODUCT_PHOTOS.find(([pattern]) => pattern.test(name))?.[1] ?? 'box';
-  return `https://images.unsplash.com/${PHOTOS[photoKey]}?auto=format&fit=contain&bg=%23ffffff&w=${width}&q=72`;
-}

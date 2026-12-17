@@ -1,7 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Linking, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { STORE } from './delivery';
+import { API_URL } from './supabase';
+import { UserFacingError } from './user-facing-error';
 
 export type Place = { lat: number; lng: number; label: string; approximate: boolean };
 
@@ -37,21 +40,85 @@ async function readAreaLabel(lat: number, lng: number): Promise<string> {
     const street = usableArea(address?.street);
     return [landmark, street].filter((part): part is string => part !== null).join(', ') || 'Current area';
   } catch (error) {
-    console.warn('Could not resolve the delivery area from the current location:', error);
-    return 'Current area';
+    // Phones without Google services (and the web build) cannot name places: ask the server.
+    console.warn('Could not resolve the delivery area on this device:', error);
+    return (await serverAreaLabel(lat, lng)) ?? 'Current area';
   }
 }
 
+async function serverAreaLabel(lat: number, lng: number): Promise<string | null> {
+  try {
+    const response = await within(fetch(`${API_URL}/location/reverse-geocode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat, lng }),
+    }), 7000);
+    if (!response.ok) return null;
+    const result = await response.json() as { place_name?: unknown };
+    return typeof result.place_name === 'string' ? usableArea(result.place_name) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Why a position could not be read, so the screen can offer the right way forward. */
+export class LocationProblem extends UserFacingError {
+  constructor(readonly reason: 'denied' | 'blocked' | 'services_off' | 'unavailable', message: string) {
+    super(message);
+  }
+}
+
+/** Opens the phone's settings for Saplaya, where location access is allowed. */
+export function openLocationSettings() {
+  void Linking.openSettings().catch(() => {});
+}
+
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    promise.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
+  });
+}
+
+/**
+ * Reads the phone's position without ever hanging: a quick network fix first, then GPS,
+ * then the last known position. Phones without GPS, with location switched off or
+ * indoors still get a place, or a clear reason and a way forward.
+ */
 async function readCurrentLocation(): Promise<Place> {
-  const { status } = await Location.requestForegroundPermissionsAsync();
-  if (status !== 'granted') throw new Error('Allow location access or choose a saved delivery address.');
-  const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+  let permission = await Location.getForegroundPermissionsAsync();
+  if (permission.status !== 'granted' && permission.canAskAgain) permission = await Location.requestForegroundPermissionsAsync();
+  if (permission.status !== 'granted') {
+    throw permission.canAskAgain
+      ? new LocationProblem('denied', 'Allow location access, or search your address instead.')
+      : new LocationProblem('blocked', 'Location is blocked for Saplaya. Allow it in Settings, or search your address instead.');
+  }
+
+  if (Platform.OS !== 'web') {
+    const servicesOn = await Location.hasServicesEnabledAsync().catch(() => true);
+    if (!servicesOn) {
+      // Android can switch location on from a system prompt; iPhone needs Settings.
+      const turnedOn = Platform.OS === 'android'
+        ? await Location.enableNetworkProviderAsync().then(() => true, () => false)
+        : false;
+      if (!turnedOn) throw new LocationProblem('services_off', 'Location is switched off on this phone. Turn it on, or search your address instead.');
+    }
+  }
+
+  const lastKnown = await Location.getLastKnownPositionAsync({ maxAge: 30 * 60_000 }).catch(() => null);
+  const position = await within(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), 10_000)
+    .catch(() => within(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Lowest }), 8_000))
+    .catch(() => lastKnown);
+  if (!position) throw new LocationProblem('unavailable', 'Could not find your position. Move near a window and try again, or search your address.');
+
   const label = await readAreaLabel(position.coords.latitude, position.coords.longitude);
+  const accuracy = position.coords.accuracy ?? Infinity;
   return {
     lat: position.coords.latitude,
     lng: position.coords.longitude,
     label,
-    approximate: false,
+    // A rough fix (more than 1 km out) is marked, so checkout asks to confirm the address.
+    approximate: accuracy > 1000,
   };
 }
 

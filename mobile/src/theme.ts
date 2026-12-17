@@ -89,3 +89,8 @@ export const shadow = {
 };
 
 export const formatTZS = (n: number) => 'TSh ' + Math.round(n).toLocaleString('en-US');
+
+/** The floating tab bar: its gap from the bottom edge and its height. */
+export const TAB_BAR = { bottom: 10, height: 66 };
+/** Space a screen keeps free at the bottom so nothing sits under the floating tab bar. */
+export const TAB_BAR_CLEARANCE = TAB_BAR.bottom + TAB_BAR.height + 8;

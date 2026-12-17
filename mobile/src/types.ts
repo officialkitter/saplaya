@@ -14,6 +14,8 @@ export type Product = {
   farm_distance_km?: number | null;
   stock: number;
   image_url: string | null;
+  /** Author and licence of a photo taken from an open photo library. */
+  image_credit?: { source: string; title: string | null; author: string | null; license: string; license_url: string | null; page_url: string } | null;
   harvested_at: string;
   /** The drawer this listing sits in (family, options, packs, minimum order), when configured. */
   variant?: ProductVariant;

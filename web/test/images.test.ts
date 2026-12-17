@@ -1,20 +1,22 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { generatedProductPhotoUrl, productPhotoUrl } from '../src/lib/images';
+import * as images from '../src/lib/images';
+import { prefersLowData } from '../src/lib/low-data';
 
-test('products without uploaded images get matching high-resolution photos', () => {
-  const image = new URL(productPhotoUrl('Roma Tomatoes', 480));
-  assert.match(image.pathname, /photo-1592924357228-91a4daadcfea/);
-  assert.equal(image.searchParams.get('w'), '480');
-});
-
-test('unknown products get a general market photo rather than an empty image', () => {
-  assert.match(productPhotoUrl('Unknown pantry item'), /photo-1542838132-92c53300491e/);
+test('products never fall back to a stock photo that could show a different product', () => {
+  assert.equal('productPhotoUrl' in images, false);
 });
 
 test('missing images have a guaranteed white-background generated fallback', () => {
-  const generated = generatedProductPhotoUrl('Mango', 800);
+  const generated = images.generatedProductPhotoUrl('Mango', 800);
   assert.match(generated, /^data:image\/svg\+xml/);
   assert.match(decodeURIComponent(generated), /fill="#ffffff"/);
   assert.match(decodeURIComponent(generated), /Mango/);
+});
+
+test('photos get lighter when the browser saves data or the connection is slow', () => {
+  assert.equal(prefersLowData(undefined), false);
+  assert.equal(prefersLowData({ saveData: true }), true);
+  assert.equal(prefersLowData({ effectiveType: '3g' }), true);
+  assert.equal(prefersLowData({ effectiveType: '4g' }), false);
 });

@@ -15,7 +15,7 @@ import CheckoutScreen from '../screens/CheckoutScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
 import AssistantScreen from '../screens/AssistantScreen';
 import CartTabIcon from '../components/CartTabIcon';
-import { colors, glassElevated, volumeTheme } from '../theme';
+import { colors, glassElevated, TAB_BAR, volumeTheme } from '../theme';
 import { useStore } from '../store/StoreContext';
 
 const Tab = createBottomTabNavigator();
@@ -79,8 +79,8 @@ function Tabs() {
           position: 'absolute',
           left: 10,
           right: 10,
-          bottom: 10,
-          height: 66,
+          bottom: TAB_BAR.bottom,
+          height: TAB_BAR.height,
           paddingTop: 6,
           borderRadius: 24,
           borderTopWidth: 1,
