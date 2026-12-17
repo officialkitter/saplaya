@@ -343,12 +343,19 @@ The migration `20261216090000_product_families_and_variants.sql` added the table
 - **Real photos only.** Shoppers no longer see stock "look-alike" photos. A product shows its own photo; an option with no photo borrows a sibling's photo (same colour first); with nothing at all, a plain white tile with the product name is shown.
 - **Admin > Product photos** (catalog.manage) lists every approved option as Good, Small, Background or Missing.
   - **Clean N photos** copies each photo, trims it, puts it on a white background when the background is already plain and light, and saves 400 / 800 / 1200 px WebP copies in the `catalog-product-images` bucket (`catalog/clean/...`). Busy or dark backgrounds are not repainted, because that would damage the product; they stay flagged as Background so admin can replace them.
-  - **Find a better photo** searches openly licensed photos (Wikimedia Commons and Openverse, commercial use and changes allowed: CC0, public domain, CC BY, CC BY-SA). Claude ranks the results when `ANTHROPIC_API_KEY` is set (`PHOTO_FINDER_MODEL` overrides the model); otherwise they are ranked by size and background. Nothing changes until admin presses **Use this photo**.
+  - **Choose from gallery** / **Take photo** on each card adds the admin's own photo from the phone or computer. This is the main way to add photos.
+  - **Search online** (only when admin asks for it) searches openly licensed photos (Wikimedia Commons and Openverse, commercial use and changes allowed: CC0, public domain, CC BY, CC BY-SA). Claude ranks the results when `ANTHROPIC_API_KEY` is set (`PHOTO_FINDER_MODEL` overrides the model); otherwise they are ranked by size and background. Nothing changes until admin presses **Use this photo**.
   - **Undo** puts back the photo the option had before (`image_original_url`).
   - Photos credited to their author show a credit line with licence links on the product page (website and app), as those licences require.
-- Uploads in Catalog and Products are cleaned the same way automatically. iPhone HEIC files are refused with a message (set Camera > Formats to Most Compatible).
+- **Adding photos from a phone:** every photo field has **Choose from gallery** (photo library or files) and **Take photo** (camera). Before upload the browser turns the photo upright, makes it at most 2000 px and saves it as JPEG, so large phone photos (5–12 MB) upload quickly and iPhone HEIC photos work wherever the browser can open them. The server then cleans it as above.
 - **Low data:** the website sends smaller, lighter photos when the phone has Data Saver on or a slow connection; the app loads the 400 px copy in lists and 800 px on the product page.
 - Admin still decides: changing a photo by hand works as before, and the cleaner never replaces a photo on its own.
+
+## English product names
+
+- Shoppers see English only. Option names follow one pattern: `Product - detail` (for example `Avocado - Grade A`, `Bell pepper - Red`).
+- A family's Swahili name (`local_name`, shown in admin as "Other name for search") is never displayed; it only helps people who type it (for example *ndizi*) find the product.
+- Renaming a catalog option renames its farm listings too, and past orders show the new name (order lines look the name up from the product).
 
 ## Location on devices that could not share it
 

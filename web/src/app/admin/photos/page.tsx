@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ImageOff, RefreshCw, Search, Sparkles, Undo2, Wand2 } from 'lucide-react';
+import { ImageOff, RefreshCw, Search, Undo2, Wand2 } from 'lucide-react';
 import { Guarded, PageHeader, Panel } from '@/components/admin/Guard';
 import { PhotoFinder } from '@/components/admin/PhotoFinder';
+import { PhotoPicker } from '@/components/admin/PhotoPicker';
+import { uploadProductPhoto } from '@/lib/photo-upload';
 import { Button } from '@/components/ui/Button';
 import { SmartImage } from '@/components/ui/SmartImage';
 import { fetchAdmin } from '@/lib/supabase';
@@ -55,6 +57,7 @@ function ProductPhotos() {
   const [filter, setFilter] = useState<Status | 'all'>('all');
   const [finding, setFinding] = useState<AuditItem | null>(null);
   const [cleaning, setCleaning] = useState<{ done: number; failed: number; remaining: number } | null>(null);
+  const [uploading, setUploading] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -104,6 +107,21 @@ function ProductPhotos() {
     }
   };
 
+  /** The admin's own photo from the gallery or camera: cleaned on the server, then saved on the option. */
+  const upload = async (item: AuditItem, file: File) => {
+    setUploading(item.id);
+    try {
+      const photo = await uploadProductPhoto(file);
+      await fetchAdmin(`/admin/photos/catalog/${item.id}`, { method: 'PUT', body: JSON.stringify({ image_url: photo.url }) });
+      push(photo.cleaned ? `New photo saved for ${item.name}.` : `New photo saved for ${item.name}. It could not be cleaned automatically.`);
+      void load();
+    } catch (error) {
+      push(userFacingMessage(error, 'Could not upload this photo. Check the connection and try again.'), 'bad');
+    } finally {
+      setUploading(null);
+    }
+  };
+
   const revert = async (item: AuditItem) => {
     try {
       await fetchAdmin(`/admin/photos/catalog/${item.id}/revert`, { method: 'POST' });
@@ -133,9 +151,9 @@ function ProductPhotos() {
 
       <Panel className="mb-5">
         <p className="text-sm text-ink-soft">
-          <strong className="text-ink">Clean</strong> turns plain backgrounds white, trims empty space, centres the product and saves small, medium and large copies
-          (about 15 KB for lists and slow data). Busy backgrounds (a stall, a tree, a hand) are left as they are: use <strong className="text-ink">Find a better photo</strong> for those.
-          Every change can be undone.{ai ? ' Photo suggestions are checked by AI for the right product on white.' : ''}
+          <strong className="text-ink">Add your own photo</strong> from the phone gallery or camera: it is made smaller, the background is turned white when it is plain,
+          and small, medium and large copies are saved for fast loading. <strong className="text-ink">Search online</strong> is there when you want help finding a free-to-use photo
+          {ai ? ' (suggestions are checked by AI for the right product)' : ''}. <strong className="text-ink">Clean</strong> tidies photos added earlier. Every change can be undone.
         </p>
       </Panel>
 
@@ -168,9 +186,8 @@ function ProductPhotos() {
                 </p>
                 {item.credit && <a href={item.credit.page_url} target="_blank" rel="noopener noreferrer nofollow" className="truncate text-xs text-ink-soft underline">{item.credit.license} · {item.credit.author ?? item.credit.source}</a>}
                 <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
-                  <Button size="sm" variant={item.status === 'good' ? 'ghost' : 'soft'} icon={item.status === 'good' ? <Search size={14} /> : <Sparkles size={14} />} onClick={() => setFinding(item)}>
-                    {item.status === 'good' ? 'Find another' : 'Find a better photo'}
-                  </Button>
+                  <PhotoPicker size="sm" onFile={(file) => void upload(item, file)} busy={uploading === item.id} hasPhoto={Boolean(item.image_url)} />
+                  <Button size="sm" variant="ghost" icon={<Search size={14} />} disabled={uploading === item.id} onClick={() => setFinding(item)}>Search online</Button>
                   {item.can_revert && <Button size="sm" variant="ghost" icon={<Undo2 size={14} />} onClick={() => void revert(item)}>Undo</Button>}
                 </div>
               </div>

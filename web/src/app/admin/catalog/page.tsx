@@ -2,7 +2,7 @@
 
 import { userFacingMessage } from '@/lib/user-facing-error';
 import Image from 'next/image';
-import { Check, ImagePlus, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Guarded, PageHeader, Panel } from '@/components/admin/Guard';
 import { VariantEditor, type VariantFields } from '@/components/admin/VariantEditor';
@@ -12,7 +12,9 @@ import { Field, Input } from '@/components/ui/Fields';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 import { Modal } from '@/components/ui/Modal';
 import { SmartImage } from '@/components/ui/SmartImage';
-import { fetchAdmin, getSupabase } from '@/lib/supabase';
+import { fetchAdmin } from '@/lib/supabase';
+import { uploadProductPhoto } from '@/lib/photo-upload';
+import { PhotoPicker } from '@/components/admin/PhotoPicker';
 import { localDateTime } from '@/lib/format';
 import { useGlobalMarket } from '@/lib/global-market';
 import { useMe, useToast } from '@/lib/store';
@@ -138,35 +140,15 @@ function SharedCatalog() {
     setForm({ ...blankForm });
   };
 
-  const uploadPhoto = async (file: File | undefined) => {
-    if (!file || !form) return;
-    if (!file.type.startsWith('image/')) {
-      push('Choose an image file.', 'bad');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      push('Choose an image smaller than 10 MB.', 'bad');
-      return;
-    }
+  const uploadPhoto = async (file: File) => {
+    if (!form) return;
     setUploadingPhoto(true);
     try {
-      // HEIC (iPhone) photos do not show in Chrome or on Android, so they are not accepted.
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-        push('Choose a JPG, PNG or WebP photo. On iPhone, set Camera > Formats to Most Compatible.', 'bad');
-        return;
-      }
-      const signed = await fetchAdmin<{ path: string; token: string; public_url: string }>('/admin/catalog-photo-upload', {
-        method: 'POST',
-        body: JSON.stringify({ content_type: file.type }),
-      });
-      const { error } = await getSupabase().storage.from('catalog-product-images')
-        .uploadToSignedUrl(signed.path, signed.token, file, { contentType: file.type, upsert: false });
-      if (error) throw error;
-      const photo = await preparedPhoto(signed.public_url);
+      const photo = await uploadProductPhoto(file);
       setForm((current) => current ? { ...current, image_url: photo.url } : current);
       push(photo.cleaned ? 'Product photo added on a clean white background.' : 'Product photo added. It could not be cleaned automatically.');
     } catch (error) {
-      push(userFacingMessage(error, 'Could not upload this photo.'), 'bad');
+      push(userFacingMessage(error, 'Could not upload this photo. Check the connection and try again.'), 'bad');
     } finally {
       setUploadingPhoto(false);
     }
@@ -448,24 +430,10 @@ function SharedCatalog() {
                 {form.image_url && (
                   <Image src={form.image_url} alt={`${form.name || 'Product'} preview`} width={80} height={80} unoptimized className="h-20 w-20 rounded-xl object-cover" />
                 )}
-                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-leaf-soft px-4 py-2 font-bold text-leaf-deep hover:bg-leaf-soft/80">
-                  <ImagePlus size={18} />
-                  <span>{uploadingPhoto ? 'Adding photo…' : form.image_url ? 'Change photo' : 'Add photo'}</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    capture="environment"
-                    className="sr-only"
-                    disabled={uploadingPhoto}
-                    onChange={(event) => {
-                      void uploadPhoto(event.currentTarget.files?.[0]);
-                      event.currentTarget.value = '';
-                    }}
-                  />
-                </label>
+                <PhotoPicker onFile={(file) => void uploadPhoto(file)} busy={uploadingPhoto} hasPhoto={Boolean(form.image_url)} />
                 {form.image_url && <Button variant="ghost" onClick={() => setForm({ ...form, image_url: null })}>Remove photo</Button>}
               </div>
-              <p className="mt-2 text-xs text-ink-mute">JPG, PNG, WebP or HEIC · up to 5 MB. On supported phones this opens the camera or photo library.</p>
+              <p className="mt-2 text-xs text-ink-mute">Pick a photo from the gallery or take one. Large phone photos are made smaller before upload, and the background is cleaned to white when it is plain.</p>
             </div>
             <label className="flex items-start gap-3 rounded-2xl bg-leaf-soft p-4 text-sm font-semibold text-leaf-deep">
               <input type="checkbox" checked={form.price_approved} onChange={(event) => setForm({ ...form, price_approved: event.target.checked })} className="mt-0.5 accent-leaf" />
@@ -502,16 +470,7 @@ function SharedCatalog() {
     </>
   );
 }
-
-/** Cleans an uploaded photo on the server (white background, trimmed, sized); keeps the upload if that fails. */
-async function preparedPhoto(publicUrl: string): Promise<{ url: string; cleaned: boolean }> {
-  try {
-    const prepared = await fetchAdmin<{ image_url: string }>('/admin/photos/prepare', { method: 'POST', body: JSON.stringify({ image_url: publicUrl }) });
-    return { url: prepared.image_url, cleaned: true };
-  } catch {
-    return { url: publicUrl, cleaned: false };
-  }
-}
+
 
 export default function CatalogPage() {
   return (

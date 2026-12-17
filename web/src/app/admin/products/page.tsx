@@ -2,7 +2,7 @@
 
 import { userFacingMessage } from '@/lib/user-facing-error';
 import { motion } from 'framer-motion';
-import { EyeOff, GitMerge, ImagePlus, PackagePlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { EyeOff, GitMerge, PackagePlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Guarded, PageHeader } from '@/components/admin/Guard';
 import { RestockModal } from '@/components/admin/RestockModal';
@@ -16,7 +16,9 @@ import { cn, formatNum } from '@/lib/format';
 import { useGlobalMarket } from '@/lib/global-market';
 import { can } from '@/lib/roles';
 import { isLow } from '@/lib/stats';
-import { fetchAdmin, getSupabase } from '@/lib/supabase';
+import { fetchAdmin } from '@/lib/supabase';
+import { uploadProductPhoto } from '@/lib/photo-upload';
+import { PhotoPicker } from '@/components/admin/PhotoPicker';
 import { useDB, useScope, useToast } from '@/lib/store';
 import type { Product, Supplier } from '@/lib/types';
 import { tierPrices } from '@/lib/volume';
@@ -239,31 +241,14 @@ function Products() {
   }
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  async function uploadProductPhoto(file: File | undefined) {
-    if (!file) return;
-    // HEIC (iPhone) photos do not show in Chrome or on Android, so they are not accepted.
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      push('Choose a JPG, PNG or WebP photo. On iPhone, set Camera > Formats to Most Compatible.', 'bad');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      push('Choose a product photo smaller than 5 MB.', 'bad');
-      return;
-    }
+  async function addProductPhoto(file: File) {
     setUploadingProductPhoto(true);
     try {
-      const signed = await fetchAdmin<{ path: string; token: string; public_url: string }>('/admin/catalog-photo-upload', {
-        method: 'POST',
-        body: JSON.stringify({ content_type: file.type }),
-      });
-      const { error } = await getSupabase().storage.from('catalog-product-images')
-        .uploadToSignedUrl(signed.path, signed.token, file, { contentType: file.type, upsert: false });
-      if (error) throw error;
-      const photo = await preparedPhoto(signed.public_url);
+      const photo = await uploadProductPhoto(file);
       setForm((current) => ({ ...current, image: photo.url }));
       push(photo.cleaned ? 'Product photo uploaded on a clean white background.' : 'Product photo uploaded. It could not be cleaned automatically.');
     } catch (error) {
-      push(userFacingMessage(error, 'Could not upload this product photo.'), 'bad');
+      push(userFacingMessage(error, 'Could not upload this product photo. Check the connection and try again.'), 'bad');
     } finally {
       setUploadingProductPhoto(false);
     }
@@ -581,32 +566,18 @@ function Products() {
           </div>
           {editing === 'new' && <Field label="Stock you have now" hint="You can add more later with Add stock"><Input type="number" inputMode="decimal" value={form.opening} onChange={set('opening')} /></Field>}
           <div className="rounded-2xl border border-line p-4">
-            <Field label="Product photo (optional)" hint="Upload a JPG, PNG, WebP or HEIC photo, or paste a photo link.">
+            <Field label="Product photo (optional)" hint="Choose a photo from the gallery, take one, or paste a photo link.">
               <Input value={form.image} onChange={set('image')} placeholder="https://" />
             </Field>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-leaf-soft px-4 py-2 font-bold text-leaf-deep hover:bg-[#d7ecd9]">
-                <ImagePlus size={18} />
-                <span>{uploadingProductPhoto ? 'Uploading…' : form.image ? 'Change photo' : 'Upload photo'}</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  capture="environment"
-                  className="sr-only"
-                  disabled={uploadingProductPhoto}
-                  onChange={(event) => {
-                    void uploadProductPhoto(event.currentTarget.files?.[0]);
-                    event.currentTarget.value = '';
-                  }}
-                />
-              </label>
+              <PhotoPicker onFile={(file) => void addProductPhoto(file)} busy={uploadingProductPhoto} hasPhoto={Boolean(form.image)} />
               {form.image && (
                 <Button variant="ghost" disabled={uploadingProductPhoto} onClick={() => setForm((current) => ({ ...current, image: '' }))}>
                   Remove photo
                 </Button>
               )}
             </div>
-            <p className="mt-2 text-xs text-ink-mute">Maximum 5 MB. On supported phones this opens the camera or photo library.</p>
+            <p className="mt-2 text-xs text-ink-mute">Large phone photos are made smaller before upload, and the background is cleaned to white when it is plain.</p>
           </div>
           <label className="flex cursor-pointer items-center gap-3 rounded-2xl bg-milk p-4">
             <input type="checkbox" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} className="h-6 w-6 accent-[#2E7D32]" />
@@ -661,15 +632,6 @@ function Products() {
 }
 
 
-/** Cleans an uploaded photo on the server (white background, trimmed, sized); keeps the upload if that fails. */
-async function preparedPhoto(publicUrl: string): Promise<{ url: string; cleaned: boolean }> {
-  try {
-    const prepared = await fetchAdmin<{ image_url: string }>('/admin/photos/prepare', { method: 'POST', body: JSON.stringify({ image_url: publicUrl }) });
-    return { url: prepared.image_url, cleaned: true };
-  } catch {
-    return { url: publicUrl, cleaned: false };
-  }
-}
 export default function ProductsPage() {
   return (
     <Guarded perm="products.view">

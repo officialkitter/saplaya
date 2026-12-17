@@ -256,14 +256,14 @@ export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
         <Field label="Product family" hint="Groups the options shoppers compare, for example Apple / Tufaha.">
           <Select value={familyId} onChange={(event) => setFamilyId(event.target.value)}>
             <option value="">No family (sold on its own)</option>
-            {families.map((family) => <option key={family.id} value={family.id}>{family.local_name ? `${family.name} / ${family.local_name}` : family.name}</option>)}
+            {families.map((family) => <option key={family.id} value={family.id}>{family.name}</option>)}
             <option value={NEW_FAMILY}>New family…</option>
           </Select>
         </Field>
         {familyId === NEW_FAMILY && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Family name (English)"><Input value={newFamily.name} onChange={(event) => setNewFamily({ ...newFamily, name: event.target.value })} placeholder="Apple" /></Field>
-            <Field label="Local name"><Input value={newFamily.local_name} onChange={(event) => setNewFamily({ ...newFamily, local_name: event.target.value })} placeholder="Tufaha" /></Field>
+            <Field label="Other name for search (optional)" hint="Never shown to shoppers. Helps people who type it, e.g. Tufaha, find Apple."><Input value={newFamily.local_name} onChange={(event) => setNewFamily({ ...newFamily, local_name: event.target.value })} placeholder="Tufaha" /></Field>
           </div>
         )}
 
