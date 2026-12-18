@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { checkPhoto, cleanPhoto, licenseAllowed, photoSizeUrl, heuristicScore, titleLooksOff } from '../src/photos.js';
+import { checkPhoto, cleanPhoto, photoFit, licenseAllowed, photoSizeUrl, heuristicScore, titleLooksOff } from '../src/photos.js';
 import { combineScores, rankWithClaude, type RankedCandidate } from '../src/photo-routes.js';
 
 /** A red "tomato" on a plain grey studio background. */
@@ -80,4 +80,33 @@ test('Claude verdicts are read from the JSON answer, and a bad answer is ignored
   assert.equal(verdicts?.get(1)?.same_product, true);
   assert.equal(verdicts?.get(0)?.score, 10);
   assert.equal(await rankWithClaude(answer('not json'), 'model', 'Apple', photos), null);
+});
+
+test('photos with their own background fill the card; photos on white stay whole; staff choice wins', () => {
+  assert.equal(photoFit({ white_border: 20 }), 'fill');
+  assert.equal(photoFit({ white_border: 96 }), 'white');
+  assert.equal(photoFit(null), 'white');
+  assert.equal(photoFit({ white_border: 96 }, 'fill'), 'fill');
+  assert.equal(photoFit({ white_border: 20 }, 'white'), 'white');
+});
+
+test('a rectangle photo padded onto white is found and fills the card; a cut-out on white stays whole', async () => {
+  // A 900 x 500 green-backed photo centred on a white 1000 x 1000 square.
+  const inner = await sharp({ create: { width: 900, height: 500, channels: 3, background: '#4E7D3A' } }).png().toBuffer();
+  const padded = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: '#ffffff' } })
+    .composite([{ input: inner, left: 50, top: 250 }]).jpeg().toBuffer();
+  const boxed = await checkPhoto(padded);
+  assert.equal(boxed.white_border, 100);
+  assert.ok(boxed.content && Math.abs(boxed.content.x - 0.05) < 0.02 && Math.abs(boxed.content.y - 0.25) < 0.02);
+  assert.ok(boxed.content && Math.abs(boxed.content.w - 0.9) < 0.02 && Math.abs(boxed.content.h - 0.5) < 0.02);
+  assert.equal(photoFit(boxed), 'fill');
+
+  const cutout = await checkPhoto(await studioPhoto('#ffffff'));
+  assert.ok(cutout.content && cutout.content.white > 50);
+  assert.equal(photoFit(cutout), 'white');
+});
+
+test('a light photo band padded top and bottom still fills; a small cut-out stays on white', () => {
+  assert.equal(photoFit({ white_border: 79, content: { x: 0, y: 0.1, w: 1, h: 0.8, white: 75 } }), 'fill');
+  assert.equal(photoFit({ white_border: 100, content: { x: 0.3, y: 0.4, w: 0.38, h: 0.17, white: 88 } }), 'white');
 });

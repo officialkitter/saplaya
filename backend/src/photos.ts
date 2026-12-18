@@ -27,7 +27,53 @@ export type PhotoCheck = {
   white_border: number;
   /** Share of the outer edge close to its typical colour, 0 to 100: a plain background scores high. */
   uniform_border: number;
+  /**
+   * Where the picture sits inside any white padding, as shares of the width and height (0 to 1),
+   * and how white the picture's own edge is (0 to 100). A rectangle photo padded onto a white
+   * square has a small box and a dark edge; a cut-out on white has a mostly white edge.
+   */
+  content?: PhotoBox | null;
 };
+
+export type PhotoBox = { x: number; y: number; w: number; h: number; white: number };
+
+export type PhotoFitChoice = 'auto' | 'fill' | 'white';
+export type PhotoFit = 'fill' | 'white';
+
+/** White edge below this share means the photo carries its own background (as in the audit). */
+const WHITE_PHOTO_BORDER = 85;
+/** A picture whose own edge is less white than this is a photo with a background, not a cut-out. */
+const WHITE_CONTENT_EDGE = 50;
+
+/**
+ * How a photo sits on the shop card. A staff choice wins. Otherwise a photo with its own
+ * background fills the card (no small box floating on white); a photo on white stays whole.
+ * Unmeasured photos stay on white, as before.
+ */
+export function photoFit(check: Pick<PhotoCheck, 'white_border' | 'content'> | null | undefined, choice: PhotoFitChoice = 'auto'): PhotoFit {
+  if (choice !== 'auto') return choice;
+  const box = check?.content;
+  if (box) {
+    // A photo padded into a band (edge to edge one way, not the other) is a photo, not a cut-out.
+    const band = (box.w >= 0.99 || box.h >= 0.99) && Math.min(box.w, box.h) < 0.95;
+    return box.white < WHITE_CONTENT_EDGE || (band && box.white < 80) ? 'fill' : 'white';
+  }
+  return check && check.white_border < WHITE_PHOTO_BORDER ? 'fill' : 'white';
+}
+
+/** The picture inside white padding (shares of the photo) and the photo's width / height, for filling cards. */
+export type PhotoFrame = { x: number; y: number; w: number; h: number; ratio: number };
+
+/**
+ * The box to zoom into: for a padded photo that fills the card, the picture without its padding;
+ * for a small cut-out on white, the product, so it fills the photo area. None when not needed.
+ */
+export function photoFrame(row: { width?: number; height?: number; content?: PhotoBox | null }, fit: PhotoFit): PhotoFrame | null {
+  const box = row.content;
+  if (!box || !row.width || !row.height) return null;
+  if (fit === 'fill' ? box.w >= 0.97 && box.h >= 0.97 : Math.max(box.w, box.h) >= 0.85) return null;
+  return { x: box.x, y: box.y, w: box.w, h: box.h, ratio: Math.round((row.width / row.height) * 1000) / 1000 };
+}
 
 type Rgb = [number, number, number];
 
@@ -66,6 +112,38 @@ function borderStats(data: Uint8Array | Buffer, width: number, height: number) {
   return { median, white: white / offsets.length, uniform: uniform / offsets.length, ceiling };
 }
 
+/**
+ * The box holding the picture inside plain white padding (rows and columns with almost no
+ * non-white pixels are padding), and how white the picture's own edge is.
+ */
+export function contentBox(data: Uint8Array | Buffer, width: number, height: number): PhotoBox | null {
+  const ink = (p: number) => data[p * 3] <= 230 || data[p * 3 + 1] <= 230 || data[p * 3 + 2] <= 230;
+  const rows = new Array<number>(height).fill(0);
+  const cols = new Array<number>(width).fill(0);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (ink(y * width + x)) { rows[y]++; cols[x]++; }
+    }
+  }
+  const rowMin = Math.max(2, Math.round(width * 0.01));
+  const colMin = Math.max(2, Math.round(height * 0.01));
+  const top = rows.findIndex((count) => count >= rowMin);
+  const left = cols.findIndex((count) => count >= colMin);
+  if (top < 0 || left < 0) return null;
+  let bottom = height - 1; while (bottom > top && rows[bottom] < rowMin) bottom--;
+  let right = width - 1; while (right > left && cols[right] < colMin) right--;
+  let white = 0, total = 0;
+  const count = (x: number, y: number) => { total++; if (!ink(y * width + x)) white++; };
+  for (let x = left; x <= right; x++) { count(x, top); count(x, bottom); }
+  for (let y = top + 1; y < bottom; y++) { count(left, y); count(right, y); }
+  const share = (value: number) => Math.round(value * 1000) / 1000;
+  return {
+    x: share(left / width), y: share(top / height),
+    w: share((right - left + 1) / width), h: share((bottom - top + 1) / height),
+    white: Math.round((white / Math.max(1, total)) * 100),
+  };
+}
+
 async function orientedSize(input: Buffer) {
   const meta = await sharp(input, { failOn: 'error' }).metadata();
   if (!meta.width || !meta.height) throw new PhotoError('This file is not a readable photo.');
@@ -79,7 +157,10 @@ export async function checkPhoto(input: Buffer): Promise<PhotoCheck> {
   const { data, info } = await sharp(input, { failOn: 'error' }).rotate().flatten({ background: '#ffffff' })
     .resize(240, 240, { fit: 'inside' }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const stats = borderStats(data, info.width, info.height);
-  return { width, height, white_border: Math.round(stats.white * 100), uniform_border: Math.round(stats.uniform * 100) };
+  return {
+    width, height, white_border: Math.round(stats.white * 100), uniform_border: Math.round(stats.uniform * 100),
+    content: contentBox(data, info.width, info.height),
+  };
 }
 
 /**

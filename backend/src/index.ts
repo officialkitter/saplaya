@@ -51,6 +51,7 @@ import { publicErrorMessage } from './middleware.js';
 import { createMeRouter } from './me.js';
 import { createProductFeedbackRouter } from './product-feedback.js';
 import { createPhotoRouter } from './photo-routes.js';
+import { photoFit, photoFrame, type PhotoBox, type PhotoFit, type PhotoFitChoice, type PhotoFrame } from './photos.js';
 import { createListsRouter } from './lists.js';
 import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
@@ -992,6 +993,7 @@ async function optionalSupabaseUser(req: AuthedRequest, _res: Response, next: Ne
 
 // Product photos: clean-up, checks and the open-licence photo finder (catalog staff only).
 app.use(createPhotoRouter({
+  onPhotosChanged: () => { photoExtrasAt = 0; },
   db,
   requireCatalog: requirePerm('catalog.manage') as unknown as express.RequestHandler,
   anthropic: process.env.ANTHROPIC_API_KEY ? new Anthropic() : null,
@@ -1529,15 +1531,31 @@ type PhotoCredit = { source: string; title: string | null; author: string | null
 let familyPhotos = new Map<string, { color: string | null; image_url: string }[]>();
 /** Credits for photos taken from open libraries, by photo address. */
 let photoCredits = new Map<string, PhotoCredit>();
+/** How each photo sits on the card ('fill' edge to edge, or 'white'), by photo address. */
+let photoFits = new Map<string, { fit: PhotoFit; box: PhotoFrame | null }>();
+
 let photoExtrasAt = 0;
 
 async function loadPhotoExtras() {
   if (Date.now() - photoExtrasAt < 5 * 60_000) return;
   photoExtrasAt = Date.now();
-  const [options, credits] = await Promise.all([
+  const [options, credits, checks, choices] = await Promise.all([
     db.from('catalog_products').select('family_id, color, image_url').eq('price_approved', true).not('image_url', 'is', null).not('family_id', 'is', null),
     db.from('photo_credits').select('image_url, source, title, author, license, license_url, page_url'),
+    db.from('photo_checks').select('image_url, width, height, white_border, content'),
+    db.from('photo_display').select('image_url, fit'),
   ]);
+  if (checks.error || choices.error) console.error('Could not load photo fits:', (checks.error ?? choices.error)!.message);
+  else {
+    const chosen = new Map((choices.data ?? []).map((row) => [row.image_url as string, row.fit as PhotoFitChoice]));
+    const next = new Map<string, { fit: PhotoFit; box: PhotoFrame | null }>();
+    for (const row of checks.data ?? []) {
+      const fit = photoFit(row as { white_border: number; content: PhotoBox | null }, chosen.get(row.image_url as string));
+      next.set(row.image_url as string, { fit, box: photoFrame(row as { width: number; height: number; content: PhotoBox | null }, fit) });
+    }
+    for (const [url, fit] of chosen) if (!next.has(url)) next.set(url, { fit: photoFit(null, fit), box: null });
+    photoFits = next;
+  }
   if (options.error) console.error('Could not load family photos:', options.error.message);
   else {
     const next = new Map<string, { color: string | null; image_url: string }[]>();
@@ -1613,6 +1631,16 @@ function packagePrices(product: Record<string, any>, rates: PackagePercentages) 
   return { classic: at('classic'), premium: at('premium') };
 }
 
+/**
+ * image_fit, and image_frame when the card should zoom: the picture inside its padding (fill)
+ * or a small product on white (white).
+ */
+function photoDisplay(url: string | null | undefined) {
+  const display = url ? photoFits.get(url) : undefined;
+  if (!display) return { image_fit: 'white' as const };
+  return { image_fit: display.fit, ...(display.box ? { image_frame: display.box } : {}) };
+}
+
 function storefrontItem(product: Record<string, any>, distance: number | null, variant: ReturnType<typeof publicVariant>, rates: PackagePercentages = packageRates?.value ?? DEFAULT_PACKAGE_PERCENTAGES) {
   return {
     id: product.id,
@@ -1628,6 +1656,8 @@ function storefrontItem(product: Record<string, any>, distance: number | null, v
     image_url: product.image_url ?? familyPhotoFor(variant),
     /** Who made the photo and its licence, when it came from an open photo library. */
     image_credit: photoCredits.get(product.image_url ?? familyPhotoFor(variant) ?? '') ?? null,
+    /** 'fill': the photo has its own background and covers the card. 'white': the whole product on white. */
+    ...photoDisplay(product.image_url ?? familyPhotoFor(variant)),
     harvested_at: product.harvested_at,
     updated_at: product.updated_at,
     farm_distance_km: distance === null ? null : Number(distance.toFixed(2)),

@@ -6,14 +6,45 @@ import { useEffect, useState } from 'react';
 import { cn } from '@/lib/format';
 import { generatedProductPhotoUrl } from '@/lib/images';
 import { useLowData } from '@/lib/low-data';
+import type { PhotoFrame } from '@/lib/storefront-contract';
+
+/** Filled photos lose a hair at each edge, so stray borders and scan lines never show. */
+export function trimmedFrame<T extends { x: number; y: number; w: number; h: number }>(frame: T, mode: 'cover' | 'contain'): T {
+  if (mode !== 'cover') return frame;
+  return { ...frame, x: frame.x + frame.w * 0.02, y: frame.y + frame.h * 0.02, w: frame.w * 0.96, h: frame.h * 0.96 };
+}
+
+/**
+ * Places the photo so its picture box (inside any white padding) covers or fits the tile.
+ * Uses container units, so it follows the tile's own size on every screen.
+ */
+export function framedStyle(box: PhotoFrame, mode: 'cover' | 'contain'): React.CSSProperties {
+  const frame = trimmedFrame(box, mode);
+  const across = `calc(100cqw / ${frame.w})`;
+  const down = `calc(100cqh * ${frame.ratio} / ${frame.h})`;
+  const width = `${mode === 'cover' ? 'max' : 'min'}(${across}, ${down})`;
+  return {
+    width,
+    height: `calc(${width} / ${frame.ratio})`,
+    maxWidth: 'none',
+    left: `calc(50cqw - ${width} * ${frame.x + frame.w / 2})`,
+    top: `calc(50cqh - ${width} * ${(frame.y + frame.h / 2) / frame.ratio})`,
+    right: 'auto',
+    bottom: 'auto',
+  };
+}
 
 /**
  * The product's own photo on white; when it is missing or fails, a clean white tile with the name.
  * Never a stock photo that could show a different product. Lighter on slow or data-saving connections.
  */
 export function SmartImage({
-  src, alt, label, className, imgClassName, sizes = '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 320px', priority = false,
-}: { src?: string; alt: string; /** Name written on the tile when there is no photo (defaults to alt). */ label?: string; className?: string; imgClassName?: string; sizes?: string; priority?: boolean }) {
+  src, alt, label, className, imgClassName, sizes = '(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 320px', priority = false, frame, frameMode = 'contain',
+}: {
+  src?: string; alt: string; /** Name written on the tile when there is no photo (defaults to alt). */ label?: string; className?: string; imgClassName?: string; sizes?: string; priority?: boolean;
+  /** Zoom to this box of the photo: 'cover' fills the tile with it, 'contain' fits it whole. */
+  frame?: PhotoFrame | null; frameMode?: 'cover' | 'contain';
+}) {
   const [fallbackFailed, setFallbackFailed] = useState(!src);
   const [loaded, setLoaded] = useState(false);
   const lowData = useLowData();
@@ -43,7 +74,7 @@ export function SmartImage({
     );
   }
   return (
-    <div className={cn(isAbsolutelyPositioned ? 'overflow-hidden bg-white' : 'relative overflow-hidden bg-white', className)}>
+    <div className={cn(isAbsolutelyPositioned ? 'overflow-hidden bg-white' : 'relative overflow-hidden bg-white', className)} style={frame ? { containerType: 'size' } : undefined}>
       {!loaded && (
         <div aria-hidden className="absolute inset-0 grid place-items-center bg-white">
           <Sprout aria-hidden className="h-[40%] max-h-12 w-[40%] max-w-12 text-leaf/40" />
@@ -59,6 +90,7 @@ export function SmartImage({
         referrerPolicy="no-referrer"
         onLoad={() => setLoaded(true)}
         onError={() => setFallbackFailed(true)}
+        style={frame ? framedStyle(frame, frameMode) : undefined}
         className={cn('h-full w-full object-contain transition-opacity duration-200', loaded ? 'opacity-100' : 'opacity-0', imgClassName)}
       />
     </div>

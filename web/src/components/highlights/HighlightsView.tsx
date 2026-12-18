@@ -83,7 +83,7 @@ function Hero({ data }: { data: HighlightsData }) {
               <div className="absolute inset-y-0 right-0 hidden w-1/2 items-center justify-center gap-3 pr-8 sm:flex" aria-hidden>
                 {slide.photos.map((photo, photoIndex) => (
                   <div key={photo.id} className={cn(styles.heroPhoto, 'relative overflow-hidden rounded-3xl bg-white shadow-xl ring-4 ring-white/70', photoIndex === 1 ? 'h-48 w-40 -translate-y-4' : 'h-40 w-32')}>
-                    <SmartImage src={photo.image_url ?? undefined} alt="" label={photo.name} className="absolute inset-0" imgClassName="object-contain p-2" sizes="160px" />
+                    <SmartImage src={photo.image_url ?? undefined} alt="" label={photo.name} className="absolute inset-0" frame={photo.image_frame} frameMode={photo.image_fit === 'fill' ? 'cover' : 'contain'} imgClassName={photo.image_fit === 'fill' ? '!object-cover' : 'object-contain p-2'} sizes="160px" />
                   </div>
                 ))}
               </div>
@@ -170,7 +170,7 @@ function ComboCard({ combo }: { combo: HighlightCombo }) {
       <div className="relative flex h-28 items-center justify-center bg-gradient-to-br from-leaf-soft via-white to-sun-soft px-3">
         {combo.lines.slice(0, 4).map((line, index) => (
           <div key={line.product.id} className="relative -ml-4 h-20 w-20 overflow-hidden rounded-2xl bg-white shadow-md ring-2 ring-white first:ml-0" style={{ zIndex: 10 - index, transform: `rotate(${(index - 1.5) * 4}deg)` }}>
-            <SmartImage src={line.product.image_url ?? undefined} alt="" label={line.product.name} className="absolute inset-0" imgClassName="object-contain p-1.5" sizes="80px" />
+            <SmartImage src={line.product.image_url ?? undefined} alt="" label={line.product.name} className="absolute inset-0" frame={line.product.image_frame} frameMode={line.product.image_fit === 'fill' ? 'cover' : 'contain'} imgClassName={line.product.image_fit === 'fill' ? '!object-cover' : 'object-contain p-1.5'} sizes="80px" />
           </div>
         ))}
         <span className="absolute right-3 top-3 rounded-full bg-leaf px-2.5 py-1 text-xs font-extrabold text-white">{combo.lines.length} items</span>

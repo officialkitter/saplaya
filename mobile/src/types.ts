@@ -15,6 +15,10 @@ export type Product = {
   stock: number;
   image_url: string | null;
   /** Author and licence of a photo taken from an open photo library. */
+  /** 'fill': the photo has its own background and covers the card. 'white' (default): whole product on white. */
+  image_fit?: 'fill' | 'white';
+  /** The picture's box inside white padding (fill), or a small product on white to zoom into. */
+  image_frame?: PhotoFrame;
   image_credit?: { source: string; title: string | null; author: string | null; license: string; license_url: string | null; page_url: string } | null;
   harvested_at: string;
   /** The drawer this listing sits in (family, options, packs, minimum order), when configured. */
@@ -64,3 +68,6 @@ export type Promo = {
 export type PackageId = 'essential' | 'classic' | 'premium';
 /** A basket line; pkg is left out for Essential packaging. */
 export type CartLine = { product: Product; qty: number; pkg?: PackageId };
+
+/** A box in a photo, as shares of its width and height, with the photo's width / height. */
+export type PhotoFrame = { x: number; y: number; w: number; h: number; ratio: number };

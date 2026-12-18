@@ -34,6 +34,9 @@ export type StorefrontCabinet = {
   price_from_unit: string;
 };
 
+/** A box in a photo, as shares of its width and height, with the photo's width / height. */
+export type PhotoFrame = { x: number; y: number; w: number; h: number; ratio: number };
+
 export type StorefrontProduct = {
   id: string;
   name: string;
@@ -48,6 +51,10 @@ export type StorefrontProduct = {
   image_url: string | null;
   /** Author and licence of a photo taken from an open photo library. */
   image_credit?: PhotoCredit | null;
+  /** 'fill': the photo has its own background and covers the card. 'white' (default): the whole product on white. */
+  image_fit?: 'fill' | 'white';
+  /** The picture's box inside white padding (fill), or a small product on white to zoom into. */
+  image_frame?: PhotoFrame;
   harvested_at: string;
   updated_at?: string;
   farm_distance_km?: number | null;

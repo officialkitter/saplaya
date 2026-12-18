@@ -207,6 +207,8 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
   const target = basketTarget(product, qty, preferredMode);
   const canAdd = target > qty;
   const soldOut = product.stock < 1;
+  /** Photos with their own background cover the card instead of floating as a small box on white. */
+  const fill = product.image_fit === 'fill' && Boolean(product.image_url);
   const grades = options.map((item) => productGrade(item)).filter((value): value is string => Boolean(value));
   const minimum = Math.max(1, product.wholesale_min_qty);
 
@@ -246,7 +248,7 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
         aria-expanded={hoverable ? undefined : open}
         className="absolute inset-0 block focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-leaf"
       >
-        {/* The whole product, on white, inside the card: never cropped or spilling past the edges. */}
+        {/* Cut-out photos: the whole product on white, never cropped. Photos with their own background fill the card. */}
         <AnimatePresence initial={false}>
           <motion.span
             key={product.image_url ?? product.id}
@@ -254,7 +256,7 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.25 }}
-            className="absolute inset-x-3 bottom-14 top-12 sm:inset-x-5 sm:bottom-16 sm:top-14"
+            className={fill ? 'absolute inset-0' : 'absolute inset-x-3 bottom-14 top-12 sm:inset-x-5 sm:bottom-16 sm:top-14'}
           >
             <SmartImage
               src={product.image_url ?? undefined}
@@ -263,10 +265,19 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
               priority={priority}
               sizes={sizes ?? '(max-width: 639px) 50vw, (max-width: 1279px) 33vw, 25vw'}
               className="absolute inset-0 h-full w-full"
-              imgClassName={`!object-contain motion-safe:transition motion-safe:duration-500 motion-safe:group-hover:scale-105 ${soldOut ? 'grayscale' : ''}`}
+              frame={product.image_frame}
+              frameMode={fill ? 'cover' : 'contain'}
+              imgClassName={`${fill ? '!object-cover [filter:saturate(1.08)_contrast(1.04)]' : '!object-contain'} motion-safe:transition motion-safe:duration-500 motion-safe:group-hover:scale-105 ${soldOut ? 'grayscale' : ''}`}
             />
           </motion.span>
         </AnimatePresence>
+        {fill && (
+          <>
+            {/* Soft shade at the top and bottom so the labels and buttons stay easy to read on any photo. */}
+            <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/25 to-transparent" />
+            <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/30 to-transparent" />
+          </>
+        )}
       </Link>
 
       {/* Icon 1, top-left: category. */}

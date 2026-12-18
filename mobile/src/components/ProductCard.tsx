@@ -41,6 +41,8 @@ export default function ProductCard({ product, index, wide, onPress }: { product
           <ProductImage
             uri={product.image_url}
             name={product.name}
+            fit={product.image_fit}
+            frame={product.image_frame}
             style={[styles.img, wide && styles.wideImage]}
             fallbackColor={tierTheme.soft}
             iconColor={tierTheme.icon}

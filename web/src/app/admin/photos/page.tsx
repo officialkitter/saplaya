@@ -9,6 +9,7 @@ import { uploadProductPhoto } from '@/lib/photo-upload';
 import { Button } from '@/components/ui/Button';
 import { SmartImage } from '@/components/ui/SmartImage';
 import { fetchAdmin } from '@/lib/supabase';
+import type { PhotoFrame } from '@/lib/storefront-contract';
 import { useToast } from '@/lib/store';
 import { userFacingMessage } from '@/lib/user-facing-error';
 
@@ -24,8 +25,18 @@ type AuditItem = {
   cleaned: boolean;
   check: { width: number; height: number; white_border: number } | null;
   credit: { source: string; author: string | null; license: string; page_url: string } | null;
+  /** How the photo sits on the shop card: the staff choice, and what shoppers see. */
+  fit_choice: FitChoice;
+  fit: 'fill' | 'white';
+  frame: PhotoFrame | null;
   status: Status;
 };
+type FitChoice = 'auto' | 'fill' | 'white';
+const FIT_CHOICES: { id: FitChoice; label: string; hint: string }[] = [
+  { id: 'auto', label: 'Auto', hint: 'Fills the card when the photo has its own background; whole on white otherwise' },
+  { id: 'fill', label: 'Fill card', hint: 'Covers the whole card, edge to edge' },
+  { id: 'white', label: 'On white', hint: 'The whole product on white, never cropped' },
+];
 
 const STATUS: Record<Status, { label: string; hint: string; tone: string }> = {
   missing: { label: 'No photo', hint: 'Shoppers see a sibling photo or a plain tile', tone: 'bg-[#FFEBEE] text-[#B71C1C]' },
@@ -122,6 +133,20 @@ function ProductPhotos() {
     }
   };
 
+  const setFit = async (item: AuditItem, fit: FitChoice) => {
+    if (!item.image_url || item.fit_choice === fit) return;
+    const previous = items;
+    const shown = fit === 'auto' ? (item.check && item.check.white_border < 85 ? 'fill' : 'white') : fit;
+    setItems((list) => list.map((entry) => (entry.image_url === item.image_url ? { ...entry, fit_choice: fit, fit: shown } : entry)));
+    try {
+      await fetchAdmin('/admin/photos/display', { method: 'PUT', body: JSON.stringify({ image_url: item.image_url, fit }) });
+      void load();
+    } catch (error) {
+      setItems(previous);
+      push(userFacingMessage(error, 'Could not save this choice.'), 'bad');
+    }
+  };
+
   const revert = async (item: AuditItem) => {
     try {
       await fetchAdmin(`/admin/photos/catalog/${item.id}/revert`, { method: 'POST' });
@@ -153,7 +178,7 @@ function ProductPhotos() {
         <p className="text-sm text-ink-soft">
           <strong className="text-ink">Add your own photo</strong> from the phone gallery or camera: it is made smaller, the background is turned white when it is plain,
           and small, medium and large copies are saved for fast loading. <strong className="text-ink">Search online</strong> is there when you want help finding a free-to-use photo
-          {ai ? ' (suggestions are checked by AI for the right product)' : ''}. <strong className="text-ink">Clean</strong> tidies photos added earlier. Every change can be undone.
+          {ai ? ' (suggestions are checked by AI for the right product)' : ''}. <strong className="text-ink">Clean</strong> tidies photos added earlier. Every change can be undone. <strong className="text-ink">Auto / Fill card / On white</strong> sets how each photo sits on the shop card: photos with their own background fill the card by themselves.
         </p>
       </Panel>
 
@@ -174,7 +199,7 @@ function ProductPhotos() {
             <div key={item.id} className="glass-surface flex flex-col overflow-hidden rounded-2xl">
               <div className="relative aspect-square bg-white">
                 {item.image_url
-                  ? <SmartImage src={item.image_url} alt={item.name} sizes="240px" className="absolute inset-0 h-full w-full" />
+                  ? <SmartImage src={item.image_url} alt={item.name} sizes="240px" className="absolute inset-0 h-full w-full" frame={item.frame} frameMode={item.fit === 'fill' ? 'cover' : 'contain'} imgClassName={item.fit === 'fill' ? '!object-cover' : 'p-3'} />
                   : <div className="grid h-full place-items-center text-ink-mute"><ImageOff size={36} aria-hidden /></div>}
                 <span className={`absolute left-2 top-2 rounded-full px-2.5 py-1 text-xs font-extrabold ${STATUS[item.status].tone}`}>{STATUS[item.status].label}</span>
               </div>
@@ -184,6 +209,23 @@ function ProductPhotos() {
                   {item.check ? `${item.check.width}×${item.check.height} · ${item.check.white_border}% white edge` : 'No photo yet'}
                   {item.cleaned ? ' · cleaned' : ''}
                 </p>
+                {item.image_url && (
+                  <div role="radiogroup" aria-label={`How the ${item.name} photo sits on the card`} className="mt-1 grid grid-cols-3 gap-1 rounded-full bg-white p-1 ring-1 ring-line">
+                    {FIT_CHOICES.map((choice) => (
+                      <button
+                        key={choice.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={item.fit_choice === choice.id}
+                        title={choice.hint}
+                        onClick={() => void setFit(item, choice.id)}
+                        className={`rounded-full px-1.5 py-1 text-[11px] font-extrabold transition ${item.fit_choice === choice.id ? 'bg-leaf text-white' : 'text-ink-soft hover:text-ink'}`}
+                      >
+                        {choice.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {item.credit && <a href={item.credit.page_url} target="_blank" rel="noopener noreferrer nofollow" className="truncate text-xs text-ink-soft underline">{item.credit.license} · {item.credit.author ?? item.credit.source}</a>}
                 <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
                   <PhotoPicker size="sm" onFile={(file) => void upload(item, file)} busy={uploading === item.id} hasPhoto={Boolean(item.image_url)} />

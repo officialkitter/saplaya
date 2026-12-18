@@ -398,6 +398,13 @@ The migration `20261216090000_product_families_and_variants.sql` added the table
 - **Avocado - Grade B (2)** was merged into **Avocado - Grade B**, and **Beetroot (2)** into **Beetroot**, with `merge_farm_products`. Stock moved to the kept listing (Avocado - Grade B: 11,010; Beetroot: 1,999), and the moves are recorded in `inventory_movements`.
 - The two duplicate catalog options are hidden (`price_approved = false`), not deleted. Neither had open orders.
 
+## Photos fill the card when they should (20 Dec 2026)
+
+- **Automatic:** each photo is measured once (`photo_checks.content`: where the picture sits inside any white padding, and how white its own edge is). A photo with its own background, including a rectangle photo padded onto a white square, now fills the shop card edge to edge, with a light colour lift and a soft shade behind the labels. Cut-outs on white stay whole on white; a very small cut-out is zoomed so the product fills the photo area. No new image files are made.
+- **By hand:** Admin > Product photos has **Auto / Fill card / On white** on every photo (`photo_display`, migration `20261220110000_photo_display_fit.sql`). Shops pick up a change at once.
+- New photos are measured when the Product photos page is opened; older ones were measured on 20 Dec 2026.
+- Web and the mobile app both follow it; the mobile app needs a new build.
+
 ## Highlights page (20 Dec 2026)
 
 Market > Highlights (before Market in the menu, web and mobile) shows self-moving rows: Recommended, Special for you, Combos, Trending, Picked for you and Budget basics, plus a budget planner.

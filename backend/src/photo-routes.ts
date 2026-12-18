@@ -5,7 +5,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import sharp from 'sharp';
 import { z } from 'zod';
 import {
-  CLEAN_PHOTO_PATTERN, PHOTO_SIZES, PhotoError, checkPhoto, cleanPhoto, downloadPhoto, heuristicScore, titleLooksOff,
+  CLEAN_PHOTO_PATTERN, PHOTO_SIZES, PhotoError, checkPhoto, photoFit, photoFrame, type PhotoFitChoice, cleanPhoto, downloadPhoto, heuristicScore, titleLooksOff,
   searchOpenverse, searchWikimedia, type CleanReport, type PhotoCandidate, type PhotoCheck,
 } from './photos.js';
 
@@ -17,6 +17,8 @@ type Deps = {
   requireCatalog: RequestHandler;
   anthropic: Pick<Anthropic, 'messages'> | null;
   model: string;
+  /** Lets the shop pick up photo changes now instead of at its next refresh. */
+  onPhotosChanged?: () => void;
 };
 
 async function mapLimit<T, R>(items: T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
@@ -141,7 +143,7 @@ export function combineScores(candidates: RankedCandidate[]): RankedCandidate[] 
     .sort((a, b) => b.score - a.score);
 }
 
-export function createPhotoRouter({ db, requireCatalog, anthropic, model }: Deps) {
+export function createPhotoRouter({ db, requireCatalog, anthropic, model, onPhotosChanged }: Deps) {
   const router = Router();
   const publicPrefix = db.storage.from(BUCKET).getPublicUrl('catalog/').data.publicUrl;
 
@@ -278,6 +280,16 @@ export function createPhotoRouter({ db, requireCatalog, anthropic, model }: Deps
     return res.json({ id: id.data, image_url: body.data.image_url });
   });
 
+  /** How a photo sits on the shop card: auto, fill the card, or whole on white. Shops update within five minutes. */
+  router.put('/admin/photos/display', requireCatalog, async (req, res) => {
+    const body = z.object({ image_url: z.string().url().max(2000), fit: z.enum(['auto', 'fill', 'white']) }).safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'Choose how this photo should sit on the card.' });
+    const { error } = await db.from('photo_display').upsert({ ...body.data, updated_at: new Date().toISOString() });
+    if (error) return res.status(500).json({ error: 'Could not save this choice.' });
+    onPhotosChanged?.();
+    return res.json(body.data);
+  });
+
   /** Brings back the photo the product had before it was cleaned or replaced. */
   router.post('/admin/photos/catalog/:id/revert', requireCatalog, async (req, res) => {
     const id = z.string().uuid().safeParse(req.params.id);
@@ -298,13 +310,15 @@ export function createPhotoRouter({ db, requireCatalog, anthropic, model }: Deps
       .order('name');
     if (error) return res.status(500).json({ error: 'Could not load products.' });
     const urls = (rows ?? []).map((row: any) => row.image_url).filter(Boolean) as string[];
-    const [{ data: checks }, { data: credits }] = await Promise.all([
+    const [{ data: checks }, { data: choices }, { data: credits }] = await Promise.all([
       urls.length ? db.from('photo_checks').select('*').in('image_url', urls) : Promise.resolve({ data: [] as any[] }),
+      urls.length ? db.from('photo_display').select('image_url, fit').in('image_url', urls) : Promise.resolve({ data: [] as any[] }),
       urls.length ? db.from('photo_credits').select('image_url, source, author, license, page_url').in('image_url', urls) : Promise.resolve({ data: [] as any[] }),
     ]);
     const checkBy = new Map<string, PhotoCheck>((checks ?? []).map((row: any) => [row.image_url, row]));
     // Measure photos not seen before (a few per request keeps the page quick).
-    const unchecked = [...new Set(urls.filter((url) => !checkBy.has(url)))].slice(0, 30);
+    // Photos measured before the picture box was recorded are measured again.
+    const unchecked = [...new Set(urls.filter((url) => !checkBy.get(url)?.content))].slice(0, 30);
     await mapLimit(unchecked, 4, async (url) => {
       try {
         const check = await checkPhoto(await downloadPhoto(url, 8 * 1024 * 1024));
@@ -315,6 +329,7 @@ export function createPhotoRouter({ db, requireCatalog, anthropic, model }: Deps
       }
     });
     const creditBy = new Map((credits ?? []).map((row: any) => [row.image_url, row]));
+    const choiceBy = new Map<string, PhotoFitChoice>((choices ?? []).map((row: any) => [row.image_url, row.fit]));
     const items = (rows ?? []).map((row: any) => {
       const check = row.image_url ? checkBy.get(row.image_url) ?? null : null;
       const status = !row.image_url || !check ? 'missing'
@@ -331,6 +346,10 @@ export function createPhotoRouter({ db, requireCatalog, anthropic, model }: Deps
         cleaned: Boolean(row.image_url && CLEAN_PHOTO_PATTERN.test(row.image_url)),
         check,
         credit: row.image_url ? creditBy.get(row.image_url) ?? null : null,
+        /** The staff choice for the shop card, and what shoppers see with it. */
+        fit_choice: (row.image_url && choiceBy.get(row.image_url)) || 'auto',
+        fit: photoFit(check, (row.image_url && choiceBy.get(row.image_url)) || 'auto'),
+        frame: check ? photoFrame(check, photoFit(check, (row.image_url && choiceBy.get(row.image_url)) || 'auto')) : null,
         status,
       };
     });
