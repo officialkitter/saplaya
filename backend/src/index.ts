@@ -1030,7 +1030,7 @@ app.use(createProRouter({
   requireUser,
   provider: () => paymentGateway.get('pesapal'),
   publicApiBase,
-  returnUrl: process.env.PRO_RETURN_URL?.trim() || 'https://app.saplaya.org/',
+  returnUrl: process.env.PRO_RETURN_URL?.trim() || 'https://www.saplaya.org/m/market',
 }));
 app.use(createPlansRouter({
   db,

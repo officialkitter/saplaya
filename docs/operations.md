@@ -415,7 +415,7 @@ Standard is the default and free with daily limits. Pro is a 30-day pass paid th
 
 - **Migration:** `20261220100000_assistant_pro_subscriptions.sql` adds `assistant_subscriptions`, `subscription_payments`, `assistant_usage` and the functions `claim_assistant_turn` and `activate_pro_payment` (service role only).
 - **Pro gives:** unlimited chats and voice, Claude answers, and hands-free "Saplaya" wake word while the app or page is open. Phones do not allow an app to wake the device or take control of it, so that is not offered.
-- **Settings (API):** `ASSISTANT_PRO_PRICE_TZS` (default 10000), `ASSISTANT_STANDARD_DAILY_MESSAGES` (default 30), `ASSISTANT_STANDARD_DAILY_VOICE` (default 10), `PRO_RETURN_URL` (default `https://app.saplaya.org/`), `ASSISTANT_PRO_ENABLED=false` to switch Pro off.
+- **Settings (API):** `ASSISTANT_PRO_PRICE_TZS` (default 10000), `ASSISTANT_STANDARD_DAILY_MESSAGES` (default 30), `ASSISTANT_STANDARD_DAILY_VOICE` (default 10), `PRO_RETURN_URL` (default `https://www.saplaya.org/m/market`, which moves to app.saplaya.org by itself once that domain is live), `ASSISTANT_PRO_ENABLED=false` to switch Pro off.
 - **Payment flow:** `POST /me/pro/checkout` (signed-in users) opens Pesapal. The Pesapal IPN (`/api/v1/payments/pesapal-ipn`) and the return page `/payments/pro-callback` both verify the payment with Pesapal; the pass starts only once, and only when the amount and currency match. Paying again before the end adds 30 days to the current end date.
 - **Limits:** Standard users past the daily limit get a "Get Pro" prompt; days follow Tanzania time.
 
