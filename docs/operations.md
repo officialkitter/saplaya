@@ -426,6 +426,12 @@ Standard is the default and free with daily limits. Pro is a 30-day pass paid th
 - **Payment flow:** `POST /me/pro/checkout` (signed-in users) opens Pesapal. The Pesapal IPN (`/api/v1/payments/pesapal-ipn`) and the return page `/payments/pro-callback` both verify the payment with Pesapal; the pass starts only once, and only when the amount and currency match. Paying again before the end adds 30 days to the current end date.
 - **Limits:** Standard users past the daily limit get a "Get Pro" prompt; days follow Tanzania time.
 
+## Budget and meal planning (18 Dec 2026)
+
+- **Budget:** any amount, in the shopper's chosen currency (kept in shillings), with quick amounts. **Fill my budget** adds budget basics, then tops up amounts until the money is used.
+- **Plan meals with Saplaya** (Highlights > Budget basics, web and app): the shopper picks their kitchen tools, the meals they like, anything to avoid, the number of people and the days. `POST /highlights/plan` asks Gemini (`GEMINI_API_KEY`, same models as the assistant) for meals and a shopping list. Only live products are used. Unknown items are dropped, amounts are rounded to what can be sold, and the list is cut until it fits the budget. Limit: 8 plans per 10 minutes per address. It does not count against assistant limits and saves nothing.
+- **Photo approval** now also moves farm listings that still show the old catalog photo.
+
 ## Assistant voice mode and page control (18 Dec 2026)
 
 - **Opening:** the Saplaya button opens the chat. Voice starts only from the microphone, the **Voice mode** button, or the wake word.
