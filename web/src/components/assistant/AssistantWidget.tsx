@@ -14,6 +14,7 @@ import { getCheckoutToken } from '@/lib/storefront-auth';
 import { marketHref, siteHref } from '@/lib/market-brand';
 import { IntelligenceMark } from './IntelligenceMark';
 import { VoiceStage, type VoiceState } from './VoiceStage';
+import { canCapture, captureUtterance } from './voice-capture';
 
 type ConfirmCard = {
   lines: { name: string; qty: number; unit: string; unit_price: number; line_total: number; package?: string }[];
@@ -74,7 +75,7 @@ function go(router: ReturnType<typeof useRouter>, href: string) {
   else router.push(href.replace(window.location.origin, ''));
 }
 const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'Which fruits are rich in vitamin C?', 'What can I cook with beans?', 'Build me a basket for TZS 10,000'];
-const PRO_FEATURES = ['Unlimited chats and voice', 'Smarter, more detailed answers', 'Hands-free: say “Saplaya” to start'];
+const PRO_FEATURES = ['Unlimited chats and voice', 'Smarter, more detailed answers', 'Priority when Saplaya is busy'];
 
 /** "Saplaya", "hey Saplaya" or "supplier", allowing for the usual mis-hearings. */
 const WAKE_WORD = /(?:^|[\s,.!?])(?:(?:hey|hi|ok|okay|hello|habari|hujambo)\s+)?(?:sap+\s?l[a-z]*|sup+l(?:ier|yer|ya|aya)s?)(?=$|[\s,.!?])[\s,.!?]*/i;
@@ -112,6 +113,12 @@ function takeSentences(buffer: string): [string[], string] {
     sentences.push(match[1].trim());
     rest = rest.slice(match[0].length);
     match = /^([\s\S]*?[.!?。！？])\s+/.exec(rest);
+  }
+  // A long first sentence: start speaking at a comma rather than wait for the full stop.
+  const comma = rest.length > 90 ? rest.indexOf(', ', 40) : -1;
+  if (comma > 0) {
+    sentences.push(rest.slice(0, comma + 1).trim());
+    rest = rest.slice(comma + 2);
   }
   return [sentences, rest];
 }
@@ -171,7 +178,8 @@ export function AssistantWidget() {
   const [open, setOpen] = useState(false);
   const [memory, setMemory] = useState(false);
   const [speak, setSpeak] = useState(true);
-  const [handsFree, setHandsFree] = useState(false);
+  /** Listen for "Saplaya" while a page is open. On for everyone unless switched off. */
+  const [handsFree, setHandsFree] = useState(true);
   /** Voice mode: off, the full dark stage, or a small bar while the person keeps browsing. */
   const [voiceMode, setVoiceMode] = useState<'off' | 'full' | 'mini'>('off');
   /** The chat panel can grow to fill the screen on larger devices. */
@@ -179,6 +187,8 @@ export function AssistantWidget() {
   /** The microphone is already allowed, so hands-free can start without a browser prompt. */
   const [micGranted, setMicGranted] = useState(false);
   const handsFreeChosen = useRef(false);
+  /** The person asked for "Hey Saplaya" here, so the browser may ask for the microphone. */
+  const [wakeConsent, setWakeConsent] = useState(false);
   const voiceModeRef = useRef<'off' | 'full' | 'mini'>('off');
   useEffect(() => { voiceModeRef.current = voiceMode; }, [voiceMode]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -190,6 +200,11 @@ export function AssistantWidget() {
   const [speaking, setSpeaking] = useState(false);
   const [visible, setVisible] = useState(true);
   const [micBlocked, setMicBlocked] = useState(false);
+  /** Writing down what was said (any language) before Saplaya answers. */
+  const [transcribing, setTranscribing] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [online, setOnline] = useState(true);
+  const captureRef = useRef<{ cancel: AbortController; end: AbortController } | null>(null);
   const [limitReached, setLimitReached] = useState(false);
   const commandRef = useRef<Recognition | null>(null);
   const wakeRef = useRef<Recognition | null>(null);
@@ -201,7 +216,10 @@ export function AssistantWidget() {
   const nextId = useRef(1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const hidden = HIDDEN_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
-  const canListen = recognitionConstructor() !== null;
+  /** Can hear the wake word: needs the browser's own recogniser. */
+  const canWake = recognitionConstructor() !== null;
+  /** Can talk at all: recording (any language), or the recogniser as a fallback. */
+  const canListen = canWake || canCapture();
 
   useEffect(() => {
     const url = apiUrl();
@@ -246,11 +264,16 @@ export function AssistantWidget() {
       setMicGranted(status.state === 'granted');
       status.onchange = () => setMicGranted(status.state === 'granted');
     }).catch(() => {});
+    setOnline(navigator.onLine !== false);
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     const onVisibility = () => setVisible(document.visibilityState === 'visible');
     document.addEventListener('visibilitychange', onVisibility);
     // Voices load asynchronously in some browsers; asking once starts the load.
     if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
-    return () => { live = false; document.removeEventListener('visibilitychange', onVisibility); };
+    return () => { live = false; document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener('online', onOnline); window.removeEventListener('offline', onOffline); };
   }, []);
 
   const loadPlan = useCallback(async () => {
@@ -264,8 +287,6 @@ export function AssistantWidget() {
       setPlan(body);
       // Pro members start on Pro; everyone else stays on the everyday model.
       setTier(body.plan === 'pro' ? 'pro' : 'standard');
-      // Pro wakes to "Saplaya" unless the person switched hands-free off.
-      if (body.plan === 'pro' && !handsFreeChosen.current) setHandsFree(true);
     } catch { /* the plan card is optional */ }
   }, []);
   // Loaded on every page, so a Pro member's wake word works without opening the chat first.
@@ -357,9 +378,11 @@ export function AssistantWidget() {
     }
   }, [cart, push, router]);
 
-  const send = useCallback(async (raw: string, viaVoice = false) => {
+  const send = useCallback(async (raw: string, viaVoice = false, spokenLanguage?: string) => {
     const text = raw.trim();
     if (!text) return;
+    // Speak the answer in the language the person used.
+    if (spokenLanguage) languageRef.current = spokenLanguage;
     stopSpeaking();
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -396,7 +419,7 @@ export function AssistantWidget() {
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text,
-          language: navigator.language || undefined,
+          language: spokenLanguage || navigator.language || undefined,
           place: market.placeName ? [market.placeName, market.countryName].filter(Boolean).join(', ').slice(0, 160) : undefined,
           time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
           memory,
@@ -468,13 +491,10 @@ export function AssistantWidget() {
     wakeRef.current = null;
   }, []);
 
-  const startListening = useCallback(() => {
+  /** The browser's own recogniser: one language at a time. Used where recording is not possible. */
+  const listenWithBrowser = useCallback(() => {
     const Constructor = recognitionConstructor();
     if (!Constructor) return;
-    // Barge-in: the mic always silences Saplaya and cancels a reply in progress.
-    stopSpeaking();
-    abortRef.current?.abort();
-    stopWake();
     const recognition = new Constructor();
     recognition.lang = listenLanguage();
     recognition.interimResults = true;
@@ -509,8 +529,94 @@ export function AssistantWidget() {
     }, 120);
   }, [listenLanguage, send, stopSpeaking, stopWake]);
 
+
+  /** Records the sentence and has it written down in whatever language was spoken. */
+  const listenAnyLanguage = useCallback(async () => {
+    const cancel = new AbortController();
+    const end = new AbortController();
+    captureRef.current = { cancel, end };
+    setListening(true);
+    setInterim('');
+    if (voiceModeRef.current === 'off') setOpen(true);
+    chime();
+    const tokenReady = getCheckoutToken();
+    // Live words on computers, where the browser's recogniser can share the microphone. A guess only:
+    // the recording decides what was said.
+    let liveText = '';
+    const Constructor = recognitionConstructor();
+    let live: Recognition | null = null;
+    if (Constructor && window.matchMedia('(pointer: fine)').matches) {
+      live = new Constructor();
+      live.lang = listenLanguage();
+      live.interimResults = true;
+      live.continuous = true;
+      live.onresult = (event) => {
+        let heard = '';
+        for (let i = 0; i < event.results.length; i += 1) heard += event.results[i][0].transcript;
+        liveText = heard.trim();
+        setInterim(liveText);
+      };
+      live.onerror = () => {};
+      try { live.start(); } catch { live = null; }
+    }
+    try {
+      const result = await captureUtterance({ onLevel: setMicLevel, signal: cancel.signal, endSignal: end.signal });
+      live?.abort();
+      setListening(false);
+      if (!result || cancel.signal.aborted) { setInterim(''); return; }
+      setTranscribing(true);
+      const token = await tokenReady;
+      const response = await fetch(`${apiUrl()}/assistant/transcribe`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'audio/wav' },
+        body: result.audio,
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(body?.error ?? 'Saplaya could not hear that clearly. Please try again.');
+      const text = typeof body?.text === 'string' ? body.text.trim() : '';
+      setInterim('');
+      if (!text) {
+        push({ kind: 'error', text: 'Sorry, I did not catch that. Please say it again.' });
+        return;
+      }
+      void send(text, true, typeof body?.language === 'string' ? body.language : undefined);
+    } catch (error) {
+      live?.abort();
+      setInterim('');
+      if ((error as { name?: string })?.name === 'NotAllowedError') {
+        setMicBlocked(true);
+      } else if (liveText) {
+        // The browser heard something: better than nothing.
+        void send(liveText, true);
+      } else if (!cancel.signal.aborted) {
+        push({ kind: 'error', text: error instanceof Error ? error.message : 'Saplaya could not hear that clearly. Please try again.' });
+      }
+    } finally {
+      if (captureRef.current?.cancel === cancel) captureRef.current = null;
+      setListening(false);
+      setTranscribing(false);
+      setMicLevel(0);
+    }
+  }, [listenLanguage, push, send]);
+
+  const startListening = useCallback(() => {
+    // Barge-in: the mic always silences Saplaya and cancels a reply in progress.
+    stopSpeaking();
+    abortRef.current?.abort();
+    stopWake();
+    captureRef.current?.cancel.abort();
+    if (canCapture()) {
+      // Give the wake listener a moment to release the microphone.
+      window.setTimeout(() => { void listenAnyLanguage(); }, 120);
+      return;
+    }
+    listenWithBrowser();
+  }, [listenAnyLanguage, listenWithBrowser, stopSpeaking, stopWake]);
+
   const toggleListening = useCallback(() => {
     if (listening) {
+      // Done talking: send what was said so far.
+      captureRef.current?.end.abort();
       commandRef.current?.stop();
       return;
     }
@@ -519,10 +625,10 @@ export function AssistantWidget() {
 
   // Ask a follow-up by voice once Saplaya has finished speaking.
   useEffect(() => {
-    if (busy || speaking || listening || !followUpRef.current) return;
+    if (busy || speaking || listening || transcribing || !followUpRef.current) return;
     followUpRef.current = false;
     startListening();
-  }, [busy, listening, speaking, startListening]);
+  }, [busy, listening, speaking, startListening, transcribing]);
 
   // Latest handlers for the long-lived wake listener, so a basket change does not restart it.
   const sendRef = useRef(send);
@@ -534,7 +640,8 @@ export function AssistantWidget() {
 
   // Hands-free: listen for "Saplaya" (or "supplier") while the page is open and Saplaya is idle.
   const isPro = plan?.plan === 'pro';
-  const wakeActive = isPro && handsFree && (micGranted || handsFreeChosen.current) && canListen && available && !hidden && visible && !listening && !busy && !speaking && !micBlocked;
+  // Like Siri: whenever a Saplaya page is open and online. It starts by itself only once the microphone is allowed.
+  const wakeActive = handsFree && (micGranted || wakeConsent || handsFreeChosen.current) && online && canWake && available && !hidden && visible && !listening && !transcribing && !busy && !speaking && !micBlocked;
   useEffect(() => {
     if (!wakeActive) {
       stopWake();
@@ -671,7 +778,7 @@ export function AssistantWidget() {
     setVoiceMode('off');
   };
   const voiceToChat = () => { endVoice(); setOpen(true); };
-  const voiceState: VoiceState = listening ? 'listening' : busy ? 'thinking' : speaking ? 'speaking' : 'idle';
+  const voiceState: VoiceState = listening ? 'listening' : busy || transcribing ? 'thinking' : speaking ? 'speaking' : 'idle';
   const lastUser = [...entries].reverse().find((entry) => entry.kind === 'user');
   const lastReply = [...entries].reverse().find((entry) => entry.kind === 'assistant' || entry.kind === 'upgrade' || entry.kind === 'error');
   const replyCaption = lastReply && (!lastUser || lastReply.id > lastUser.id) && 'text' in lastReply ? lastReply.text : '';
@@ -725,10 +832,10 @@ export function AssistantWidget() {
                 {isPro && <span className="rounded-full bg-leaf-deep px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-sun">Pro</span>}
               </h2>
               <button type="button" onClick={newChat} aria-label="New chat" title="New chat" className={iconButton}><SquarePen size={17} aria-hidden /></button>
-              {canListen && isPro && (
+              {canWake && (
                 <button
                   type="button"
-                  onClick={() => { setMicBlocked(false); setHandsFree((value) => !value); }}
+                  onClick={() => { handsFreeChosen.current = true; setMicBlocked(false); setHandsFree((value) => !value); }}
                   aria-pressed={handsFree}
                   aria-label={handsFree ? 'Turn off hands-free' : 'Turn on hands-free: say "Saplaya" to talk'}
                   title={handsFree ? 'Hands-free on' : 'Hands-free'}
@@ -768,6 +875,18 @@ export function AssistantWidget() {
                         </button>
                       ))}
                     </div>
+                    {canWake && !micGranted && !wakeConsent && (
+                      <button
+                        type="button"
+                        onClick={() => { handsFreeChosen.current = true; setHandsFree(true); setMicBlocked(false); setWakeConsent(true); }}
+                        className="mt-4 inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-[13px] font-extrabold text-sun transition hover:bg-leaf-deep"
+                      >
+                        <Ear size={16} aria-hidden />Turn on “Hey Saplaya”
+                      </button>
+                    )}
+                    {canWake && (micGranted || wakeConsent) && handsFree && (
+                      <p className="mt-4 text-xs text-ink-soft">Say “Saplaya” any time this site is open. Speak in any language.</p>
+                    )}
                   </div>
                 )}
                 {entries.map((entry) => {
@@ -933,8 +1052,9 @@ export function AssistantWidget() {
             voiceLeft={isPro ? null : voiceLeft}
             limitReached={limitReached}
             canListen={canListen}
-            handsFree={handsFree}
+            handsFree={handsFree && canWake}
             onMic={toggleListening}
+            level={micLevel}
             onEnd={endVoice}
             onChat={voiceToChat}
             onMinimize={() => setVoiceMode('mini')}

@@ -426,6 +426,14 @@ Standard is the default and free with daily limits. Pro is a 30-day pass paid th
 - **Payment flow:** `POST /me/pro/checkout` (signed-in users) opens Pesapal. The Pesapal IPN (`/api/v1/payments/pesapal-ipn`) and the return page `/payments/pro-callback` both verify the payment with Pesapal; the pass starts only once, and only when the amount and currency match. Paying again before the end adds 30 days to the current end date.
 - **Limits:** Standard users past the daily limit get a "Get Pro" prompt; days follow Tanzania time.
 
+## Hey Saplaya, any language (18 Dec 2026)
+
+- **Wake word for everyone:** saying "Saplaya" (or "supplier") opens voice mode on any page while a Saplaya page is open and the device is online. It starts by itself once the microphone is allowed; otherwise the chat shows **Turn on "Hey Saplaya"**. It needs a browser with speech recognition (Chrome, Edge, Safari). Firefox can still talk with the microphone button. Standard users keep 5 free voice messages a day; Pro is unlimited.
+- **Any language:** after the wake word or the microphone, the browser records the sentence and stops when the person stops talking. It sends 16 kHz WAV to `POST /assistant/transcribe`, and Gemini writes it down as spoken, without translating, with its language. The answer comes in that language and is read aloud in it where the device has a voice for it. On computers the browser shows live words while the person speaks. If the recording fails, the browser's own recogniser is used.
+- **Mobile app:** the same, using the phone's saved recording (Android 13+ and iOS). The wake word works while the Saplaya screen is open; phones do not let apps listen in the background. Needs a new app build.
+- **Speed:** listening ends about 0.9 s after the person stops; speech starts at the first sentence (or a comma in a long one).
+- **Maize flour:** Maize flour (Sembe) TSh 2,200/kg and Whole maize flour (Dona) TSh 1,900/kg added on 18 Dec 2026, 100 kg each from the main supplier. Wholesale, bulk and mega-bulk prices are 70%, 65% and 55% of retail. Dona needs a photo.
+
 ## Budget and meal planning (18 Dec 2026)
 
 - **Budget:** any amount, in the shopper's chosen currency (kept in shillings), with quick amounts. **Fill my budget** adds budget basics, then tops up amounts until the money is used.

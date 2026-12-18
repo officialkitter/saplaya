@@ -1,6 +1,7 @@
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
+import { geminiJson } from '../gemini-json.js';
 import { createRateLimiter } from '../public-forms.js';
 import { contextNote, redactSensitive, runTurn, STANDARD_PROMPT, type BetaMessageParam, type StreamingClient } from './agent.js';
 import { runGeminiTurn, type GeminiContent, type GeminiFetch } from './gemini.js';
@@ -18,7 +19,7 @@ type Deps = {
   /** Pro is a paid tier; until subscriptions launch it stays off in production. Defaults to on. */
   proEnabled?: boolean;
   /** Standard Saplaya Intelligence (Gemini), free for everyone. Null when no Gemini key is configured. */
-  standard?: { apiKey: string; model: string; fallbackModels?: string[]; fetchImpl?: GeminiFetch } | null;
+  standard?: { apiKey: string; model: string; fallbackModels?: string[]; fetchImpl?: GeminiFetch; /** For one-shot JSON calls (transcripts); tests script it. */ jsonFetch?: typeof fetch } | null;
   /** Calls the shop API with the shopper's bearer token. */
   shopApi: (token: string) => ShopApi;
   limiter?: (key: string) => { allowed: boolean; retryAfter: number };
@@ -75,6 +76,25 @@ export function isAccountProblem(error: unknown) {
 type Tier = 'standard' | 'pro';
 /** engine: which model wrote the stored history (older sessions were all Claude). */
 type StoredState = { turn?: number; lastQuote?: ToolState['lastQuote']; engine?: Tier };
+
+/** Recorded speech the transcriber accepts (the web sends 16 kHz WAV; phones may send M4A/AAC). */
+const AUDIO_TYPES = new Set(['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mpeg', 'audio/mp3', 'audio/aac', 'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/ogg', 'audio/flac', 'audio/webm']);
+/** About 30 seconds of 16 kHz WAV. */
+const MAX_AUDIO_BYTES = 1_200_000;
+
+export const TRANSCRIBE_PROMPT = [
+  'Transcribe this short voice message to a shopping assistant called Saplaya.',
+  'Write exactly what was said, in the language and script it was spoken in. Never translate. Keep mixed languages as spoken (for example Swahili with English words).',
+  'Leave out the wake word at the start if present ("Saplaya", "hey Saplaya", "supplier").',
+  'If there is no clear speech (silence, noise or music), return an empty text.',
+  'language: the BCP 47 code of the main language spoken (for example sw, en, fr, ar, zh, hi, pt).',
+].join('\n');
+
+const TRANSCRIPT_SCHEMA = {
+  type: 'object',
+  properties: { text: { type: 'string' }, language: { type: 'string' } },
+  required: ['text', 'language'],
+};
 
 export const TIER_NAMES: Record<Tier, string> = { standard: 'Saplaya', pro: 'Saplaya Pro' };
 
@@ -133,6 +153,38 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
         { id: 'pro', name: TIER_NAMES.pro, available: tierAvailable('pro') },
       ],
     });
+  });
+
+  /**
+   * Speech in any language to text. Browsers recognise only one chosen language at a time, so the
+   * app records the sentence and Gemini writes it down in whatever language was spoken.
+   */
+  router.post('/assistant/transcribe', express.raw({ type: () => true, limit: MAX_AUDIO_BYTES }), requireUser, async (req: AssistantRequest, res) => {
+    const mime = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    const audio = req.body;
+    if (!AUDIO_TYPES.has(mime) || !Buffer.isBuffer(audio) || audio.length < 1000) return res.status(400).json({ error: 'No speech was recorded.' });
+    if (!standard || !tierAvailable('standard')) return res.status(503).json({ error: 'Voice is not available right now. Please type instead.' });
+    const rate = limit(`transcribe:${req.userId}`);
+    if (!rate.allowed) return res.status(429).json({ error: 'Too many messages. Please wait a moment.' });
+    try {
+      const raw = await geminiJson({
+        apiKey: standard.apiKey,
+        models: [standard.model, ...(standard.fallbackModels ?? [])],
+        parts: [{ inlineData: { mimeType: mime === 'audio/x-wav' || mime === 'audio/wave' ? 'audio/wav' : mime, data: audio.toString('base64') } }],
+        prompt: TRANSCRIBE_PROMPT,
+        schema: TRANSCRIPT_SCHEMA,
+        maxOutputTokens: 1024,
+        timeoutMs: 15_000,
+        ...(standard.jsonFetch ? { fetchImpl: standard.jsonFetch } : {}),
+      }) as { text?: unknown; language?: unknown };
+      const text = typeof raw?.text === 'string' ? raw.text.trim().slice(0, 1000) : '';
+      const language = typeof raw?.language === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(raw.language.trim()) ? raw.language.trim() : null;
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ text, language });
+    } catch (error) {
+      console.error('Transcription failed:', error instanceof Error ? error.message : error);
+      return res.status(502).json({ error: 'Saplaya could not hear that clearly. Please try again.' });
+    }
   });
 
   router.post('/assistant/turn', requireUser, async (req: AssistantRequest, res) => {

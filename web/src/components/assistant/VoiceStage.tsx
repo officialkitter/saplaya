@@ -22,7 +22,7 @@ const GLOW: Record<VoiceState, [string, string]> = {
 };
 
 /** The glowing core with rotating rings: it breathes while idle, pulses while speaking. */
-export function VoiceOrb({ state, size = 240 }: { state: VoiceState; size?: number }) {
+export function VoiceOrb({ state, size = 240, level = 0 }: { state: VoiceState; size?: number; /** Microphone level 0 to 1 while listening. */ level?: number }) {
   const reduce = useReducedMotion();
   const [light, deep] = GLOW[state];
   const pulse = state === 'speaking' ? [1, 1.09, 0.97, 1.06, 1] : state === 'listening' ? [1, 1.05, 1] : [1, 1.025, 1];
@@ -49,7 +49,8 @@ export function VoiceOrb({ state, size = 240 }: { state: VoiceState; size?: numb
           <line key={index} x1="50" y1="1.5" x2="50" y2={index % 5 === 0 ? 5 : 3.2} stroke="white" strokeWidth={index % 5 === 0 ? 0.5 : 0.25} transform={`rotate(${index * 6} 50 50)`} />
         ))}
       </svg>
-      {/* Core */}
+      {/* Core: grows with the voice while listening */}
+      <div className="absolute inset-0 grid place-items-center transition-transform duration-100" style={{ transform: state === 'listening' ? `scale(${1 + Math.min(1, level) * 0.22})` : undefined }}>
       <motion.div
         className="absolute rounded-full"
         style={{
@@ -60,6 +61,7 @@ export function VoiceOrb({ state, size = 240 }: { state: VoiceState; size?: numb
         animate={reduce ? undefined : { scale: pulse }}
         transition={{ duration: period, repeat: Infinity, ease: 'easeInOut' }}
       />
+      </div>
       {state === 'listening' && !reduce && (
         <motion.div
           className="absolute rounded-full border-2"
@@ -86,6 +88,8 @@ type Props = {
   limitReached: boolean;
   canListen: boolean;
   handsFree: boolean;
+  /** Microphone level 0 to 1. */
+  level?: number;
   onMic: () => void;
   onEnd: () => void;
   onChat: () => void;
@@ -99,11 +103,11 @@ type Props = {
  * Minimized, it becomes a floating bar so the person can use the page while Saplaya keeps going.
  */
 export function VoiceStage({
-  state, heard, reply, minimized, isPro, voiceLeft, limitReached, canListen, handsFree,
+  state, heard, reply, minimized, isPro, voiceLeft, limitReached, canListen, handsFree, level = 0,
   onMic, onEnd, onChat, onMinimize, onExpand, onUpgrade,
 }: Props) {
   const hint = state === 'idle'
-    ? (isPro && handsFree ? 'Say “Saplaya”, or tap the microphone' : 'Tap the microphone to talk')
+    ? (handsFree ? 'Say “Saplaya”, or tap the microphone' : 'Tap the microphone to talk')
     : STATUS[state];
 
   if (minimized) {
@@ -158,7 +162,7 @@ export function VoiceStage({
       </header>
 
       <div className="relative flex flex-1 flex-col items-center justify-center px-6">
-        <VoiceOrb state={state} size={250} />
+        <VoiceOrb state={state} size={250} level={level} />
         <AnimatePresence mode="wait">
           <motion.p key={hint} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-8 text-[13px] font-bold uppercase tracking-[0.3em] text-[#7CFFB2]">
             {hint}
@@ -190,7 +194,7 @@ export function VoiceStage({
           <button type="button" onClick={onEnd} aria-label="End voice" className="grid h-16 w-16 place-items-center rounded-full bg-[#C62828] text-white shadow-[0_0_30px_#C6282855] transition hover:bg-[#B71C1C]"><PhoneOff size={24} /></button>
         </div>
         <p className="text-[11px] text-white/45">
-          {voiceLeft !== null ? `${voiceLeft} free voice ${voiceLeft === 1 ? 'message' : 'messages'} left today · ` : ''}Works while this page is open. Minimize to keep browsing.
+          {voiceLeft !== null ? `${voiceLeft} free voice ${voiceLeft === 1 ? 'message' : 'messages'} left today · ` : ''}Speak any language. Works while this page is open; minimize to keep browsing.
         </p>
       </footer>
     </motion.section>

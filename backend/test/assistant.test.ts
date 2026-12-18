@@ -480,3 +480,27 @@ test('the context carries the shopper location and local time, never an assumed 
   assert.match(contextNote({ ...base, timeZone: 'Europe/Berlin' }), /location: not shared/);
   assert.match(contextNote({ ...base, timeZone: 'Not/AZone' }), /local time/);
 });
+
+test('speech in any language is written down as spoken, with its language', async () => {
+  const seen: any[] = [];
+  const jsonFetch = (async (url: string, init: any) => {
+    seen.push({ url, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ text: 'Nataka nyanya kilo mbili', language: 'sw' }) }] } }] }), { status: 200 });
+  }) as typeof fetch;
+  const { db } = fakeDb();
+  await serve(createAssistantRouter({ db, requireUser: asUser('v1'), client: null, model: 'm', standard: { apiKey: 'k', model: 'g', jsonFetch }, shopApi: () => shopApi }), async (base) => {
+    const audio = Buffer.alloc(4000, 1);
+    const response = await fetch(`${base}/assistant/transcribe`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: audio });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { text: 'Nataka nyanya kilo mbili', language: 'sw' });
+    const part = seen[0].body.contents[0].parts[0];
+    assert.equal(part.inlineData.mimeType, 'audio/wav');
+    assert.equal(Buffer.from(part.inlineData.data, 'base64').length, 4000);
+    assert.match(seen[0].body.contents[0].parts[1].text, /Never translate/);
+
+    const empty = await fetch(`${base}/assistant/transcribe`, { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: Buffer.alloc(10) });
+    assert.equal(empty.status, 400);
+    const wrong = await fetch(`${base}/assistant/transcribe`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: 'hello'.repeat(400) });
+    assert.equal(wrong.status, 400);
+  });
+});

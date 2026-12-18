@@ -65,6 +65,8 @@ export default function AssistantScreen({ navigation }: any) {
   const languageRef = useRef<string | null>(null);
   const modeRef = useRef<'idle' | 'command' | 'wake'>('idle');
   const finalTextRef = useRef('');
+  /** The recorded sentence (when the phone can save it), written down in any language by the server. */
+  const audioUriRef = useRef<string | null>(null);
   const followUpRef = useRef(false);
   const speechQueue = useRef(0);
   const voiceRef = useRef<Record<string, string | undefined>>({});
@@ -175,7 +177,7 @@ export default function AssistantScreen({ navigation }: any) {
     }
   }, [navigation, push, store]);
 
-  const send = useCallback(async (raw: string, viaVoice = false) => {
+  const send = useCallback(async (raw: string, viaVoice = false, spokenLanguage?: string) => {
     const text = raw.trim();
     if (!text || busy) return;
     stopSpeaking();
@@ -212,7 +214,7 @@ export default function AssistantScreen({ navigation }: any) {
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         body: JSON.stringify({
           text,
-          language: assistantLanguage(),
+          language: spokenLanguage || assistantLanguage(),
           place: place.approximate ? undefined : place.label.slice(0, 160),
           time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
           memory: false,
@@ -283,9 +285,11 @@ export default function AssistantScreen({ navigation }: any) {
     try { ExpoSpeechRecognitionModule.abort(); } catch { /* idle */ }
     modeRef.current = 'command';
     finalTextRef.current = '';
+    audioUriRef.current = null;
     setListening(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    ExpoSpeechRecognitionModule.start({ lang: listenLanguage(), interimResults: true, continuous: false });
+    // Keep the recording too, so speech in any language can be written down exactly.
+    ExpoSpeechRecognitionModule.start({ lang: listenLanguage(), interimResults: true, continuous: false, recordingOptions: { persist: true, outputSampleRate: 16000, outputEncoding: 'pcmFormatInt16' } });
   }, [ensureMic, listenLanguage, stopSpeaking]);
 
   const startWake = useCallback(async () => {
@@ -311,15 +315,43 @@ export default function AssistantScreen({ navigation }: any) {
     }
   });
 
+  useSpeechRecognitionEvent('audioend', (event) => {
+    if (modeRef.current === 'command' && event.uri) audioUriRef.current = event.uri;
+  });
+
+  /** Sends the saved recording to be written down in whatever language was spoken. */
+  const transcribe = useCallback(async (uri: string) => {
+    const type = /\.wav$/i.test(uri) ? 'audio/wav' : /\.(m4a|mp4|aac)$/i.test(uri) ? 'audio/mp4' : null;
+    if (!type) return null;
+    const audio = await (await fetch(uri)).blob();
+    const token = await getCustomerApiToken();
+    const response = await fetch(`${API_URL}/assistant/transcribe`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': type }, body: audio });
+    if (!response.ok) return null;
+    const body = await response.json().catch(() => null);
+    return typeof body?.text === 'string' ? { text: body.text.trim(), language: typeof body.language === 'string' ? body.language : undefined } : null;
+  }, []);
+
   useSpeechRecognitionEvent('end', () => {
     const mode = modeRef.current;
     modeRef.current = 'idle';
     if (mode === 'command') {
-      setListening(false);
-      setInterim('');
       const heard = finalTextRef.current.trim();
       finalTextRef.current = '';
-      if (heard) void send(heard, true);
+      void (async () => {
+        // The file is ready shortly after the recogniser stops.
+        for (let wait = 0; wait < 6 && !audioUriRef.current; wait += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+        const uri = audioUriRef.current;
+        audioUriRef.current = null;
+        let written: { text: string; language?: string } | null = null;
+        if (uri) {
+          setInterim(heard || 'Understanding…');
+          written = await transcribe(uri).catch(() => null);
+        }
+        setListening(false);
+        setInterim('');
+        if (written?.text) void send(written.text, true, written.language);
+        else if (heard) void send(heard, true);
+      })();
     }
   });
 
@@ -340,7 +372,7 @@ export default function AssistantScreen({ navigation }: any) {
 
   // Hands-free: while this screen is open and Saplaya is idle, listen for "Saplaya".
   useEffect(() => {
-    if (!isPro || !handsFree || !canListen || busy || speaking || listening) return undefined;
+    if (!handsFree || !canListen || busy || speaking || listening) return undefined;
     const timer = setTimeout(() => { void startWake(); }, 400);
     return () => {
       clearTimeout(timer);
@@ -349,7 +381,7 @@ export default function AssistantScreen({ navigation }: any) {
         try { ExpoSpeechRecognitionModule.abort(); } catch { /* idle */ }
       }
     };
-  }, [busy, canListen, handsFree, isPro, listening, speaking, startWake, entries.length]);
+  }, [busy, canListen, handsFree, listening, speaking, startWake, entries.length]);
 
   const toggleMic = () => {
     if (listening) {
@@ -414,7 +446,7 @@ export default function AssistantScreen({ navigation }: any) {
             <Text style={styles.title}>{NAME}</Text>
             {isPro && <View style={styles.pro}><Text style={styles.proText}>PRO</Text></View>}
           </View>
-          <Text numberOfLines={1} style={styles.subtitle}>{listening ? 'Listening…' : busy ? 'Thinking…' : speaking ? 'Speaking…' : isPro && handsFree ? 'Say “Saplaya” to start' : 'Ask in any language'}</Text>
+          <Text numberOfLines={1} style={styles.subtitle}>{listening ? 'Listening…' : busy ? 'Thinking…' : speaking ? 'Speaking…' : handsFree ? 'Say “Saplaya” to start' : 'Ask in any language'}</Text>
         </View>
         <Pressable onPress={() => void newChat()} accessibilityRole="button" accessibilityLabel="New chat" style={styles.iconButton}>
           <Ionicons name="create-outline" size={22} color={colors.ink} />
@@ -554,7 +586,7 @@ export default function AssistantScreen({ navigation }: any) {
               {isPro && tier === 'pro' && <Text style={styles.menuTitle}>Pro</Text>}
               <Ionicons name="chevron-down" size={14} color={colors.muted} />
             </Pressable>
-            {canListen && isPro && (
+            {canListen && (
               <Pressable onPress={() => setHandsFree((value) => !value)} accessibilityRole="switch" accessibilityState={{ checked: handsFree }} accessibilityLabel="Hands-free: listen for Saplaya" style={[styles.roundButton, handsFree && { backgroundColor: colors.yellow }]}>
                 <Ionicons name={handsFree ? 'ear' : 'ear-outline'} size={19} color={colors.ink} />
               </Pressable>
