@@ -174,9 +174,10 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
         parts: [{ inlineData: { mimeType: mime === 'audio/x-wav' || mime === 'audio/wave' ? 'audio/wav' : mime, data: audio.toString('base64') } }],
         prompt: TRANSCRIBE_PROMPT,
         schema: TRANSCRIPT_SCHEMA,
-        maxOutputTokens: 1024,
-        timeoutMs: 15_000,
-        thinking: 'minimal',
+        maxOutputTokens: 4096,
+        timeoutMs: 20_000,
+        // Tested on accented Swahili: the model's own thinking got every word right; less thinking guessed products.
+        thinking: 'model',
         ...(standard.jsonFetch ? { fetchImpl: standard.jsonFetch } : {}),
       }) as { text?: unknown; language?: unknown };
       const text = typeof raw?.text === 'string' ? raw.text.trim().slice(0, 1000) : '';
