@@ -366,6 +366,9 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
           {preferredMode === 'wholesale' && price !== null && price < product.retail_price && (
             <s className="font-sans text-xs font-bold text-red-600/80">{market.formatPrice(product.retail_price)}</s>
           )}
+          {preferredMode === 'mixed' && tier === 'retail' && product.wholesale_price > 0 && product.wholesale_price < product.retail_price && (
+            <span className="font-sans text-xs font-bold text-[#8F6B00]">Wholesale {market.formatPrice(product.wholesale_price)}</span>
+          )}
         </p>
         <p className="mt-1 line-clamp-2 text-xs text-ink-soft">
           {fresh && <Sprout size={12} aria-hidden className="mr-1 inline text-leaf-deep" />}

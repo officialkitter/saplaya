@@ -62,6 +62,9 @@ export default function ProductCard({ product, index, wide, onPress }: { product
               <Text style={styles.unit}> / {product.unit}</Text>
             </Text>
             {baseMode === 'wholesale' && <Text style={[styles.min, { color: tierTheme.accent }]}>Min {product.wholesale_min_qty} {product.unit}</Text>}
+            {baseMode === 'mixed' && product.wholesale_price > 0 && product.wholesale_price < product.retail_price && (
+              <Text style={[styles.min, { color: '#8F6B00' }]}>Wholesale {formatPrice(product.wholesale_price)} from {product.wholesale_min_qty} {product.unit}</Text>
+            )}
             {typeof product.farm_distance_km === 'number' && <Text style={styles.distance}>{product.farm_distance_km.toFixed(1)} km away</Text>}
             {qty > 0 && <Text accessibilityLiveRegion="polite" style={styles.distance}>{qty} {product.unit} in your basket</Text>}
             <Pressable

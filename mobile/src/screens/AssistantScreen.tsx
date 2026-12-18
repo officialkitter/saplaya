@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
+import AssistantSettings, { PRO_BENEFITS, type AssistantPlan, type SettingsSection } from '../components/AssistantSettings';
+import { DEFAULT_PREFS, MAX_PHOTO_BASE64, parsePrefs, PHOTOS_PER_MESSAGE, type AssistantPrefs } from '../lib/assistant-settings';
 import * as Speech from 'expo-speech';
 import { fetch as streamingFetch } from 'expo/fetch';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
@@ -20,7 +23,7 @@ import { labeledName } from '../lib/variants';
 
 type ConfirmCard = { lines: { name: string; qty: number; unit: string; line_total: number }[]; subtotal: number; delivery_fee: number; amount: number };
 type Entry =
-  | { id: number; kind: 'user'; text: string }
+  | { id: number; kind: 'user'; text: string; photos?: string[] }
   | { id: number; kind: 'assistant'; text: string }
   | { id: number; kind: 'error'; text: string }
   | { id: number; kind: 'confirm'; card: ConfirmCard }
@@ -28,13 +31,14 @@ type Entry =
   | { id: number; kind: 'upgrade'; text: string };
 type NewEntry = Entry extends infer E ? (E extends unknown ? Omit<E, 'id'> : never) : never;
 type Tier = { id: 'standard' | 'pro'; name: string; available: boolean };
-type Plan = { plan: 'standard' | 'pro'; price_tzs: number; days: number; can_buy: boolean; limits: { messages: number; voice: number } | null; used: { messages: number; voice: number } };
+type Plan = AssistantPlan;
+type Photo = { uri: string; mime: 'image/jpeg' | 'image/png' | 'image/webp'; data: string };
 
 const NAME = 'Saplaya';
 const SESSION_KEY = 'saplaya.assistant.session';
 const PREFS_KEY = 'saplaya.assistant.prefs';
-const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'Which fruits are rich in vitamin C?', 'What can I cook with beans?', 'Build me a basket for TZS 10,000'];
-const PRO_FEATURES = ['Unlimited chats and voice', 'Smarter, more detailed answers', 'Hands-free: say “Saplaya” to start'];
+const GOLD = '#C9A227';
+const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'What is on offer today?', 'What can I cook with beans?', 'Build me a basket for TZS 10,000'];
 
 /** Saplaya Intelligence on the phone: type or talk in any language, hear the answer, shop by voice. */
 export default function AssistantScreen({ navigation }: any) {
@@ -47,12 +51,25 @@ export default function AssistantScreen({ navigation }: any) {
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [speak, setSpeak] = useState(true);
-  const [handsFree, setHandsFree] = useState(false);
+  const [prefs, setPrefs] = useState<AssistantPrefs>(DEFAULT_PREFS);
+  const prefsRef = useRef<AssistantPrefs>(DEFAULT_PREFS);
+  const prefsLoaded = useRef(false);
+  const speak = prefs.speak;
+  const handsFree = prefs.handsFree;
+  const changePrefs = useCallback((patch: Partial<AssistantPrefs>) => {
+    setPrefs((current) => {
+      const next = { ...current, ...patch };
+      prefsRef.current = next;
+      return next;
+    });
+  }, []);
+  const setSpeak = useCallback((value: boolean | ((current: boolean) => boolean)) => changePrefs({ speak: typeof value === 'function' ? value(prefsRef.current.speak) : value }), [changePrefs]);
+  const setHandsFree = useCallback((value: boolean | ((current: boolean) => boolean)) => changePrefs({ handsFree: typeof value === 'function' ? value(prefsRef.current.handsFree) : value }), [changePrefs]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('plan');
+  const [photos, setPhotos] = useState<Photo[]>([]);
   const [tiers, setTiers] = useState<Tier[]>([]);
   const [plan, setPlan] = useState<Plan | null>(null);
-  const [tier, setTier] = useState<'standard' | 'pro'>('standard');
-  const [menuOpen, setMenuOpen] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [payPhone, setPayPhone] = useState('');
   const [paying, setPaying] = useState(false);
@@ -86,11 +103,11 @@ export default function AssistantScreen({ navigation }: any) {
       if (Array.isArray(body?.tiers)) setTiers(body.tiers);
     }).catch(() => { if (mounted.current) setAvailable(false); });
     AsyncStorage.getItem(PREFS_KEY).then((raw) => {
-      const prefs = raw ? JSON.parse(raw) : {};
-      if (prefs.speak === false) setSpeak(false);
-      if (prefs.handsFree === true) setHandsFree(true);
-      if (typeof prefs.lang === 'string') languageRef.current = prefs.lang;
-    }).catch(() => {});
+      const saved = parsePrefs(raw);
+      prefsRef.current = saved;
+      setPrefs(saved);
+      if (saved.lang) languageRef.current = saved.lang;
+    }).catch(() => {}).finally(() => { prefsLoaded.current = true; });
     // A composed British male voice for English where the phone has one.
     Speech.getAvailableVoicesAsync().then((voices) => {
       const english = voices.filter((voice) => /^en[-_]GB/i.test(voice.language));
@@ -113,24 +130,74 @@ export default function AssistantScreen({ navigation }: any) {
       const body = (await response.json()) as Plan;
       if (!mounted.current) return;
       setPlan(body);
-      setTier(body.plan === 'pro' ? 'pro' : 'standard');
     } catch { /* the plan is optional */ }
   }, []);
   // Also after coming back from the payment page.
   useEffect(() => navigation.addListener('focus', () => { void loadPlan(); }), [loadPlan, navigation]);
   useEffect(() => { void loadPlan(); }, [loadPlan]);
   const isPro = plan?.plan === 'pro';
+  // Pro members always get Pro; there is no Standard to pick.
+  const tier: 'standard' | 'pro' = isPro ? 'pro' : 'standard';
   const messagesLeft = plan?.limits ? Math.max(0, plan.limits.messages - plan.used.messages) : null;
+  const photosLeft = plan?.limits && typeof plan.limits.images === 'number' ? Math.max(0, plan.limits.images - (plan.used.images ?? 0)) : null;
 
   useEffect(() => {
-    AsyncStorage.setItem(PREFS_KEY, JSON.stringify({ speak, handsFree, lang: languageRef.current ?? undefined })).catch(() => {});
-  }, [speak, handsFree]);
+    if (!prefsLoaded.current) return;
+    AsyncStorage.setItem(PREFS_KEY, JSON.stringify({ ...prefs, lang: languageRef.current ?? undefined })).catch(() => {});
+  }, [prefs]);
 
   const push = useCallback((entry: NewEntry) => {
     const id = nextId.current++;
     setEntries((current) => [...current, { ...entry, id } as Entry]);
     return id;
   }, []);
+
+  const buzz = useCallback((style: Haptics.ImpactFeedbackStyle = Haptics.ImpactFeedbackStyle.Light) => {
+    if (prefsRef.current.haptics) Haptics.impactAsync(style).catch(() => {});
+  }, []);
+
+  const openSettings = useCallback((section: SettingsSection) => {
+    setSettingsSection(section);
+    setSettingsOpen(true);
+  }, []);
+
+  /** Up to three photos per message: a shopping list, a fridge, a dish or produce. */
+  const addPhotos = useCallback(async (source: 'camera' | 'library') => {
+    const room = PHOTOS_PER_MESSAGE - photos.length;
+    if (room <= 0) { Alert.alert('Three photos at a time', 'Send these first, then add more.'); return; }
+    if (photosLeft !== null && photosLeft <= 0) {
+      push({ kind: 'upgrade', text: 'You have used today’s photos on Standard. Get Pro for unlimited photos, or try again tomorrow.' });
+      return;
+    }
+    const permission = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(source === 'camera' ? 'Camera access needed' : 'Photo access needed', 'Allow access in your phone settings to show Saplaya a photo.');
+      return;
+    }
+    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.35, base64: true, exif: false };
+    const result = source === 'camera'
+      ? await ImagePicker.launchCameraAsync(options)
+      : await ImagePicker.launchImageLibraryAsync({ ...options, allowsMultipleSelection: room > 1, selectionLimit: room });
+    if (result.canceled) return;
+    let tooLarge = 0;
+    const picked: Photo[] = [];
+    for (const asset of result.assets.slice(0, room)) {
+      if (!asset.base64) continue;
+      if (asset.base64.length > MAX_PHOTO_BASE64) { tooLarge += 1; continue; }
+      const mime = asset.mimeType === 'image/png' || asset.mimeType === 'image/webp' ? asset.mimeType : 'image/jpeg';
+      picked.push({ uri: asset.uri, mime, data: asset.base64 });
+    }
+    if (tooLarge) Alert.alert('Photo too large', 'Choose a smaller photo or take it a little further away.');
+    if (picked.length) setPhotos((current) => [...current, ...picked].slice(0, PHOTOS_PER_MESSAGE));
+  }, [photos.length, photosLeft, push]);
+
+  const choosePhoto = useCallback(() => {
+    Alert.alert('Show Saplaya a photo', 'A shopping list, your fridge, a dish or produce.', [
+      { text: 'Take a photo', onPress: () => void addPhotos('camera') },
+      { text: 'Choose from library', onPress: () => void addPhotos('library') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, [addPhotos]);
 
   const stopSpeaking = useCallback(() => {
     Speech.stop();
@@ -148,11 +215,12 @@ export default function AssistantScreen({ navigation }: any) {
       speechQueue.current = Math.max(0, speechQueue.current - 1);
       if (speechQueue.current === 0 && mounted.current) setSpeaking(false);
     };
+    const chosen = prefsRef.current;
     Speech.speak(sentence, {
       language: english ? 'en-GB' : speechRegion(language),
-      voice: english ? voiceRef.current.en : undefined,
-      rate: 1.0,
-      pitch: english ? 0.92 : 1,
+      voice: chosen.voice || (english ? voiceRef.current.en : undefined),
+      rate: chosen.rate,
+      pitch: chosen.pitch,
       onDone: finished,
       onStopped: finished,
       onError: finished,
@@ -184,7 +252,9 @@ export default function AssistantScreen({ navigation }: any) {
 
   const send = useCallback(async (raw: string, viaVoice = false, spokenLanguage?: string) => {
     const text = raw.trim();
-    if (!text || busy) return;
+    const attached = viaVoice ? [] : photos;
+    if ((!text && !attached.length) || busy) return;
+    if (attached.length) setPhotos([]);
     stopSpeaking();
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -193,7 +263,8 @@ export default function AssistantScreen({ navigation }: any) {
     setDraft('');
     setInterim('');
     setBusy(true);
-    const userEntry = push({ kind: 'user', text });
+    const userEntry = push({ kind: 'user', text, photos: attached.length ? attached.map((photo) => photo.uri) : undefined });
+    const chosen = prefsRef.current;
     let replyId: number | null = null;
     let replyText = '';
     let speechBuffer = '';
@@ -222,16 +293,21 @@ export default function AssistantScreen({ navigation }: any) {
           language: spokenLanguage || assistantLanguage(),
           place: place.approximate ? undefined : place.label.slice(0, 160),
           time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
-          memory: false,
-          tier: isPro ? tier : 'standard',
+          memory: chosen.memory,
+          tier,
           voice: viaVoice,
           session_id: sessionId ?? undefined,
+          images: attached.length ? attached.map((photo) => ({ mime: photo.mime, data: photo.data })) : undefined,
+          nickname: chosen.nickname.trim() || undefined,
+          about: chosen.about.trim() || undefined,
+          style: chosen.style,
+          reply_language: chosen.replyLanguage || undefined,
           basket: store.lines.map((line) => ({ product_id: line.product.id, qty: line.qty, name: labeledName(line.product), unit: line.product.unit })),
         }),
       });
       if (!response.ok || !response.body) {
         const body = await response.json().catch(() => null);
-        if (body?.code === 'daily_limit' || body?.code === 'pro_required') {
+        if (body?.code === 'daily_limit' || body?.code === 'pro_required' || body?.code === 'photo_limit') {
           push({ kind: 'upgrade', text: String(body.error) });
           // Spoken questions get a spoken answer, even when it is a limit.
           if (viaVoice) say(String(body.error));
@@ -244,8 +320,9 @@ export default function AssistantScreen({ navigation }: any) {
           setEntries((current) => current.map((entry) => (entry.id === userEntry && entry.kind === 'user' ? { ...entry, text: data.text } : entry)));
         } else if (event === 'lang' && typeof data.language === 'string') {
           languageRef.current = data.language;
-          AsyncStorage.setItem(PREFS_KEY, JSON.stringify({ speak, handsFree, lang: data.language })).catch(() => {});
+          AsyncStorage.setItem(PREFS_KEY, JSON.stringify({ ...prefsRef.current, lang: data.language })).catch(() => {});
         } else if (event === 'text') {
+          if (replyId === null) buzz(Haptics.ImpactFeedbackStyle.Soft);
           appendReply(String(data.delta ?? ''));
         } else if (event === 'action') {
           applyAction(data);
@@ -259,9 +336,9 @@ export default function AssistantScreen({ navigation }: any) {
         }
       });
       if (speechBuffer.trim()) say(speechBuffer.trim());
-      setPlan((current) => (current && current.plan === 'standard' ? { ...current, used: { messages: current.used.messages + 1, voice: current.used.voice + (viaVoice ? 1 : 0) } } : current));
+      setPlan((current) => (current && current.plan === 'standard' ? { ...current, used: { messages: current.used.messages + 1, voice: current.used.voice + (viaVoice ? 1 : 0), images: (current.used.images ?? 0) + attached.length } } : current));
       // When Saplaya asks a question by voice, listen for the answer once it stops speaking.
-      followUpRef.current = viaVoice && /[?？]\s*$/.test(replyText.trim());
+      followUpRef.current = chosen.conversation && viaVoice && /[?？]\s*$/.test(replyText.trim());
     } catch (error) {
       if (!controller.signal.aborted) {
         const message = error instanceof Error ? error.message : 'Something went wrong.';
@@ -274,7 +351,7 @@ export default function AssistantScreen({ navigation }: any) {
         if (mounted.current) setBusy(false);
       }
     }
-  }, [applyAction, busy, handsFree, isPro, place.approximate, place.label, push, say, speak, stopSpeaking, store.lines, tier]);
+  }, [applyAction, buzz, busy, photos, place.approximate, place.label, push, say, stopSpeaking, store.lines, tier]);
 
   /* ---------------------------------------------------------------- voice */
 
@@ -300,10 +377,10 @@ export default function AssistantScreen({ navigation }: any) {
     confidenceRef.current = 0;
     audioUriRef.current = null;
     setListening(true);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    buzz();
     // Keep the recording too, so speech in any language can be written down exactly.
     ExpoSpeechRecognitionModule.start({ lang: listenLanguage(), interimResults: true, continuous: false, recordingOptions: { persist: true, outputSampleRate: 16000, outputEncoding: 'pcmFormatInt16' } });
-  }, [ensureMic, listenLanguage, stopSpeaking]);
+  }, [buzz, ensureMic, listenLanguage, stopSpeaking]);
 
   const startWake = useCallback(async () => {
     if (!(await ensureMic())) { setHandsFree(false); return; }
@@ -327,6 +404,7 @@ export default function AssistantScreen({ navigation }: any) {
       if (request && !event.isFinal) return;
       modeRef.current = 'idle';
       try { ExpoSpeechRecognitionModule.abort(); } catch { /* idle */ }
+      buzz(Haptics.ImpactFeedbackStyle.Medium);
       const confidence = event.results[0]?.confidence;
       // A whole request understood with confidence is answered at once; otherwise record it and write it down.
       if (request.length > 1 && (typeof confidence !== 'number' || confidence <= 0 || confidence >= 0.6)) void send(request, true, listenLanguage());
@@ -458,40 +536,49 @@ export default function AssistantScreen({ navigation }: any) {
     setUpgradeOpen(false);
   };
 
-  const forget = async () => {
-    stopSpeaking();
-    abortRef.current?.abort();
-    try {
-      const token = await getCustomerApiToken();
-      await fetch(`${API_URL}/me/assistant/memory`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-    } catch { /* cleared on the phone either way */ }
-    await AsyncStorage.removeItem(SESSION_KEY).catch(() => {});
-    setEntries([]);
+  const getPro = () => {
+    setSettingsOpen(false);
+    setUpgradeOpen(true);
   };
+  const dark = isPro;
 
   /* --------------------------------------------------------------- render */
 
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-      <View style={styles.header}>
+    <SafeAreaView style={[styles.root, dark && { backgroundColor: '#0E1510' }]} edges={['top', 'bottom']}>
+      <View style={[styles.header, dark && styles.darkHeader]}>
         <IntelligenceMark size={36} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.row}>
-            <Text style={styles.title}>{NAME}</Text>
-            {isPro && <View style={styles.pro}><Text style={styles.proText}>PRO</Text></View>}
+            <Text style={[styles.title, dark && { color: '#F5E6B8' }]}>{NAME}</Text>
+            {isPro && <View style={styles.pro}><Ionicons name="diamond" size={10} color={GOLD} /><Text style={styles.proText}>PRO</Text></View>}
           </View>
-          <Text numberOfLines={1} style={styles.subtitle}>{listening ? 'Listening…' : busy ? 'Thinking…' : speaking ? 'Speaking…' : handsFree ? 'Say “Saplaya” to start' : 'Ask in any language'}</Text>
+          <Text numberOfLines={1} style={[styles.subtitle, dark && { color: '#C8BFA0' }]}>{listening ? 'Listening…' : busy ? 'Thinking…' : speaking ? 'Speaking…' : handsFree ? 'Say “Saplaya” to start' : 'Ask in any language'}</Text>
         </View>
         <Pressable onPress={() => void newChat()} accessibilityRole="button" accessibilityLabel="New chat" style={styles.iconButton}>
-          <Ionicons name="create-outline" size={22} color={colors.ink} />
+          <Ionicons name="create-outline" size={22} color={dark ? '#F5E6B8' : colors.ink} />
         </Pressable>
         <Pressable onPress={() => { if (speak) stopSpeaking(); setSpeak((value) => !value); }} accessibilityRole="switch" accessibilityState={{ checked: speak }} accessibilityLabel="Speak replies" style={styles.iconButton}>
-          <Ionicons name={speak ? 'volume-high' : 'volume-mute'} size={22} color={colors.green} />
+          <Ionicons name={speak ? 'volume-high' : 'volume-mute'} size={22} color={dark ? GOLD : colors.green} />
+        </Pressable>
+        <Pressable onPress={() => openSettings(isPro ? 'voice' : 'plan')} accessibilityRole="button" accessibilityLabel="Saplaya settings" style={styles.iconButton}>
+          <Ionicons name="settings-outline" size={22} color={dark ? '#F5E6B8' : colors.ink} />
         </Pressable>
         <Pressable onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel={`Close ${NAME}`} style={styles.iconButton}>
-          <Ionicons name="close" size={24} color={colors.ink} />
+          <Ionicons name="close" size={24} color={dark ? '#F5E6B8' : colors.ink} />
         </Pressable>
       </View>
+      <AssistantSettings
+        visible={settingsOpen}
+        initial={settingsSection}
+        onClose={() => setSettingsOpen(false)}
+        prefs={prefs}
+        onChange={changePrefs}
+        plan={plan}
+        onGetPro={getPro}
+        onClearChat={() => void newChat()}
+        language={languageRef.current ?? assistantLanguage()}
+      />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
@@ -505,7 +592,7 @@ export default function AssistantScreen({ navigation }: any) {
           {upgradeOpen && (
             <View style={styles.upgrade}>
               <View style={styles.row}><Ionicons name="diamond" size={18} color={colors.yellowDeep} /><Text style={styles.cardTitle}>Saplaya Pro</Text></View>
-              {PRO_FEATURES.map((feature) => <View key={feature} style={styles.row}><Ionicons name="checkmark" size={16} color={colors.green} /><Text style={styles.cardLineText}>{feature}</Text></View>)}
+              {PRO_BENEFITS.map((feature) => <View key={feature} style={styles.row}><Ionicons name="checkmark" size={16} color={colors.green} /><Text style={styles.cardLineText}>{feature}</Text></View>)}
               {plan && <Text style={styles.cardMuted}><Text style={styles.cardTotal}>{formatPrice(plan.price_tzs)}</Text> for {plan.days} days. It does not renew by itself.</Text>}
               {plan?.can_buy === false || !tiers.some((option) => option.id === 'pro' && option.available) ? (
                 <Text style={styles.cardMuted}>Log in from your account to get Pro.</Text>
@@ -523,17 +610,32 @@ export default function AssistantScreen({ navigation }: any) {
           {entries.length === 0 && available !== false && !upgradeOpen && (
             <View style={styles.empty}>
               <IntelligenceMark size={64} />
-              <Text style={styles.emptyTitle}>What can I help with?</Text>
+              <Text style={[styles.emptyTitle, dark && { color: '#F5E6B8' }]}>{prefs.nickname.trim() ? `What can I do for you, ${prefs.nickname.trim()}?` : 'What can I help with?'}</Text>
               {SUGGESTIONS.map((suggestion) => (
-                <Pressable key={suggestion} onPress={() => void send(suggestion)} style={styles.suggestion} accessibilityRole="button">
-                  <Text style={styles.suggestionText}>{suggestion}</Text>
+                <Pressable key={suggestion} onPress={() => void send(suggestion)} style={[styles.suggestion, dark && styles.darkSuggestion]} accessibilityRole="button">
+                  <Text style={[styles.suggestionText, dark && { color: '#F5E6B8' }]}>{suggestion}</Text>
                 </Pressable>
               ))}
+              <Pressable onPress={choosePhoto} style={[styles.suggestion, dark && styles.darkSuggestion, styles.row, { alignItems: 'center' }]} accessibilityRole="button">
+                <Ionicons name="camera-outline" size={18} color={dark ? GOLD : colors.green} />
+                <Text style={[styles.suggestionText, dark && { color: '#F5E6B8' }]}>Show me a photo of your list or fridge</Text>
+              </Pressable>
             </View>
           )}
           {entries.map((entry) => {
-            if (entry.kind === 'user') return <View key={entry.id} style={[styles.bubble, styles.userBubble]}><Text style={styles.userText}>{entry.text}</Text></View>;
-            if (entry.kind === 'assistant') return <View key={entry.id} style={styles.botRow}><IntelligenceMark size={24} /><Text style={[styles.botText, { flex: 1 }]}>{entry.text}</Text></View>;
+            if (entry.kind === 'user') {
+              return (
+                <View key={entry.id} style={[styles.bubble, styles.userBubble, dark && styles.darkUserBubble]}>
+                  {entry.photos?.length ? (
+                    <View style={styles.photoRow}>
+                      {entry.photos.map((uri) => <Image key={uri} source={{ uri }} style={styles.sentPhoto} accessibilityLabel="Photo you sent" />)}
+                    </View>
+                  ) : null}
+                  {entry.text ? <Text style={[styles.userText, dark && { color: '#F5E6B8' }]}>{entry.text}</Text> : null}
+                </View>
+              );
+            }
+            if (entry.kind === 'assistant') return <View key={entry.id} style={styles.botRow}><IntelligenceMark size={24} /><Text style={[styles.botText, dark && { color: '#EDE7D3' }, { flex: 1 }]}>{entry.text}</Text></View>;
             if (entry.kind === 'upgrade') {
               return (
                 <View key={entry.id} style={styles.card}>
@@ -577,63 +679,56 @@ export default function AssistantScreen({ navigation }: any) {
           {micProblem && <Text style={styles.error}>{micProblem}</Text>}
         </ScrollView>
 
-        {menuOpen && (
-          <View style={styles.menu}>
-            <Pressable onPress={() => { setTier('standard'); setMenuOpen(false); }} accessibilityRole="menuitem" style={styles.menuItem}>
-              <Ionicons name="chatbubble-ellipses" size={18} color={colors.green} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.menuTitle}>{NAME}</Text>
-                <Text style={styles.cardMuted}>{messagesLeft === null ? 'Everyday help' : `Everyday help · ${messagesLeft} messages left today`}</Text>
-              </View>
-              {(!isPro || tier !== 'pro') && <Ionicons name="checkmark" size={18} color={colors.green} />}
-            </Pressable>
-            <Pressable onPress={() => { setMenuOpen(false); if (isPro) setTier('pro'); else setUpgradeOpen(true); }} accessibilityRole="menuitem" style={styles.menuItem}>
-              <Ionicons name="diamond" size={18} color={colors.yellowDeep} />
-              <View style={{ flex: 1 }}>
-                <Text style={styles.menuTitle}>{NAME} Pro</Text>
-                <Text style={styles.cardMuted}>Unlimited chats and voice, smarter answers</Text>
-              </View>
-              {isPro ? (tier === 'pro' && <Ionicons name="checkmark" size={18} color={colors.green} />) : <Text style={styles.upgradeChip}>Upgrade</Text>}
-            </Pressable>
-            {entries.length > 0 && (
-              <Pressable onPress={() => { setMenuOpen(false); void forget(); }} accessibilityRole="menuitem" style={styles.menuItem}>
-                <Ionicons name="trash-outline" size={18} color="#B71C1C" />
-                <Text style={[styles.menuTitle, { color: '#B71C1C' }]}>Delete my chats</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
-        <View style={styles.composer}>
+        <View style={[styles.composer, dark && styles.darkComposer]}>
+          {photos.length > 0 && (
+            <View style={styles.photoRow}>
+              {photos.map((photo, index) => (
+                <View key={photo.uri}>
+                  <Image source={{ uri: photo.uri }} style={styles.draftPhoto} accessibilityLabel={`Photo ${index + 1}`} />
+                  <Pressable onPress={() => setPhotos((current) => current.filter((item) => item.uri !== photo.uri))} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`} style={styles.removePhoto}>
+                    <Ionicons name="close" size={14} color={colors.white} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          )}
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder={`Message ${NAME}`}
-            placeholderTextColor={colors.muted}
-            style={styles.input}
+            placeholder={photos.length ? 'Ask about your photo' : `Message ${NAME}`}
+            placeholderTextColor={dark ? '#8C8570' : colors.muted}
+            style={[styles.input, dark && { color: '#F5E6B8' }]}
             multiline
             maxLength={1000}
             accessibilityLabel={`Message ${NAME}`}
           />
           <View style={styles.composerRow}>
-            <Pressable onPress={() => setMenuOpen((value) => !value)} accessibilityRole="button" accessibilityLabel={isPro ? 'Choose a model' : 'Choose a model or upgrade'} style={styles.modelButton}>
-              <Ionicons name={isPro && tier === 'pro' ? 'diamond' : 'chatbubble-ellipses'} size={17} color={isPro && tier === 'pro' ? colors.yellowDeep : colors.muted} />
-              {isPro && tier === 'pro' && <Text style={styles.menuTitle}>Pro</Text>}
-              <Ionicons name="chevron-down" size={14} color={colors.muted} />
+            <Pressable onPress={choosePhoto} disabled={busy} accessibilityRole="button" accessibilityLabel="Add a photo" style={styles.roundButton}>
+              <Ionicons name="camera-outline" size={21} color={dark ? GOLD : colors.ink} />
             </Pressable>
             {canListen && (
-              <Pressable onPress={() => setHandsFree((value) => !value)} accessibilityRole="switch" accessibilityState={{ checked: handsFree }} accessibilityLabel="Hands-free: listen for Saplaya" style={[styles.roundButton, handsFree && { backgroundColor: colors.yellow }]}>
-                <Ionicons name={handsFree ? 'ear' : 'ear-outline'} size={19} color={colors.ink} />
+              <Pressable onPress={() => setHandsFree((value) => !value)} accessibilityRole="switch" accessibilityState={{ checked: handsFree }} accessibilityLabel="Hands-free: listen for Saplaya" style={[styles.roundButton, handsFree && { backgroundColor: dark ? GOLD : colors.yellow }]}>
+                <Ionicons name={handsFree ? 'ear' : 'ear-outline'} size={19} color={dark && !handsFree ? '#F5E6B8' : colors.ink} />
               </Pressable>
             )}
-            {messagesLeft !== null && messagesLeft <= 5 && <Text style={styles.cardMuted}>{messagesLeft} left today</Text>}
+            {isPro ? (
+              <Pressable onPress={() => openSettings('plan')} accessibilityRole="button" accessibilityLabel="Saplaya Pro" style={styles.proChip}>
+                <Ionicons name="diamond" size={13} color={GOLD} />
+                <Text style={styles.proChipText}>Pro</Text>
+              </Pressable>
+            ) : (
+              <Pressable onPress={() => openSettings('plan')} accessibilityRole="button" accessibilityLabel="Your plan" style={styles.planChip}>
+                <Text style={styles.planChipText}>{messagesLeft !== null && messagesLeft <= 5 ? `${messagesLeft} left today` : 'Get Pro'}</Text>
+              </Pressable>
+            )}
             <View style={{ flex: 1 }} />
             {canListen && (
               <Pressable onPress={toggleMic} accessibilityRole="button" accessibilityLabel={listening ? 'Stop listening' : 'Talk to Saplaya'} style={[styles.roundButton, listening && { backgroundColor: '#C62828' }]}>
-                <Ionicons name={listening ? 'stop' : 'mic'} size={20} color={listening ? colors.white : colors.ink} />
+                <Ionicons name={listening ? 'stop' : 'mic'} size={20} color={listening ? colors.white : dark ? '#F5E6B8' : colors.ink} />
               </Pressable>
             )}
-            <Pressable onPress={() => void send(draft)} disabled={!draft.trim() || busy} accessibilityRole="button" accessibilityLabel="Send" style={[styles.send, (!draft.trim() || busy) && { backgroundColor: colors.line }]}>
-              <Ionicons name="arrow-up" size={20} color={!draft.trim() || busy ? colors.muted : colors.white} />
+            <Pressable onPress={() => void send(draft)} disabled={(!draft.trim() && !photos.length) || busy} accessibilityRole="button" accessibilityLabel="Send" style={[styles.send, dark && { backgroundColor: GOLD }, ((!draft.trim() && !photos.length) || busy) && { backgroundColor: dark ? '#2E3A2F' : colors.line }]}>
+              <Ionicons name="arrow-up" size={20} color={(!draft.trim() && !photos.length) || busy ? colors.muted : dark ? '#0E1510' : colors.white} />
             </Pressable>
           </View>
         </View>
@@ -648,8 +743,20 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: colors.yellow, backgroundColor: colors.white },
   title: { fontSize: 19, fontWeight: '900', color: colors.ink },
   subtitle: { fontSize: 12, fontWeight: '700', color: colors.muted },
-  pro: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: '#1B5E20' },
-  proText: { color: colors.yellow, fontWeight: '900', fontSize: 10, letterSpacing: 1.8 },
+  pro: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: '#172119', borderWidth: 1, borderColor: GOLD },
+  proText: { color: GOLD, fontWeight: '900', fontSize: 10, letterSpacing: 1.8 },
+  darkHeader: { backgroundColor: '#0E1510', borderBottomColor: GOLD },
+  darkSuggestion: { backgroundColor: '#172119', borderColor: '#3A3420' },
+  darkUserBubble: { backgroundColor: '#172119', borderColor: '#2E3A2F' },
+  darkComposer: { backgroundColor: '#172119', borderColor: '#2E3A2F' },
+  photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 4, paddingTop: 4 },
+  sentPhoto: { width: 96, height: 96, borderRadius: 12 },
+  draftPhoto: { width: 60, height: 60, borderRadius: 10 },
+  removePhoto: { position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.7)' },
+  proChip: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32, paddingHorizontal: 10, borderRadius: 16, borderWidth: 1, borderColor: GOLD },
+  proChipText: { color: GOLD, fontWeight: '900', fontSize: 13 },
+  planChip: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 16, backgroundColor: '#FFF8D6' },
+  planChipText: { color: '#8F6B00', fontWeight: '900', fontSize: 12 },
   botRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', alignSelf: 'stretch' },
   upgrade: { gap: 8, padding: 16, borderRadius: radius.lg, borderWidth: 1.5, borderColor: colors.yellow, backgroundColor: '#FFF8E1' },
   upgradeChip: { overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.yellow, color: colors.ink, fontWeight: '900', fontSize: 11 },

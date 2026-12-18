@@ -1,3 +1,4 @@
+import type { ShopMode } from './volume';
 import { MIN_LINE_TOTAL_TZS, isWeighed } from './product-variants';
 import type { StorefrontProduct } from './storefront-contract';
 
@@ -42,7 +43,7 @@ export function smallestWorthwhile(product: Pick<StorefrontProduct, 'retail_pric
  * worth at least TZS 500); in wholesale mode the first tap jumps straight to the wholesale minimum
  * so the wholesale price applies. Never exceeds stock.
  */
-export function basketTarget(product: Pick<StorefrontProduct, 'stock' | 'wholesale_min_qty' | 'variant' | 'retail_price' | 'unit'>, currentQty: number, preferredMode: 'retail' | 'wholesale') {
+export function basketTarget(product: Pick<StorefrontProduct, 'stock' | 'wholesale_min_qty' | 'variant' | 'retail_price' | 'unit'>, currentQty: number, preferredMode: ShopMode) {
   const cap = Math.min(product.stock, 10000);
   if (cap <= 0) return 0;
   const first = currentQty <= 0 ? Math.max(1, smallestWorthwhile(product)) : 0;

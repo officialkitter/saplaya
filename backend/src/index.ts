@@ -868,7 +868,8 @@ async function deliveryChargeFor(
     return { distance_fee: 0, speed_fee: data };
   }
   const speedFee = deliverySpeedFeeFor(mode, window, settings.delivery_option_fees);
-  return speedFee === null ? null : { distance_fee: deliveryFor(distance, settings), speed_fee: speedFee };
+  // Rounded like the stored distance_km, so the band matches the database check at the edges.
+  return speedFee === null ? null : { distance_fee: deliveryFor(Number(distance.toFixed(2)), settings), speed_fee: speedFee };
 }
 
 /**
@@ -2732,7 +2733,7 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
     if (message.includes('Checkout request key was reused')) {
       return res.status(409).json({ error: 'Your basket changed while the order was being placed. Review it and try again.' });
     }
-    if (/not enough stock|no longer available|price .* changed|wholesale minimum/i.test(message)) {
+    if (/not enough stock|no longer available|price .* changed|wholesale minimum|delivery charge has changed|order mode|refresh checkout|delivery window|delivery timeframe|delivery option|recipient details|delivery address/i.test(message)) {
       return res.status(409).json({ error: message });
     }
     return res.status(500).json({ error: 'Could not place your order. Please try again.' });

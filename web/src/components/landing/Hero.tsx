@@ -34,10 +34,10 @@ export function Hero({ initialData, initialError = false }: { initialData?: Stor
 
           <div className="mt-9">
             <p className="mb-3 text-lg font-bold">Try it. Slide to switch how you shop.</p>
-            <ModeSlide wholesale={wholesale} onChange={(value) => setPreferredMode(value ? 'wholesale' : 'retail')} />
-            {mode !== preferredMode && <p className="mt-2 text-sm font-bold" style={{ color: theme.accent }}>{theme.label} unlocked by basket quantity</p>}
+            <ModeSlide value={preferredMode} onChange={setPreferredMode} />
+            {preferredMode !== 'mixed' && mode !== preferredMode && <p className="mt-2 text-sm font-bold" style={{ color: theme.accent }}>{theme.label} unlocked by basket quantity</p>}
             <p className="mt-3 min-h-6 text-ink-soft">
-              {wholesale ? 'See wholesale prices and minimum quantities.' : 'Shop individual items at retail prices.'}
+              {preferredMode === 'mixed' ? 'Retail and wholesale side by side. Each item is priced by how much you take.' : wholesale ? 'See wholesale prices and minimum quantities.' : 'Shop individual items at retail prices.'}
             </p>
           </div>
 

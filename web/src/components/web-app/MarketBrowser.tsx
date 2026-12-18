@@ -2,6 +2,7 @@
 
 import { ChevronRight, Search, SlidersHorizontal, Sprout, X } from 'lucide-react';
 import { categoryIcon } from '@/lib/category-icons';
+import type { ShopMode } from '@/lib/volume';
 import Link from 'next/link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FeaturedProducts, pickFeatured } from '@/components/product/FeaturedProducts';
@@ -50,7 +51,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
   initialError: boolean;
   initialQuery: string;
   initialCategory: string;
-  initialMode: 'retail' | 'wholesale' | null;
+  initialMode: ShopMode | null;
   focusProductId: string | null;
 }) {
   const market = useGlobalMarket();
@@ -216,7 +217,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
           <div>
             <h2 className="font-display text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Fresh Produce Market</h2>
           </div>
-          <div className="w-full sm:w-80"><ModeSlide wholesale={preferredMode === 'wholesale'} onChange={(wholesale) => setPreferredMode(wholesale ? 'wholesale' : 'retail')} /></div>
+          <div className="w-full sm:w-80"><ModeSlide value={preferredMode} onChange={setPreferredMode} /></div>
         </div>
 
         <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[290px_minmax(0,1fr)] lg:gap-8">

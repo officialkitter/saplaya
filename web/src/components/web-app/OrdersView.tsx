@@ -144,7 +144,7 @@ function PlanBuilder({ open, onClose, options, initial, api }: { open: boolean; 
     if (!open || !items.length) { setQuote(null); return; }
     let active = true;
     const timer = window.setTimeout(() => {
-      void estimate(preferredMode, items).then((result) => { if (active) setQuote(result); }).catch(() => { if (active) setQuote(null); });
+      void estimate(preferredMode === 'wholesale' ? 'wholesale' : 'retail', items).then((result) => { if (active) setQuote(result); }).catch(() => { if (active) setQuote(null); });
     }, 300);
     return () => { active = false; window.clearTimeout(timer); };
   }, [open, items, preferredMode, estimate]);
@@ -156,7 +156,7 @@ function PlanBuilder({ open, onClose, options, initial, api }: { open: boolean; 
     setError('');
     try {
       const draft = {
-        name: name.trim() || 'My plan', cadence, next_run_on: date, delivery_window: window_, mode: preferredMode,
+        name: name.trim() || 'My plan', cadence, next_run_on: date, delivery_window: window_, mode: preferredMode === 'wholesale' ? 'wholesale' as const : 'retail' as const,
         budget: Number(budget) > 0 ? Number(budget) : null,
         source_list_id: source !== 'basket' && source !== 'plan' ? source : initial?.source_list_id ?? null,
         items,

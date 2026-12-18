@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStorefrontCart } from '@/lib/cart';
 import { useGlobalMarket } from '@/lib/global-market';
 import { StorefrontRequestError, storefrontRequest } from '@/lib/storefront-auth';
-import { orderMode, volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
+import { basketTiers, MIXED_THEME, orderMode, volumePrice, volumeTheme, volumeTier, type ShopMode } from '@/lib/volume';
 import { DeliveryAddressSearch } from '@/components/DeliveryAddressSearch';
 import { availableDailyDeliveryWindows, customDeliveryDays, customSlotLabel, dailyDeliveryDay, emergencyDeliveryDays } from '@/lib/delivery-time';
 import { buildDeliveryNote, DELIVERY_MEMOS, DELIVERY_NOTE_MAX } from '@/lib/delivery-note';
@@ -138,7 +138,9 @@ export default function CheckoutPage() {
     if (kind === 'window') return cheapestWindow === null ? 'Priced for your basket' : cheapestWindow === 0 ? 'Free' : `From ${formatTZS(cheapestWindow)}`;
     return 'Priced for your basket';
   };
-  const theme = volumeTheme(mode);
+  const tiers = basketTiers(lines);
+  const mixed = tiers.length > 1;
+  const theme = mixed ? MIXED_THEME : volumeTheme(mode);
   const payOptions = useMemo<PayOption[]>(() => {
     const built = buildPayOptions({
       providers: options?.payment_providers ?? [],
@@ -341,9 +343,19 @@ export default function CheckoutPage() {
       <section style={{ backgroundColor: theme.background }} className="rounded-3xl p-4 sm:p-6">
         <Link href="/" className="text-sm font-bold text-leaf-deep underline">Continue browsing</Link>
         <h1 className="mt-4 font-display text-3xl font-extrabold" style={{ color: theme.accent }}>{theme.label} basket</h1>
-        <p role="status" className="mt-2 inline-flex rounded-full px-3 py-1 text-sm font-bold" style={{ color: theme.accent, backgroundColor: theme.soft }}>
-          {theme.label}
-        </p>
+        {mixed ? (
+          <div role="status" aria-label={`Mixed basket: ${tiers.map((tier) => volumeTheme(tier).label).join(', ')}`} className="mt-2 flex flex-wrap items-center gap-1.5">
+            {tiers.map((tier) => {
+              const look = volumeTheme(tier);
+              return <span key={tier} className="inline-flex rounded-full px-3 py-1 text-sm font-bold" style={{ color: look.accent, backgroundColor: look.soft }}>{look.label}</span>;
+            })}
+            <span className="text-xs font-semibold text-ink-mute">Each item is priced at its own quantity.</span>
+          </div>
+        ) : (
+          <p role="status" className="mt-2 inline-flex rounded-full px-3 py-1 text-sm font-bold" style={{ color: theme.accent, backgroundColor: theme.soft }}>
+            {theme.label}
+          </p>
+        )}
         {lines.length > 0 && <CheckoutAccountBanner />}
         {!lines.length ? (
           <div className="mt-6 rounded-3xl border border-line bg-white p-8 text-center">
@@ -447,9 +459,10 @@ export default function CheckoutPage() {
           <DeliveryAddressSearch />
 
           <label className="block text-sm font-bold">Order type
-            <select value={preferredMode} onChange={(event) => setPreferredMode(event.target.value as 'retail' | 'wholesale')} className="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5">
+            <select value={preferredMode} onChange={(event) => setPreferredMode(event.target.value as ShopMode)} className="mt-1 w-full rounded-xl border border-line bg-white px-3 py-2.5">
               <option value="retail">Retail</option>
               <option value="wholesale">Wholesale</option>
+              <option value="mixed">Mixed (retail and wholesale together)</option>
             </select>
           </label>
           <fieldset className="space-y-2">

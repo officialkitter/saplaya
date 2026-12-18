@@ -5,7 +5,7 @@ import { View as MotiView } from 'moti/build/components/view';
 import { Ionicons } from '@expo/vector-icons';
 import { useStore } from '../store/StoreContext';
 import { colors, glassElevated, radius, shadow, TAB_BAR_CLEARANCE, volumeTheme } from '../theme';
-import { unlockedVolumeTier, volumeTierLabel } from '../lib/volume';
+import { basketTiers, unlockedVolumeTier, volumeTierLabel } from '../lib/volume';
 import { useCurrency } from '../lib/currency';
 import CelebrationModal from '../components/CelebrationModal';
 import AssistantLauncher from '../components/AssistantLauncher';
@@ -23,6 +23,8 @@ export default function CartScreen({ navigation }: any) {
     return rank[tier] > rank[highest] ? tier : highest;
   }, mode);
   const tierTheme = volumeTheme(activeTier);
+  const tiers = basketTiers(lines);
+  const mixed = tiers.length > 1;
 
   const updateQuantity = (line: CartLine, qty: number) => {
     const tier = unlockedVolumeTier(line.product, line.qty, qty, baseMode);
@@ -59,7 +61,15 @@ export default function CartScreen({ navigation }: any) {
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: tierTheme.background }]} edges={['top']}>
-      <Text style={[styles.h1, { color: tierTheme.accent }]}>{activeTier === 'mega_bulk' ? 'Mega-bulk basket' : activeTier === 'bulk' ? 'Bulk basket' : 'Your basket'}</Text>
+      <Text style={[styles.h1, { color: tierTheme.accent }]}>{mixed ? 'Mixed basket' : activeTier === 'mega_bulk' ? 'Mega-bulk basket' : activeTier === 'bulk' ? 'Bulk basket' : 'Your basket'}</Text>
+      {mixed && (
+        <View style={styles.tierRow} accessibilityLabel={`Mixed basket: ${tiers.map(volumeTierLabel).join(', ')}. Each item is priced at its own quantity.`}>
+          {tiers.map((tier) => {
+            const look = volumeTheme(tier);
+            return <Text key={tier} style={[styles.tierChip, { color: look.accent, backgroundColor: look.soft }]}>{volumeTierLabel(tier)}</Text>;
+          })}
+        </View>
+      )}
       <FlatList
         data={lines}
         keyExtractor={(l) => l.product.id}
@@ -190,6 +200,8 @@ function Row({ label, value, accent }: { label: string; value: string; accent?: 
 }
 
 const styles = StyleSheet.create({
+  tierRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 20, marginTop: 6 },
+  tierChip: { overflow: 'hidden', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, fontSize: 13, fontWeight: '800' },
   packages: { flexDirection: 'row', gap: 6, marginTop: 6 },
   package: { minHeight: 30, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 15, borderWidth: 1.5, borderColor: colors.line, backgroundColor: 'rgba(255,255,255,0.7)' },
   packageText: { fontSize: 12, fontWeight: '800', color: colors.muted },

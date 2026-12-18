@@ -1,4 +1,5 @@
 /** Pure list logic shared by the local store, the server sync and tests. */
+import type { ShopMode } from './volume';
 
 export type ListRole = 'owner' | 'editor' | 'viewer';
 
@@ -66,7 +67,7 @@ export type BasketConversion<P> = {
 export function convertListToBasket<P extends { id: string; stock: number; wholesale_min_qty: number; unit: string }>(
   items: ListItem[],
   catalog: Map<string, P>,
-  preferredMode: 'retail' | 'wholesale',
+  preferredMode: ShopMode,
 ): BasketConversion<P> {
   const result: BasketConversion<P> = { add: [], problems: [] };
   for (const item of items) {

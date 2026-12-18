@@ -6,42 +6,60 @@ import * as Haptics from 'expo-haptics';
 import { useStore } from '../store/StoreContext';
 import { colors, glass, radius, volumeTheme } from '../theme';
 import Atmosphere from './Atmosphere';
+import { BASE_MODES, type BaseMode } from '../lib/volume';
 
 const H = 64;
 
-/** Big, obvious two-option slide toggle. */
+const ICONS: Record<BaseMode, { name: string; family: 'ion' | 'mci' }> = {
+  retail: { name: 'basket', family: 'ion' },
+  wholesale: { name: 'package-variant-closed', family: 'mci' },
+  mixed: { name: 'layers-triple', family: 'mci' },
+};
+const THUMB: Record<BaseMode, string> = { retail: colors.green, wholesale: colors.yellow, mixed: '#1B5E20' };
+
+/** Big, obvious three-option slide: Retail, Wholesale or Mixed (both together). */
 export function ModeToggle() {
   const { baseMode, setMode } = useStore();
-  const wholesale = baseMode === 'wholesale';
   const [w, setW] = React.useState(0);
-  const half = w / 2;
+  const third = (w - 6) / 3;
+  const index = Math.max(0, BASE_MODES.findIndex((option) => option.value === baseMode));
 
   return (
-    <Pressable
-      onPress={() => {
-        Haptics.selectionAsync().catch(() => {});
-        setMode(wholesale ? 'retail' : 'wholesale');
-      }}
+    <View
       onLayout={(e) => setW(e.nativeEvent.layout.width)}
-      accessibilityRole="switch"
-      accessibilityLabel="Switch between retail and wholesale"
-      accessibilityState={{ checked: wholesale }}
-      style={[styles.track, wholesale && { borderColor: colors.yellow }]}
+      accessibilityRole="radiogroup"
+      accessibilityLabel="Shopping mode"
+      style={[styles.track, baseMode !== 'retail' && { borderColor: baseMode === 'wholesale' ? colors.yellow : '#1B5E20' }]}
     >
       <MotiView
-        style={[styles.thumb, { width: Math.max(0, half - 6) }]}
-        animate={{ translateX: wholesale ? half : 0, backgroundColor: wholesale ? colors.yellow : colors.green }}
+        style={[styles.thumb, { width: Math.max(0, third) }]}
+        animate={{ translateX: index * third, backgroundColor: THUMB[baseMode] }}
         transition={{ type: 'spring', damping: 14, stiffness: 160 }}
       />
-      <View style={styles.label}>
-        <Ionicons name="basket" size={20} color={wholesale ? colors.muted : colors.white} />
-        <Text numberOfLines={1} style={[styles.text, { color: wholesale ? colors.muted : colors.white }]}>Retail</Text>
-      </View>
-      <View style={styles.label}>
-        <MaterialCommunityIcons name="package-variant-closed" size={20} color={wholesale ? colors.ink : colors.muted} />
-        <Text numberOfLines={1} style={[styles.text, { color: wholesale ? colors.ink : colors.muted }]}>Wholesale</Text>
-      </View>
-    </Pressable>
+      {BASE_MODES.map((option) => {
+        const active = option.value === baseMode;
+        const tint = active ? (option.value === 'wholesale' ? colors.ink : colors.white) : colors.muted;
+        const icon = ICONS[option.value];
+        return (
+          <Pressable
+            key={option.value}
+            style={styles.label}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={option.value === 'mixed' ? 'Mixed: retail and wholesale together' : option.label}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setMode(option.value);
+            }}
+          >
+            {icon.family === 'ion'
+              ? <Ionicons name={icon.name as any} size={18} color={tint} />
+              : <MaterialCommunityIcons name={icon.name as any} size={18} color={tint} />}
+            <Text numberOfLines={1} style={[styles.text, { color: tint }]}>{option.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -66,7 +84,7 @@ const styles = StyleSheet.create({
     padding: 3,
   },
   thumb: { position: 'absolute', left: 3, top: 3, height: H - 10, borderRadius: radius.xl - 4 },
-  label: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  text: { flexShrink: 1, fontSize: 16, fontWeight: '800' },
+  label: { flex: 1, minWidth: 0, height: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  text: { flexShrink: 1, fontSize: 14, fontWeight: '800' },
   backdrop: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
 });

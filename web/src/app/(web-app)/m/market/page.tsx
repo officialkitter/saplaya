@@ -19,7 +19,7 @@ export default async function MarketPage({ searchParams }: Props) {
   const query = first(params.q)?.slice(0, 100) ?? '';
   const category = first(params.category)?.slice(0, 80) ?? '';
   const modeParam = first(params.mode);
-  const mode = modeParam === 'wholesale' || modeParam === 'retail' ? modeParam : null;
+  const mode = modeParam === 'wholesale' || modeParam === 'retail' || modeParam === 'mixed' ? modeParam : null;
   const product = first(params.product)?.slice(0, 80) ?? null;
   let initialData: StorefrontPageData | undefined;
   let initialError = false;

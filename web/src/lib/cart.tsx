@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isStorefrontProduct, withoutProtectedPrices, type StorefrontProduct } from './storefront';
-import { orderMode, type VolumeTier } from './volume';
+import { orderMode, type ShopMode, type VolumeTier } from './volume';
 import { isPackageId, type PackageId, minimumQty } from './product-variants';
 import { parseBasketMirror, readSharedCookie, sharedCookieDomain, writeSharedCookie, type BasketMirror, type BasketMirrorLine } from './shared-cookies';
 
@@ -13,8 +13,8 @@ type StorefrontCartValue = {
   lines: StorefrontCartLine[];
   count: number;
   mode: VolumeTier;
-  preferredMode: 'retail' | 'wholesale';
-  setPreferredMode: (mode: 'retail' | 'wholesale') => void;
+  preferredMode: ShopMode;
+  setPreferredMode: (mode: ShopMode) => void;
   /** Adds one unit, or exactly qty when given (the product page uses sizes such as 0.25 kg). */
   add: (product: StorefrontProduct, options?: { qty?: number; pkg?: PackageId }) => void;
   /** Add several products at once (e.g. a list or a reorder); quantities add to what is already in the basket. */
@@ -69,7 +69,7 @@ function isCartLine(value: unknown): value is StorefrontCartLine {
 
 export function StorefrontCartProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<StorefrontCartLine[]>([]);
-  const [preferredMode, setPreferredMode] = useState<'retail' | 'wholesale'>('retail');
+  const [preferredMode, setPreferredMode] = useState<ShopMode>('retail');
   const [ready, setReady] = useState(false);
   const skipSave = useRef(true);
 

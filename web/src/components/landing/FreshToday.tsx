@@ -108,7 +108,7 @@ export function FreshToday({
         </a>
         {showShoppingMode && (
           <div className="mt-6">
-            <ModeSlide wholesale={preferredMode === 'wholesale'} onChange={(wholesale) => setPreferredMode(wholesale ? 'wholesale' : 'retail')} />
+            <ModeSlide value={preferredMode} onChange={setPreferredMode} />
           </div>
         )}
         {market.location && (

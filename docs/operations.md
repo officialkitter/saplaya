@@ -488,3 +488,10 @@ Plain, professional pages for 400, 401, 402, 403, 404, 408, 429, 500, 502, 503 a
 - Replace any remaining stock product imagery with properly licensed, production product photography.
 - Delivery tiers are stored in `platform_settings`; the backend is authoritative for checkout pricing.
 - Use Pesapal sandbox mode until the full IPN and server verification flow has been tested in the target deployment.
+
+## Mixed baskets and Mixed mode (19 Dec 2026)
+- One basket may hold retail, wholesale, bulk and mega-bulk lines. Each line is priced by its own quantity; the highest tier only decides the delivery options (morning/evening for retail and wholesale, timeframes for bulk).
+- Migration `20261222090000_mixed_baskets.sql` makes the database agree with the API: `volume_unit_price` no longer forces the wholesale price on small lines and falls back like the API when a bulk price is missing; `place_paid_order` and `place_cash_on_delivery_order` no longer reject small lines in a wholesale basket.
+- The API picks the delivery band from the distance rounded to two decimals, as stored, so the database check agrees at band edges. When the database refuses an order, the shopper now sees the reason instead of "Could not place your order".
+- Shoppers can choose Retail, Wholesale or Mixed on the website and in the app. Mixed shows retail and wholesale prices together; checkout and the app basket label a basket "Mixed" with a chip for each tier in it. Saved plans store Mixed as Retail.
+- The app now has Saplaya photos (up to 3 per message; Standard 5 a day) and the same settings as the website (Plan, Voice, Personal, Privacy). It needs a new app build.

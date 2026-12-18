@@ -1,7 +1,7 @@
 import { smallestWorthwhile } from './product-card';
 import { isWeighed, packagedPrice } from './product-variants';
 import { isStorefrontProduct, withoutProtectedPrices, type StorefrontProduct } from './storefront-contract';
-import { volumePrice } from './volume';
+import { volumePrice, type ShopMode } from './volume';
 
 export type HighlightSectionId = 'recommended' | 'special' | 'trending' | 'picked' | 'budget';
 export type HighlightSection = { id: HighlightSectionId; title: string; subtitle: string; items: StorefrontProduct[] };
@@ -58,7 +58,7 @@ export function parseHighlights(raw: unknown): HighlightsData | null {
 type PricedLine = { product: StorefrontProduct; qty: number; pkg?: 'essential' | 'classic' | 'premium' };
 
 /** The basket total at today's guide prices, priced like checkout (delivery is added at checkout). */
-export function basketTotal(lines: PricedLine[], preferredMode: 'retail' | 'wholesale') {
+export function basketTotal(lines: PricedLine[], preferredMode: ShopMode) {
   return Math.round(lines.reduce((sum, line) => {
     const base = volumePrice(line.product, line.qty, preferredMode);
     return base === null ? sum : sum + packagedPrice(line.product, base, line.pkg ?? 'essential') * line.qty;
