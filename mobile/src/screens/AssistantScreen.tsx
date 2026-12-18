@@ -64,6 +64,9 @@ export default function AssistantScreen({ navigation }: any) {
   const abortRef = useRef<AbortController | null>(null);
   const languageRef = useRef<string | null>(null);
   const modeRef = useRef<'idle' | 'command' | 'wake'>('idle');
+  /** Restarts wake listening after the phone stops it (Android stops after a few quiet seconds). */
+  const [wakeTick, setWakeTick] = useState(0);
+  const wakeFailures = useRef(0);
   const finalTextRef = useRef('');
   /** The recorded sentence (when the phone can save it), written down in any language by the server. */
   const audioUriRef = useRef<string | null>(null);
@@ -317,13 +320,16 @@ export default function AssistantScreen({ navigation }: any) {
       }
       setInterim(transcript);
     } else if (modeRef.current === 'wake') {
+      wakeFailures.current = 0;
       const match = WAKE_WORD.exec(transcript);
       if (!match) return;
       const request = transcript.slice(match.index + match[0].length).trim();
       if (request && !event.isFinal) return;
       modeRef.current = 'idle';
       try { ExpoSpeechRecognitionModule.abort(); } catch { /* idle */ }
-      if (request.length > 1) void send(request, true);
+      const confidence = event.results[0]?.confidence;
+      // A whole request understood with confidence is answered at once; otherwise record it and write it down.
+      if (request.length > 1 && (typeof confidence !== 'number' || confidence <= 0 || confidence >= 0.6)) void send(request, true, listenLanguage());
       else void startListening();
     }
   });
@@ -347,6 +353,12 @@ export default function AssistantScreen({ navigation }: any) {
   useSpeechRecognitionEvent('end', () => {
     const mode = modeRef.current;
     modeRef.current = 'idle';
+    if (mode === 'wake') {
+      // Keep listening for "Saplaya": start again, waiting longer after repeated failures.
+      const delay = wakeFailures.current ? Math.min(30_000, 1000 * 2 ** wakeFailures.current) : 300;
+      setTimeout(() => { if (mounted.current) setWakeTick((tick) => tick + 1); }, delay);
+      return;
+    }
     if (mode === 'command') {
       const heard = finalTextRef.current.trim();
       finalTextRef.current = '';
@@ -382,6 +394,7 @@ export default function AssistantScreen({ navigation }: any) {
       setHandsFree(false);
     }
     if (modeRef.current === 'command') setListening(false);
+    if (modeRef.current === 'wake' && event.error !== 'no-speech' && event.error !== 'aborted') wakeFailures.current += 1;
   });
 
   // Conversation: listen for the answer to a spoken question once Saplaya has finished.
@@ -402,7 +415,7 @@ export default function AssistantScreen({ navigation }: any) {
         try { ExpoSpeechRecognitionModule.abort(); } catch { /* idle */ }
       }
     };
-  }, [busy, canListen, handsFree, listening, speaking, startWake, entries.length]);
+  }, [busy, canListen, handsFree, listening, speaking, startWake, entries.length, wakeTick]);
 
   const toggleMic = () => {
     if (listening) {

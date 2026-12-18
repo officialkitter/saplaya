@@ -78,7 +78,7 @@ const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'Which fruits are 
 const PRO_FEATURES = ['Unlimited chats and voice', 'Smarter, more detailed answers', 'Priority when Saplaya is busy'];
 
 /** "Saplaya", "hey Saplaya" or "supplier", allowing for the usual mis-hearings. */
-const WAKE_WORD = /(?:^|[\s,.!?])(?:(?:hey|hi|ok|okay|hello|habari|hujambo)\s+)?(?:sap+\s?l[a-z]*|sup+l(?:ier|yer|ya|aya)s?)(?=$|[\s,.!?])[\s,.!?]*/i;
+const WAKE_WORD = /(?:^|[\s,.!?])(?:(?:hey|hi|ok|okay|hello|habari|hujambo)\s+)?(?:[sz]a[pb]{1,2}a?\s?l(?:ay(?:a|ah|er)?|ai(?:a|ya)?|ey(?:a|ah)|ya|ia)|s[au]p{1,2}\s?l(?:aya|ayer|ya|ier|yer|eya)s?|sa\s?playa|supply\s?a)(?=$|[\s,.!?])[\s,.!?]*/i;
 
 /** Speech recognition needs a region; the reply language alone (e.g. "sw") is not always enough. */
 const REGION: Record<string, string> = { sw: 'sw-TZ', en: 'en-US', fr: 'fr-FR', ar: 'ar-SA', pt: 'pt-PT', es: 'es-ES', zh: 'zh-CN', hi: 'hi-IN', de: 'de-DE', it: 'it-IT', ja: 'ja-JP', ko: 'ko-KR', ru: 'ru-RU', tr: 'tr-TR', am: 'am-ET', rw: 'rw-RW', so: 'so-SO' };
@@ -216,6 +216,22 @@ export function AssistantWidget() {
   const utterances = useRef(new Set<SpeechSynthesisUtterance>());
   const planRef = useRef<Plan | null>(null);
   const followUpRef = useRef(false);
+  /** The launcher steps aside while the person scrolls down to read, so it never sits on top of the page for long. */
+  const [tucked, setTucked] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY;
+    let idle = 0;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y > last + 6 && y > 160) setTucked(true);
+      else if (y < last - 6) setTucked(false);
+      last = y;
+      window.clearTimeout(idle);
+      idle = window.setTimeout(() => setTucked(false), 1200);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { window.removeEventListener('scroll', onScroll); window.clearTimeout(idle); };
+  }, []);
   useEffect(() => { planRef.current = plan; }, [plan]);
   const nextId = useRef(1);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -727,6 +743,20 @@ export function AssistantWidget() {
     if (!Constructor) return;
     wakeWantedRef.current = true;
     let restartTimer = 0;
+    let pendingTimer = 0;
+    /** Failures in a row (no network, microphone busy): wait longer before trying again. */
+    let failures = 0;
+    /** Waking up opens the voice stage at once, wherever the person is on the site. */
+    const showStage = () => {
+      if (voiceModeRef.current === 'off') voiceModeRef.current = 'full';
+      setVoiceMode(voiceModeRef.current);
+    };
+    const listenNow = () => {
+      window.clearTimeout(pendingTimer);
+      stopWake();
+      showStage();
+      startListeningRef.current();
+    };
     const begin = () => {
       if (!wakeWantedRef.current) return;
       const recognition = new Constructor();
@@ -734,23 +764,33 @@ export function AssistantWidget() {
       recognition.continuous = true;
       recognition.interimResults = true;
       recognition.onresult = (event) => {
+        failures = 0;
         for (let i = event.resultIndex ?? 0; i < event.results.length; i += 1) {
           const result = event.results[i];
           const transcript: string = result[0].transcript;
           const match = WAKE_WORD.exec(transcript);
           if (!match) continue;
           const request = transcript.slice(match.index + match[0].length).trim();
-          // Wait for the end of the sentence when there is a request after the wake word.
-          if (request && !result.isFinal) return;
-          stopWake();
-          // Waking up opens the voice stage, wherever the person is on the site.
-          if (voiceModeRef.current === 'off') voiceModeRef.current = 'full';
-          setVoiceMode(voiceModeRef.current);
-          if (request.length > 1) {
+          if (!result.isFinal) {
+            // Heard the name: show it straight away. People often carry on in the same breath
+            // ("Saplaya, how much are tomatoes?"), so wait a moment for the rest before recording,
+            // or the first words would be lost.
+            showStage();
+            window.clearTimeout(pendingTimer);
+            pendingTimer = window.setTimeout(listenNow, request ? 2500 : 700);
+            return;
+          }
+          window.clearTimeout(pendingTimer);
+          const confidence = result[0].confidence;
+          // The whole request in one breath, understood with confidence: answer it at once.
+          if (request.length > 1 && (typeof confidence !== 'number' || confidence === 0 || confidence >= 0.6)) {
+            stopWake();
+            showStage();
             chime();
-            void sendRef.current(request, true);
+            void sendRef.current(request, true, recognition.lang);
           } else {
-            startListeningRef.current();
+            // Just the name, or words it could not make out (perhaps another language): record and transcribe.
+            listenNow();
           }
           return;
         }
@@ -759,12 +799,14 @@ export function AssistantWidget() {
         if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
           setMicBlocked(true);
           wakeWantedRef.current = false;
+        } else if (event?.error && event.error !== 'no-speech' && event.error !== 'aborted') {
+          failures += 1;
         }
       };
       // Browsers end continuous listening after a while; start again while hands-free is on.
       recognition.onend = () => {
         if (wakeRef.current === recognition) wakeRef.current = null;
-        if (wakeWantedRef.current) restartTimer = window.setTimeout(begin, 400);
+        if (wakeWantedRef.current) restartTimer = window.setTimeout(begin, failures ? Math.min(30_000, 1000 * 2 ** failures) : 300);
       };
       wakeRef.current = recognition;
       try { recognition.start(); } catch { /* already running */ }
@@ -772,6 +814,7 @@ export function AssistantWidget() {
     begin();
     return () => {
       window.clearTimeout(restartTimer);
+      window.clearTimeout(pendingTimer);
       stopWake();
     };
   }, [listenLanguage, stopWake, wakeActive]);
@@ -1146,6 +1189,9 @@ export function AssistantWidget() {
           // Opens the chat, like other assistants. Voice starts only from the microphone (or "Saplaya" with Pro hands-free).
           onClick={() => setOpen(true)}
           whileTap={{ scale: 0.92 }}
+          animate={tucked && !working ? { x: -120, opacity: 0 } : { x: 0, opacity: 1 }}
+          transition={{ type: 'spring', damping: 26, stiffness: 300 }}
+          tabIndex={tucked && !working ? -1 : undefined}
           aria-label={`Chat with ${NAME}`}
           title={NAME}
           className={cn(

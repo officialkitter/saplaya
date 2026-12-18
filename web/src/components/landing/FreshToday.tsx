@@ -13,6 +13,7 @@ import { useGlobalMarket } from '@/lib/global-market';
 import { useStorefrontCart } from '@/lib/cart';
 import { volumeTheme } from '@/lib/volume';
 import { ModeSlide } from './ModeSlide';
+import { ProductSkeletons } from '@/components/product/ProductSkeletons';
 
 export function FreshToday({
   showShoppingMode = false,
@@ -162,13 +163,9 @@ export function FreshToday({
           </div>
         </div>
 
-        {loading ? (
-          <div className="mt-12 grid grid-cols-2 gap-3 sm:gap-4" aria-label="Loading available products">
-            {Array.from({ length: 4 }, (_, index) => (
-              <div key={index} className="aspect-[4/5] animate-pulse rounded-[1.75rem] bg-line" />
-            ))}
-          </div>
-        ) : error ? (
+        {loading && !products.length ? (
+          <ProductSkeletons count={4} label="Loading available products" className="mt-12 grid grid-cols-2 gap-3 sm:gap-4" />
+        ) : error && !products.length ? (
           <div className="mt-12 rounded-3xl border border-line bg-white p-8 text-center">
             <p className="font-bold text-ink">{filters.sort === 'nearby' && !market.location ? 'Allow location access to sort by nearby farms, or choose another sort.' : 'Products are temporarily unavailable.'}</p>
             <button type="button" onClick={retry} className="mt-4 font-bold text-leaf-deep underline">Try again</button>

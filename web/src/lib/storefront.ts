@@ -15,6 +15,37 @@ export type { StorefrontFilters, StorefrontPageData, StorefrontProduct } from '.
 export { isStorefrontProduct } from './storefront-contract';
 export { catalogFacts, withoutProtectedPrices } from './storefront-contract';
 
+/** Recent product lists, so returning to a page shows its products at once while fresh ones load. */
+const CACHE_KEY = 'saplaya.products.cache';
+const memoryCache = new Map<string, StorefrontPageData>();
+function cacheKey(limit: number, filters: StorefrontFilters, location?: { lat: number; lng: number } | null) {
+  const place = location ? `${location.lat.toFixed(2)},${location.lng.toFixed(2)}` : '';
+  return JSON.stringify([limit, filters.query?.trim() ?? '', filters.category ?? '', filters.minPrice ?? '', filters.maxPrice ?? '', Boolean(filters.fresh), filters.sort ?? '', place]);
+}
+function cachedPage(key: string): StorefrontPageData | null {
+  const held = memoryCache.get(key);
+  if (held) return held;
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(CACHE_KEY) ?? '{}')?.[key];
+    if (isStorefrontPageData(stored)) {
+      memoryCache.set(key, stored);
+      return stored;
+    }
+  } catch { /* storage blocked or full */ }
+  return null;
+}
+function rememberPage(key: string, data: StorefrontPageData) {
+  memoryCache.set(key, data);
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(CACHE_KEY) ?? '{}') ?? {};
+    stored[key] = data;
+    // Keep the newest few lists only.
+    const keys = Object.keys(stored);
+    for (const old of keys.slice(0, Math.max(0, keys.length - 8))) delete stored[old];
+    window.sessionStorage.setItem(CACHE_KEY, JSON.stringify(stored));
+  } catch { /* storage blocked or full */ }
+}
+
 async function fetchStorefrontProducts(limit: number, page: number, filters: StorefrontFilters, location?: { lat: number; lng: number }): Promise<StorefrontPageData> {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '');
   if (!apiUrl) throw new Error('The storefront API is not configured.');
@@ -74,11 +105,23 @@ export function useStorefrontProducts(
       return () => { active = false; generation.current += 1; };
     }
     skipInitialRequest.current = false;
-    setLoading(true);
+    const key = cacheKey(limit, filters, location);
+    const cached = cachedPage(key);
+    if (cached) {
+      // Show what was there last time straight away; the fresh list replaces it quietly.
+      setProducts(cached.items);
+      setHasMore(cached.hasMore);
+      setCategories(cached.categories ?? []);
+      setFacts(catalogFacts(cached));
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(false);
     setPage(0);
     void fetchStorefrontProducts(limit, 0, filters, location ?? undefined)
       .then((result) => {
+        rememberPage(key, result);
         if (active) {
           setProducts(result.items);
           setHasMore(result.hasMore);
@@ -88,7 +131,8 @@ export function useStorefrontProducts(
       })
       .catch((cause: unknown) => {
         console.error('Could not load live storefront products:', cause);
-        if (active) {
+        // Keep showing the last good list when a refresh fails.
+        if (active && !cached) {
           setProducts([]);
           setError(true);
         }

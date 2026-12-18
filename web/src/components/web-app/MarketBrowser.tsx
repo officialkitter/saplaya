@@ -18,6 +18,7 @@ import { harvestedWithinDay } from '@/lib/product-card';
 import { groupProductFamilies, productGrade } from '@/lib/product-variants';
 import { isStorefrontProduct, useStorefrontProducts, withoutProtectedPrices, type StorefrontFilters, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront';
 import { ReviewsTicker } from './ReviewsTicker';
+import { ProductSkeletons } from '@/components/product/ProductSkeletons';
 
 type Sort = NonNullable<StorefrontFilters['sort']>;
 type Extra = 'fresh' | 'graded' | 'savings';
@@ -304,9 +305,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
             )}
 
             {loading && !products.length ? (
-              <div className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3" aria-label="Loading products">
-                {Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-[4/5] animate-pulse rounded-3xl bg-line" />)}
-              </div>
+              <ProductSkeletons count={6} label="Loading products" className="grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-3" />
             ) : error ? (
               <div className="rounded-3xl border border-line bg-white p-8 text-center">
                 <p className="font-bold text-ink">Products are temporarily unavailable.</p>

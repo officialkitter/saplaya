@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import { Sprout } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/format';
 import { generatedProductPhotoUrl } from '@/lib/images';
 import { useLowData } from '@/lib/low-data';
@@ -45,15 +45,21 @@ export function SmartImage({
   /** Zoom to this box of the photo: 'cover' fills the tile with it, 'contain' fits it whole. */
   frame?: PhotoFrame | null; frameMode?: 'cover' | 'contain';
 }) {
-  const [fallbackFailed, setFallbackFailed] = useState(!src);
-  const [loaded, setLoaded] = useState(false);
+  // Remember which photo loaded or failed rather than a flag reset after render: a cached photo can
+  // finish loading before an effect runs, and resetting then left the card blank for good.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const fallbackFailed = !src || failedSrc === src;
+  const loaded = Boolean(src) && loadedSrc === src;
+  const imageRef = useRef<HTMLImageElement | null>(null);
   const lowData = useLowData();
   const generatedSrc = generatedProductPhotoUrl(label ?? alt, 800);
   const isAbsolutelyPositioned = className?.split(/\s+/).includes('absolute') ?? false;
 
+  // A photo already complete (from the cache, or before the page woke up) still counts as loaded.
   useEffect(() => {
-    setFallbackFailed(!src);
-    setLoaded(false);
+    const image = imageRef.current;
+    if (src && image?.complete && image.naturalWidth > 0) setLoadedSrc(src);
   }, [src]);
 
   if (fallbackFailed || !src) {
@@ -88,8 +94,9 @@ export function SmartImage({
         priority={priority}
         quality={lowData ? 45 : 65}
         referrerPolicy="no-referrer"
-        onLoad={() => setLoaded(true)}
-        onError={() => setFallbackFailed(true)}
+        ref={imageRef}
+        onLoad={() => setLoadedSrc(src)}
+        onError={() => setFailedSrc(src)}
         style={frame ? framedStyle(frame, frameMode) : undefined}
         className={cn('h-full w-full object-contain transition-opacity duration-200', loaded ? 'opacity-100' : 'opacity-0', imgClassName)}
       />

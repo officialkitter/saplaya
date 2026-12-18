@@ -14,6 +14,7 @@ import { useStorefrontProducts } from '@/lib/storefront';
 import { usePlans } from '@/lib/plans';
 import { CADENCE_LABEL } from '@/lib/plans-model';
 import { storefrontRequest } from '@/lib/storefront-auth';
+import { ProductSkeletons } from '@/components/product/ProductSkeletons';
 
 type LastOrder = { id: string; created_at: string; status: string; order_items: { qty: number; products: { name: string } | null }[] };
 
@@ -112,7 +113,7 @@ export function MarketHome() {
           <Link href={marketPath('/market')} className="inline-flex min-h-11 items-center gap-1 font-bold text-leaf-deep">Browse everything <ArrowRight size={16} aria-hidden /></Link>
         </div>
         {loading && !picks.length ? (
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <div key={index} className="aspect-[4/5] animate-pulse rounded-[1.5rem] bg-line" />)}</div>
+          <ProductSkeletons count={4} label="Loading fresh picks" className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4" />
         ) : picks.length ? (
           <ul className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {picks.map((product) => <li key={product.id}><ProductCard product={product} fresh sizes="(max-width: 1023px) 50vw, 25vw" /></li>)}

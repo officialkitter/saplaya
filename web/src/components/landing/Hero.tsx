@@ -15,10 +15,10 @@ export function Hero({ initialData, initialError = false }: { initialData?: Stor
   const wholesale = preferredMode === 'wholesale';
   const theme = volumeTheme(mode);
   const market = useGlobalMarket();
-  const { products, loading, error } = useStorefrontProducts(8, market.location, {}, initialData, initialError);
+  const { products } = useStorefrontProducts(8, market.location, {}, initialData, initialError);
   return (
     <section className="relative overflow-hidden">
-      <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 pb-20 pt-12 lg:grid-cols-[1.1fr_0.9fr] lg:pb-28 lg:pt-20">
+      <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-center gap-12 px-5 pb-20 pt-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:pb-28 lg:pt-20">
         <div>
           <h1 className="font-display text-[2.9rem] font-extrabold leading-[0.96] tracking-tight text-ink sm:text-6xl lg:text-[5.2rem]">
             Global Fresh Produce in a Digital Platform
@@ -51,7 +51,7 @@ export function Hero({ initialData, initialError = false }: { initialData?: Stor
           <div className="absolute inset-x-4 bottom-10 top-16 rounded-[3rem] field-lines opacity-90" style={{ backgroundColor: theme.button }} aria-hidden />
           <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', damping: 18, stiffness: 90, delay: 0.15 }} className="relative">
             {/* Shows how to order in a phone browser, on a computer or tablet, and in the app. */}
-            <OrderFilm products={loading || error ? [] : products} formatPrice={market.formatPrice} />
+            <OrderFilm products={products} formatPrice={market.formatPrice} />
           </motion.div>
 
         </div>

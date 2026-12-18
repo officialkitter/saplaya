@@ -1,7 +1,7 @@
 import type { Product } from '../types';
 
 /** "Saplaya", "hey Saplaya" or "supplier", allowing for the usual mis-hearings (same as the website). */
-export const WAKE_WORD = /(?:^|[\s,.!?])(?:(?:hey|hi|ok|okay|hello|habari|hujambo)\s+)?(?:sap+\s?l[a-z]*|sup+l(?:ier|yer|ya|aya)s?)(?=$|[\s,.!?])[\s,.!?]*/i;
+export const WAKE_WORD = /(?:^|[\s,.!?])(?:(?:hey|hi|ok|okay|hello|habari|hujambo)\s+)?(?:[sz]a[pb]{1,2}a?\s?l(?:ay(?:a|ah|er)?|ai(?:a|ya)?|ey(?:a|ah)|ya|ia)|s[au]p{1,2}\s?l(?:aya|ayer|ya|ier|yer|eya)s?|sa\s?playa|supply\s?a)(?=$|[\s,.!?])[\s,.!?]*/i;
 
 /** Speech recognition and voices need a region; a reply language alone (e.g. "sw") is not always enough. */
 const REGION: Record<string, string> = {
