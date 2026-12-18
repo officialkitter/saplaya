@@ -23,7 +23,7 @@ export const proPrice = (env: NodeJS.ProcessEnv = process.env) => positiveInt(en
 /** Free Standard limits per day (ASSISTANT_STANDARD_DAILY_MESSAGES / _VOICE). Pro has none. */
 export const standardLimits = (env: NodeJS.ProcessEnv = process.env) => ({
   messages: positiveInt(env.ASSISTANT_STANDARD_DAILY_MESSAGES, 30, 1, 10_000),
-  voice: positiveInt(env.ASSISTANT_STANDARD_DAILY_VOICE, 10, 0, 10_000),
+  voice: positiveInt(env.ASSISTANT_STANDARD_DAILY_VOICE, 5, 0, 10_000),
 });
 
 export type Usage = { allowed: boolean; messages: number; voice: number };

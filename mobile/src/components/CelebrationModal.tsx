@@ -60,7 +60,7 @@ export default function CelebrationModal({ visible, title, message, detail, butt
                   <Text style={styles.brandName}>SAPLAYA</Text>
                 </View>
                 <View style={[styles.badge, { backgroundColor: accent }]}>
-                  <Ionicons name="sparkles" size={26} color={colors.white} />
+                  <Ionicons name="checkmark-done-circle" size={26} color={colors.white} />
                 </View>
                 <Text accessibilityRole="header" style={styles.cardTitle}>{title}</Text>
                 <Text style={styles.cardMessage}>{message}</Text>
@@ -81,7 +81,7 @@ export default function CelebrationModal({ visible, title, message, detail, butt
       <SafeAreaView style={styles.root}>
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.iconBackground}>
-            <Ionicons name="sparkles" size={58} color={colors.green} />
+            <Ionicons name="checkmark-done-circle" size={58} color={colors.green} />
           </View>
           <Text accessibilityRole="header" style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>

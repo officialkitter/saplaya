@@ -1,121 +1,21 @@
 'use client';
 
-import { AnimatePresence, motion } from 'framer-motion';
-import { Sprout, Truck } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Sprout } from 'lucide-react';
 import { LinkButton } from '@/components/ui/Button';
-import { BasketGraphic, CratesGraphic } from '@/components/ui/Graphics';
-import { SmartImage } from '@/components/ui/SmartImage';
 import { ModeSlide } from './ModeSlide';
-import { useStorefrontProducts, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront';
+import { OrderFilm } from './OrderFilm';
+import { useStorefrontProducts, type StorefrontPageData } from '@/lib/storefront';
 import { useGlobalMarket } from '@/lib/global-market';
 import { useStorefrontCart } from '@/lib/cart';
 import { volumeTheme } from '@/lib/volume';
-
-function Phone({
-  wholesale,
-  products,
-  loading,
-  error,
-  formatPrice,
-}: {
-  wholesale: boolean;
-  products: StorefrontProduct[];
-  loading: boolean;
-  error: boolean;
-  formatPrice: (amountTzs: number) => string;
-}) {
-  return (
-    <div className="relative mx-auto h-[600px] w-[300px] max-w-full rounded-[2.8rem] border-[10px] border-ink bg-milk shadow-lift">
-      <div className="absolute left-1/2 top-2 z-20 h-5 w-24 -translate-x-1/2 rounded-full bg-ink" />
-      <div className="relative h-full overflow-hidden rounded-[2.1rem]">
-        {/* mode backdrop */}
-        <div className="pointer-events-none absolute -right-8 top-14 h-56 w-56 opacity-[0.22]">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={wholesale ? 'crates' : 'basket'}
-              className="h-full w-full"
-              initial={{ opacity: 0, scale: 0.7, y: 16 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.8 }}
-              transition={{ type: 'spring', damping: 14, stiffness: 180 }}
-            >
-              {wholesale ? <CratesGraphic className="h-full w-full" /> : <BasketGraphic className="h-full w-full" />}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-
-        <div className="relative px-4 pb-4 pt-9">
-          <div className="flex items-center gap-2.5">
-            <motion.span animate={{ x: [-3, 3, -3] }} transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }} className="grid h-9 w-9 place-items-center rounded-full bg-leaf text-white">
-              <Truck size={18} />
-            </motion.span>
-            <div className="leading-tight">
-              <p className="text-[11px] text-ink-mute">Location-aware farm search</p>
-              <p className="text-[15px] font-extrabold">Nearest stocked farms first</p>
-            </div>
-          </div>
-
-          <motion.div
-            className="mt-3 rounded-2xl px-3 py-2 text-center text-sm font-extrabold"
-            animate={{ backgroundColor: wholesale ? '#FFF8E1' : '#E8F5E9', color: wholesale ? '#805400' : '#1B5E20' }}
-          >
-            {wholesale ? 'Wholesale prices' : 'Fresh today'}
-          </motion.div>
-
-          {loading ? (
-            <div className="mt-3 grid grid-cols-2 gap-2.5" aria-label="Loading available products">
-              {Array.from({ length: 4 }, (_, index) => (
-                <div key={index} className="aspect-square animate-pulse rounded-2xl bg-line" />
-              ))}
-            </div>
-          ) : error ? (
-            <p className="mt-4 rounded-2xl bg-white p-4 text-center text-sm font-bold text-ink-mute">Shop availability is temporarily unavailable.</p>
-          ) : products.length === 0 ? (
-            <p className="mt-4 rounded-2xl bg-white p-4 text-center text-sm font-bold text-ink-mute">Fresh listings will appear here when farms add stock.</p>
-          ) : (
-            <div className="mt-3 grid grid-cols-2 gap-2.5">
-              {products.map((it, index) => (
-                <div key={it.id} className="overflow-hidden rounded-2xl bg-white shadow-soft">
-                  <SmartImage src={it.image_url ?? undefined} alt={it.name} sizes="128px" priority={index === 0} className="aspect-square w-full text-3xl" />
-                  <div className="p-2.5">
-                    <p className="line-clamp-2 min-h-[2.4em] break-words text-[13px] font-bold leading-[1.2]" title={it.name}>{it.name}</p>
-                    <div className="min-h-5">
-                      <AnimatePresence mode="popLayout" initial={false}>
-                        <motion.p
-                          key={wholesale ? 'w' : 'r'}
-                          initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -14, opacity: 0 }}
-                          className="break-words text-[13px] font-extrabold text-leaf"
-                        >
-                          {formatPrice(wholesale ? it.wholesale_price : it.retail_price)}
-                          <span className="text-[11px] font-medium text-ink-mute"> /{it.unit}</span>
-                        </motion.p>
-                      </AnimatePresence>
-                    </div>
-                    {typeof it.farm_distance_km === 'number' && (
-                      <p className="text-[10px] font-semibold text-ink-mute">{it.farm_distance_km.toFixed(1)} km away</p>
-                    )}
-                    <AnimatePresence initial={false}>
-                      {wholesale && (
-                        <motion.p initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden text-[11px] font-bold text-[#805400]">
-                          Min {it.wholesale_min_qty} {it.unit}
-                        </motion.p>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export function Hero({ initialData, initialError = false }: { initialData?: StorefrontPageData; initialError?: boolean }) {
   const { preferredMode, setPreferredMode, mode } = useStorefrontCart();
   const wholesale = preferredMode === 'wholesale';
   const theme = volumeTheme(mode);
   const market = useGlobalMarket();
-  const { products, loading, error } = useStorefrontProducts(4, market.location, {}, initialData, initialError);
+  const { products, loading, error } = useStorefrontProducts(8, market.location, {}, initialData, initialError);
   return (
     <section className="relative overflow-hidden">
       <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 pb-20 pt-12 lg:grid-cols-[1.1fr_0.9fr] lg:pb-28 lg:pt-20">
@@ -148,9 +48,10 @@ export function Hero({ initialData, initialError = false }: { initialData?: Stor
         </div>
 
         <div className="relative">
-          <div className="absolute inset-x-0 top-6 mx-auto h-[540px] w-[88%] rounded-[3rem] field-lines" style={{ backgroundColor: theme.button }} aria-hidden />
-          <motion.div initial={{ y: 60, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', damping: 18, stiffness: 90, delay: 0.15 }} className="relative">
-            <Phone wholesale={wholesale} products={products.slice(0, 4)} loading={loading} error={error} formatPrice={market.formatPrice} />
+          <div className="absolute inset-x-4 bottom-10 top-16 rounded-[3rem] field-lines opacity-90" style={{ backgroundColor: theme.button }} aria-hidden />
+          <motion.div initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', damping: 18, stiffness: 90, delay: 0.15 }} className="relative">
+            {/* Shows how to order in a phone browser, on a computer or tablet, and in the app. */}
+            <OrderFilm products={loading || error ? [] : products} formatPrice={market.formatPrice} />
           </motion.div>
 
         </div>

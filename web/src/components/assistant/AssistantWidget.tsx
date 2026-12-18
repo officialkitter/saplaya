@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUp, Check, ChevronDown, Crown, Ear, EarOff, Mail, Mic, Phone, ShoppingBasket, Sparkles, SquarePen, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Check, ChevronDown, Crown, Ear, EarOff, Mail, Maximize2, Mic, Minimize2, Minus, Phone, ShoppingBasket, MessageCircle, SquarePen, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useStorefrontCart } from '@/lib/cart';
@@ -11,7 +11,9 @@ import { cn, formatTZS } from '@/lib/format';
 import { isPackageId, labeledName, lineCounts, packagedPrice } from '@/lib/product-variants';
 import { isStorefrontProduct } from '@/lib/storefront';
 import { getCheckoutToken } from '@/lib/storefront-auth';
+import { marketHref, siteHref } from '@/lib/market-brand';
 import { IntelligenceMark } from './IntelligenceMark';
+import { VoiceStage, type VoiceState } from './VoiceStage';
 
 type ConfirmCard = {
   lines: { name: string; qty: number; unit: string; unit_price: number; line_total: number; package?: string }[];
@@ -46,6 +48,31 @@ const NAME = 'Saplaya';
 const HIDDEN_PREFIXES = ['/admin', '/staff', '/login', '/auth', '/checkout', '/farmers', '/for-farmers', '/401', '/403', '/server-error'];
 const SESSION_KEY = 'saplaya.assistant.session';
 const PREFS_KEY = 'saplaya.assistant.prefs';
+/** The conversation on screen, kept while the person moves between pages. */
+const ENTRIES_KEY = 'saplaya.assistant.entries';
+
+/** Where open_page takes the person. Market pages work on both the app host and /m. */
+function pageHref(page: string, query?: string) {
+  switch (page) {
+    case 'home': return siteHref('/');
+    case 'market': return marketHref('/market', { q: query });
+    case 'highlights': return marketHref('/highlights');
+    case 'basket': return '/checkout';
+    case 'orders': return marketHref('/orders');
+    case 'lists': return marketHref('/list');
+    case 'help': return siteHref('/faq');
+    case 'contact': return marketHref('/contact');
+    case 'account': return marketHref('/account');
+    case 'how_it_works': return siteHref('/how-it-works');
+    default: return null;
+  }
+}
+
+/** Same-site addresses go through the router; another host (app.saplaya.org) needs a full load. */
+function go(router: ReturnType<typeof useRouter>, href: string) {
+  if (/^https?:\/\//.test(href) && !href.startsWith(window.location.origin)) window.location.assign(href);
+  else router.push(href.replace(window.location.origin, ''));
+}
 const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'Which fruits are rich in vitamin C?', 'What can I cook with beans?', 'Build me a basket for TZS 10,000'];
 const PRO_FEATURES = ['Unlimited chats and voice', 'Smarter, more detailed answers', 'Hands-free: say “Saplaya” to start'];
 
@@ -145,6 +172,16 @@ export function AssistantWidget() {
   const [memory, setMemory] = useState(false);
   const [speak, setSpeak] = useState(true);
   const [handsFree, setHandsFree] = useState(false);
+  /** Voice mode: off, the full dark stage, or a small bar while the person keeps browsing. */
+  const [voiceMode, setVoiceMode] = useState<'off' | 'full' | 'mini'>('off');
+  /** The chat panel can grow to fill the screen on larger devices. */
+  const [maximized, setMaximized] = useState(false);
+  /** The microphone is already allowed, so hands-free can start without a browser prompt. */
+  const [micGranted, setMicGranted] = useState(false);
+  const handsFreeChosen = useRef(false);
+  const voiceModeRef = useRef<'off' | 'full' | 'mini'>('off');
+  useEffect(() => { voiceModeRef.current = voiceMode; }, [voiceMode]);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [draft, setDraft] = useState('');
   const [interim, setInterim] = useState('');
@@ -153,6 +190,7 @@ export function AssistantWidget() {
   const [speaking, setSpeaking] = useState(false);
   const [visible, setVisible] = useState(true);
   const [micBlocked, setMicBlocked] = useState(false);
+  const [limitReached, setLimitReached] = useState(false);
   const commandRef = useRef<Recognition | null>(null);
   const wakeRef = useRef<Recognition | null>(null);
   const wakeWantedRef = useRef(false);
@@ -178,7 +216,7 @@ export function AssistantWidget() {
     const params = new URLSearchParams(window.location.search);
     const pro = params.get('pro');
     if (pro) {
-      setProNotice(pro === 'active' ? 'Pro is on. Enjoy unlimited chats and voice.' : pro === 'failed' ? 'The payment did not go through. You have not been charged for Pro.' : 'We are confirming your payment. Pro switches on as soon as it is confirmed.');
+      setProNotice(pro === 'active' ? 'Pro is on. Unlimited chats and voice, and you can now say “Saplaya” any time this site is open.' : pro === 'failed' ? 'The payment did not go through. You have not been charged for Pro.' : 'We are confirming your payment. Pro switches on as soon as it is confirmed.');
       setOpen(true);
       params.delete('pro');
       const query = params.toString();
@@ -188,9 +226,26 @@ export function AssistantWidget() {
       const prefs = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}');
       if (prefs.memory === true) setMemory(true);
       if (prefs.speak === false) setSpeak(false);
-      if (prefs.handsFree === true) setHandsFree(true);
+      if (typeof prefs.handsFree === 'boolean') {
+        handsFreeChosen.current = true;
+        setHandsFree(prefs.handsFree);
+      }
       if (typeof prefs.lang === 'string') languageRef.current = prefs.lang;
     } catch { /* first visit */ }
+    // The conversation carries over when the person (or Saplaya) moves to another page.
+    try {
+      const saved = JSON.parse(window.sessionStorage.getItem(ENTRIES_KEY) ?? '[]');
+      if (Array.isArray(saved) && saved.length) {
+        setEntries(saved.slice(-60));
+        nextId.current = Math.max(...saved.map((entry: Entry) => Number(entry.id) || 0)) + 1;
+      }
+    } catch { /* nothing saved */ }
+    // Hands-free starts by itself only when the microphone is already allowed, so no prompt appears unasked.
+    navigator.permissions?.query({ name: 'microphone' as PermissionName }).then((status) => {
+      if (!live) return;
+      setMicGranted(status.state === 'granted');
+      status.onchange = () => setMicGranted(status.state === 'granted');
+    }).catch(() => {});
     const onVisibility = () => setVisible(document.visibilityState === 'visible');
     document.addEventListener('visibilitychange', onVisibility);
     // Voices load asynchronously in some browsers; asking once starts the load.
@@ -209,14 +264,27 @@ export function AssistantWidget() {
       setPlan(body);
       // Pro members start on Pro; everyone else stays on the everyday model.
       setTier(body.plan === 'pro' ? 'pro' : 'standard');
+      // Pro wakes to "Saplaya" unless the person switched hands-free off.
+      if (body.plan === 'pro' && !handsFreeChosen.current) setHandsFree(true);
     } catch { /* the plan card is optional */ }
   }, []);
-  useEffect(() => { if (open) void loadPlan(); }, [loadPlan, open, session.status]);
+  // Loaded on every page, so a Pro member's wake word works without opening the chat first.
+  useEffect(() => { if (available) void loadPlan(); }, [available, loadPlan, session.status]);
+  useEffect(() => { if (open) void loadPlan(); }, [loadPlan, open]);
+  useEffect(() => {
+    try { window.sessionStorage.setItem(ENTRIES_KEY, JSON.stringify(entries.slice(-60))); } catch { /* storage full */ }
+  }, [entries]);
+  // Ready to type as soon as the chat opens on a computer (phones wait for a tap, so the keyboard stays down).
+  useEffect(() => {
+    if (!open || listening || !window.matchMedia('(pointer: fine)').matches) return undefined;
+    const timer = window.setTimeout(() => composerRef.current?.focus({ preventScroll: true }), 250);
+    return () => window.clearTimeout(timer);
+  }, [listening, open]);
   useEffect(() => { if (session.profile?.phone && !payPhone) setPayPhone(session.profile.phone); }, [payPhone, session.profile?.phone]);
 
   const savePrefs = useCallback(() => {
     try {
-      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ memory, speak, handsFree, lang: languageRef.current ?? undefined }));
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ memory, speak, handsFree: handsFreeChosen.current ? handsFree : undefined, lang: languageRef.current ?? undefined }));
     } catch { /* storage full or blocked */ }
   }, [handsFree, memory, speak]);
   useEffect(savePrefs, [savePrefs]);
@@ -275,6 +343,17 @@ export function AssistantWidget() {
       router.push('/checkout');
     } else if (action?.type === 'handoff') {
       push({ kind: 'handoff', handoff: { email: action.email, phone: action.phone, summary: String(action.summary ?? '') } });
+    } else if (action?.type === 'navigate' && typeof action.page === 'string') {
+      const href = pageHref(action.page, typeof action.query === 'string' ? action.query : undefined);
+      if (!href) return;
+      // Step aside so the page Saplaya opened is visible; voice keeps going in the small bar.
+      if (voiceModeRef.current === 'full') setVoiceMode('mini');
+      else if (window.matchMedia('(max-width: 639px)').matches) setOpen(false);
+      go(router, href);
+    } else if (action?.type === 'open_product' && typeof action.product_id === 'string') {
+      if (voiceModeRef.current === 'full') setVoiceMode('mini');
+      else if (window.matchMedia('(max-width: 639px)').matches) setOpen(false);
+      router.push(`/products/${encodeURIComponent(action.product_id)}`);
     }
   }, [cart, push, router]);
 
@@ -286,7 +365,8 @@ export function AssistantWidget() {
     const controller = new AbortController();
     abortRef.current = controller;
     followUpRef.current = false;
-    setOpen(true);
+    if (voiceModeRef.current === 'off') setOpen(true);
+    setLimitReached(false);
     setDraft('');
     setInterim('');
     setBusy(true);
@@ -330,6 +410,7 @@ export function AssistantWidget() {
         const body = await response.json().catch(() => null);
         if (body?.code === 'daily_limit' || body?.code === 'pro_required') {
           push({ kind: 'upgrade', text: String(body.error) });
+          setLimitReached(true);
           return;
         }
         throw new Error(body?.error ?? `${NAME} is not available right now.`);
@@ -369,7 +450,8 @@ export function AssistantWidget() {
       if (speechBuffer.trim()) say(speechBuffer.trim());
       setPlan((current) => (current && current.plan === 'standard' ? { ...current, used: { messages: current.used.messages + 1, voice: current.used.voice + (viaVoice ? 1 : 0) } } : current));
       // Like a conversation: when Saplaya asks a question by voice, listen for the answer.
-      followUpRef.current = viaVoice && /[?？]\s*$/.test(replyText.trim());
+      // In voice mode the conversation simply continues, like a call.
+      followUpRef.current = viaVoice && (voiceModeRef.current !== 'off' || /[?？]\s*$/.test(replyText.trim()));
     } catch (error) {
       if (!controller.signal.aborted) push({ kind: 'error', text: error instanceof Error ? error.message : 'Something went wrong.' });
     } finally {
@@ -419,7 +501,7 @@ export function AssistantWidget() {
     };
     commandRef.current = recognition;
     setListening(true);
-    setOpen(true);
+    if (voiceModeRef.current === 'off') setOpen(true);
     chime();
     // Give the wake listener a moment to release the microphone.
     window.setTimeout(() => {
@@ -452,7 +534,7 @@ export function AssistantWidget() {
 
   // Hands-free: listen for "Saplaya" (or "supplier") while the page is open and Saplaya is idle.
   const isPro = plan?.plan === 'pro';
-  const wakeActive = isPro && handsFree && canListen && available && !hidden && visible && !listening && !busy && !speaking && !micBlocked;
+  const wakeActive = isPro && handsFree && (micGranted || handsFreeChosen.current) && canListen && available && !hidden && visible && !listening && !busy && !speaking && !micBlocked;
   useEffect(() => {
     if (!wakeActive) {
       stopWake();
@@ -478,6 +560,9 @@ export function AssistantWidget() {
           // Wait for the end of the sentence when there is a request after the wake word.
           if (request && !result.isFinal) return;
           stopWake();
+          // Waking up opens the voice stage, wherever the person is on the site.
+          if (voiceModeRef.current === 'off') voiceModeRef.current = 'full';
+          setVoiceMode(voiceModeRef.current);
           if (request.length > 1) {
             chime();
             void sendRef.current(request, true);
@@ -569,6 +654,29 @@ export function AssistantWidget() {
     void send(draft);
   };
   const close = () => { setOpen(false); setMenuOpen(false); stopSpeaking(); commandRef.current?.abort(); };
+  /** Hides the panel but keeps the reply streaming and speaking, so the person can carry on browsing. */
+  const minimize = () => { setOpen(false); setMenuOpen(false); };
+  const startVoice = () => {
+    setMenuOpen(false);
+    setOpen(false);
+    voiceModeRef.current = 'full';
+    setVoiceMode('full');
+    if (!listening && !busy) startListening();
+  };
+  const endVoice = () => {
+    followUpRef.current = false;
+    commandRef.current?.abort();
+    stopSpeaking();
+    voiceModeRef.current = 'off';
+    setVoiceMode('off');
+  };
+  const voiceToChat = () => { endVoice(); setOpen(true); };
+  const voiceState: VoiceState = listening ? 'listening' : busy ? 'thinking' : speaking ? 'speaking' : 'idle';
+  const lastUser = [...entries].reverse().find((entry) => entry.kind === 'user');
+  const lastReply = [...entries].reverse().find((entry) => entry.kind === 'assistant' || entry.kind === 'upgrade' || entry.kind === 'error');
+  const replyCaption = lastReply && (!lastUser || lastReply.id > lastUser.id) && 'text' in lastReply ? lastReply.text : '';
+  const voiceLeft = plan?.limits ? Math.max(0, plan.limits.voice - plan.used.voice) : null;
+  const working = busy || speaking || listening;
   const iconButton = 'grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-milk hover:text-ink';
   const proReady = tiers.some((option) => option.id === 'pro' && option.available);
   const messagesLeft = plan?.limits ? Math.max(0, plan.limits.messages - plan.used.messages) : null;
@@ -608,7 +716,7 @@ export function AssistantWidget() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
             transition={{ duration: 0.22, ease: 'easeOut' }}
-            className="fixed inset-0 z-50 flex flex-col bg-white sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[min(44rem,calc(100dvh-3rem))] sm:w-[27rem] sm:overflow-hidden sm:rounded-3xl sm:border sm:border-line sm:shadow-[0_30px_80px_-24px_rgba(20,40,20,0.45)]"
+            className={cn('fixed inset-0 z-50 flex flex-col bg-white sm:overflow-hidden sm:rounded-3xl sm:border sm:border-line sm:shadow-[0_30px_80px_-24px_rgba(20,40,20,0.45)]', maximized ? 'sm:inset-6 lg:inset-x-[max(1.5rem,calc(50vw-32rem))]' : 'sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[min(44rem,calc(100dvh-3rem))] sm:w-[27rem]')}
           >
             <header className="flex items-center gap-1 border-b border-line px-3 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
               <IntelligenceMark size={30} active={listening || speaking} />
@@ -632,6 +740,10 @@ export function AssistantWidget() {
               <button type="button" onClick={() => { setSpeak((value) => !value); stopSpeaking(); }} aria-label={speak ? 'Mute voice' : 'Turn voice on'} title={speak ? 'Mute voice' : 'Voice off'} className={iconButton}>
                 {speak ? <Volume2 size={17} aria-hidden /> : <VolumeX size={17} aria-hidden />}
               </button>
+              <button type="button" onClick={() => setMaximized((value) => !value)} aria-label={maximized ? 'Make smaller' : 'Make larger'} title={maximized ? 'Make smaller' : 'Make larger'} className={cn(iconButton, 'hidden sm:grid')}>
+                {maximized ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
+              </button>
+              <button type="button" onClick={minimize} aria-label="Minimize (keeps working)" title="Minimize" className={iconButton}><Minus size={18} aria-hidden /></button>
               <button type="button" onClick={close} aria-label={`Close ${NAME}`} className={iconButton}><X size={18} aria-hidden /></button>
             </header>
             {isPro && handsFree && micBlocked && <p className="bg-sun-soft px-4 py-1.5 text-[11px] font-semibold text-ink">Allow the microphone to use hands-free.</p>}
@@ -731,6 +843,7 @@ export function AssistantWidget() {
               )}
               <form onSubmit={onSubmit} className="relative rounded-[26px] border border-line bg-white p-2 shadow-[0_6px_24px_-12px_rgba(20,40,20,0.35)] focus-within:border-leaf/50">
                 <textarea
+                  ref={composerRef}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); } }}
@@ -750,13 +863,13 @@ export function AssistantWidget() {
                       aria-label={isPro ? `Model: ${tier === 'pro' ? 'Pro' : 'everyday'}` : 'Choose a model or upgrade'}
                       className="inline-flex h-9 items-center gap-1 rounded-full px-2.5 text-xs font-extrabold text-ink-soft transition hover:bg-milk hover:text-ink"
                     >
-                      {isPro && tier === 'pro' ? <><Crown size={15} aria-hidden className="text-sun-deep" /> Pro</> : <Sparkles size={16} aria-hidden />}
+                      {isPro && tier === 'pro' ? <><Crown size={15} aria-hidden className="text-sun-deep" /> Pro</> : <MessageCircle size={16} aria-hidden />}
                       <ChevronDown size={14} aria-hidden />
                     </button>
                     {menuOpen && (
                       <div role="menu" className="absolute bottom-11 left-0 z-10 w-72 rounded-2xl border border-line bg-white p-1.5 shadow-xl">
                         <button type="button" role="menuitemradio" aria-checked={tier !== 'pro' || !isPro} onClick={() => { setTier('standard'); setMenuOpen(false); }} className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-milk">
-                          <Sparkles size={17} aria-hidden className="mt-0.5 shrink-0 text-leaf" />
+                          <MessageCircle size={17} aria-hidden className="mt-0.5 shrink-0 text-leaf" />
                           <span className="flex-1">
                             <span className="block text-sm font-extrabold text-ink">{NAME}</span>
                             <span className="block text-xs text-ink-soft">{messagesLeft === null ? 'Everyday help' : `Everyday help · ${messagesLeft} messages left today`}</span>
@@ -796,6 +909,9 @@ export function AssistantWidget() {
                       {listening ? <Square size={14} aria-hidden /> : <Mic size={18} aria-hidden />}
                     </button>
                   )}
+                  {canListen && (
+                    <button type="button" onClick={startVoice} aria-label="Voice mode" title="Voice mode" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink text-sun transition hover:bg-leaf-deep"><AudioLines size={17} aria-hidden /></button>
+                  )}
                   <button type="submit" disabled={!draft.trim() || busy} aria-label="Send" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-leaf text-white transition hover:bg-leaf-deep disabled:bg-line disabled:text-ink-mute"><ArrowUp size={18} aria-hidden /></button>
                 </div>
               </form>
@@ -805,21 +921,46 @@ export function AssistantWidget() {
         )}
       </AnimatePresence>
 
-      {!open && (
+      <AnimatePresence>
+        {voiceMode !== 'off' && (
+          <VoiceStage
+            key={voiceMode}
+            state={voiceState}
+            heard={interim || (lastUser && 'text' in lastUser ? lastUser.text : '')}
+            reply={replyCaption}
+            minimized={voiceMode === 'mini'}
+            isPro={isPro}
+            voiceLeft={isPro ? null : voiceLeft}
+            limitReached={limitReached}
+            canListen={canListen}
+            handsFree={handsFree}
+            onMic={toggleListening}
+            onEnd={endVoice}
+            onChat={voiceToChat}
+            onMinimize={() => setVoiceMode('mini')}
+            onExpand={() => setVoiceMode('full')}
+            onUpgrade={() => { endVoice(); setOpen(true); setUpgradeOpen(true); }}
+          />
+        )}
+      </AnimatePresence>
+
+      {!open && voiceMode === 'off' && (
         <motion.button
           type="button"
-          onClick={() => { if (canListen) startListening(); else setOpen(true); }}
+          // Opens the chat, like other assistants. Voice starts only from the microphone (or "Saplaya" with Pro hands-free).
+          onClick={() => setOpen(true)}
           whileTap={{ scale: 0.92 }}
-          aria-label={`Talk to ${NAME}`}
+          aria-label={`Chat with ${NAME}`}
           title={NAME}
           className={cn(
-            'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-full font-display font-extrabold tracking-tight text-ink shadow-[0_12px_28px_-10px_rgba(18,63,22,0.75)] sm:left-6 sm:border sm:border-sun sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 lg:bottom-8',
+            'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-full font-display font-extrabold tracking-tight text-ink shadow-[0_12px_28px_-10px_rgba(18,63,22,0.75)] sm:left-6 sm:border sm:border-sun sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 xl:bottom-8',
             listening && 'sm:border-red-300',
           )}
         >
           <span className="relative">
             <IntelligenceMark size={52} active={listening || (handsFree && wakeActive)} className="sm:hidden" />
             <IntelligenceMark size={42} active={listening || (handsFree && wakeActive)} className="hidden sm:inline-block" />
+            {!listening && working && <span aria-hidden className="absolute -right-0.5 -top-0.5 h-3.5 w-3.5 animate-pulse rounded-full bg-sun ring-2 ring-white" />}
             {listening && <span aria-hidden className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-white ring-2 ring-white"><Mic size={11} /></span>}
           </span>
           <span className="hidden sm:inline">{NAME}</span>

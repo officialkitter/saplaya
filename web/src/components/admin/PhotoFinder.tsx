@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, ExternalLink, Search, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Search, ShieldCheck, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Fields';
 import { fetchAdmin } from '@/lib/supabase';
@@ -114,7 +114,7 @@ export function PhotoFinder({ product, defaultQuery, onClose, onUse }: {
           <Button type="submit" icon={<Search size={16} />} disabled={searching}>{searching ? 'Searching…' : 'Search'}</Button>
         </form>
         <div className="flex-1 overflow-y-auto px-4 pb-4 sm:px-5">
-          {ai && <p className="mb-3 flex items-center gap-1.5 text-sm font-bold text-leaf-deep"><Sparkles size={15} /> Checked by AI: right product, alone, on white come first.</p>}
+          {ai && <p className="mb-3 flex items-center gap-1.5 text-sm font-bold text-leaf-deep"><ShieldCheck size={15} /> Checked by AI: right product, alone, on white come first.</p>}
           {searching && <p className="py-10 text-center text-ink-soft">Looking through open photo libraries…</p>}
           {results && !results.length && !searching && <p className="py-10 text-center text-ink-soft">No usable photos found. Try a simpler search, e.g. only the product name.</p>}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

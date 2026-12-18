@@ -422,9 +422,39 @@ Standard is the default and free with daily limits. Pro is a 30-day pass paid th
 
 - **Migration:** `20261220100000_assistant_pro_subscriptions.sql` adds `assistant_subscriptions`, `subscription_payments`, `assistant_usage` and the functions `claim_assistant_turn` and `activate_pro_payment` (service role only).
 - **Pro gives:** unlimited chats and voice, Claude answers, and hands-free "Saplaya" wake word while the app or page is open. Phones do not allow an app to wake the device or take control of it, so that is not offered.
-- **Settings (API):** `ASSISTANT_PRO_PRICE_TZS` (default 10000), `ASSISTANT_STANDARD_DAILY_MESSAGES` (default 30), `ASSISTANT_STANDARD_DAILY_VOICE` (default 10), `PRO_RETURN_URL` (default `https://www.saplaya.org/m/market`, which moves to app.saplaya.org by itself once that domain is live), `ASSISTANT_PRO_ENABLED=false` to switch Pro off.
+- **Settings (API):** `ASSISTANT_PRO_PRICE_TZS` (default 10000), `ASSISTANT_STANDARD_DAILY_MESSAGES` (default 30), `ASSISTANT_STANDARD_DAILY_VOICE` (default 5), `PRO_RETURN_URL` (default `https://www.saplaya.org/m/market`, which moves to app.saplaya.org by itself once that domain is live), `ASSISTANT_PRO_ENABLED=false` to switch Pro off.
 - **Payment flow:** `POST /me/pro/checkout` (signed-in users) opens Pesapal. The Pesapal IPN (`/api/v1/payments/pesapal-ipn`) and the return page `/payments/pro-callback` both verify the payment with Pesapal; the pass starts only once, and only when the amount and currency match. Paying again before the end adds 30 days to the current end date.
 - **Limits:** Standard users past the daily limit get a "Get Pro" prompt; days follow Tanzania time.
+
+## Assistant voice mode and page control (18 Dec 2026)
+
+- **Opening:** the Saplaya button opens the chat. Voice starts only from the microphone, the **Voice mode** button, or the wake word.
+- **Voice mode:** a dark full-screen view with a moving orb (Listening, Thinking, Speaking), live words and spoken captions. The conversation keeps going until **End**. **Minimize** turns it into a small bar so the person can keep browsing while Saplaya talks. **Chat** goes back to text.
+- **Chat panel:** **Make larger** (tablet and computer) and **Minimize**. Minimizing keeps a reply streaming and speaking. The conversation stays on screen when the page changes (sessionStorage, last 60 entries).
+- **Page control:** two new assistant tools work on Standard (Gemini) and Pro (Claude). `open_page` opens home, market (with an optional search), highlights, basket, orders, lists, help, contact, account or how it works. `show_product` opens a product. The mobile app opens its own screens, and the website for pages it does not have.
+- **Pro wake word:** on by default for Pro members unless they switched it off. It starts by itself only when the microphone is already allowed, so no browser prompt appears unasked. Saying Saplaya opens voice mode on any page of the site. It works only while a Saplaya page is open; a browser cannot open the site or wake the device by itself.
+- **Standard voice:** 5 voice messages a day (`ASSISTANT_STANDARD_DAILY_VOICE`). After that, the voice screen offers Pro.
+
+## Error pages (18 Dec 2026)
+
+Plain, professional pages for 400, 401, 402, 403, 404, 408, 429, 500, 502, 503 and 504. Each one has the error code, a short explanation, a main action, Go back, a search box and links to Market, orders, help and contact. The text lives in `web/src/lib/error-pages.ts`. Next.js keeps `/500` for itself, so `next.config.mjs` rewrites `/500` to `/server-error`.
+
+## Home page film, Highlights link, category icons (18 Dec 2026)
+
+- The hero shows a looping film of ordering on a phone browser, a computer or tablet, and the app: browse, add, basket, pay, order placed. It pauses on hover and shows a still frame when reduced motion is on. It uses live products.
+- Highlights is in the main site menu, before Market.
+- Market categories have their own icons (`web/src/lib/category-icons.ts`).
+- The Market tab row shows from 1280 px wide; narrower screens use the bottom tab bar.
+- The sparkle icon is no longer used anywhere.
+
+## Wrong product photos: hide and approve (18 Dec 2026)
+
+- **Migration:** `20261220120000_photo_review.sql` adds `photo_display.hidden` and `hidden_reason`, and the table `photo_proposals` (service role only).
+- **Hidden photos** are not shown anywhere. The product falls back to its family photo, or to no photo.
+- **Admin > Product photos:** **Wrong product** hides a photo and **Show again** brings it back. The **Awaiting approval** filter lists proposed photos with **Approve** and **Reject**. Approving sets the catalog photo and keeps the original address.
+- **Hidden on 18 Dec 2026:** Chinese greens, Pigeon peas - Essential, Ethiopian kale and Pumpkin leaves.
+- **Awaiting approval:** a bok choy photo (Wikimedia Commons, CC BY 2.5, credit saved) for Chinese greens, and the Pigeon peas photo for Pigeon peas - Essential.
+- **Still needed:** Ethiopian kale and Pumpkin leaves need photos uploaded.
 
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.

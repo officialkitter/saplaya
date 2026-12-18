@@ -96,7 +96,7 @@ function Tabs() {
       <Tab.Screen
         name="Highlights"
         component={HighlightsScreen}
-        options={{ tabBarIcon: ({ color, size, focused }) => <Ionicons name="sparkles" size={size} color={focused ? tierTheme.icon : color} />, tabBarLabel: 'Highlights' }}
+        options={{ tabBarIcon: ({ color, size, focused }) => <Ionicons name="ribbon" size={size} color={focused ? tierTheme.icon : color} />, tabBarLabel: 'Highlights' }}
       />
       <Tab.Screen
         name="Home"

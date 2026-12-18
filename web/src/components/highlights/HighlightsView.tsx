@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowRight, Check, Flame, Heart, Layers, PiggyBank, ShoppingBasket, Sparkles, Star, Wallet, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Check, Flame, Gift, Heart, Layers, PiggyBank, ShoppingBasket, Star, Wallet, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ProductCard } from '@/components/product/ProductCard';
 import { SmartImage } from '@/components/ui/SmartImage';
@@ -18,7 +18,7 @@ import styles from './highlights.module.css';
 type Look = { icon: LucideIcon; bg: string; ink: string; chip: string };
 const LOOK: Record<HighlightSectionId | 'combos', Look> = {
   recommended: { icon: Star, bg: 'bg-leaf', ink: 'text-white', chip: 'bg-sun text-ink' },
-  special: { icon: Sparkles, bg: 'bg-sun', ink: 'text-ink', chip: 'bg-leaf text-white' },
+  special: { icon: Gift, bg: 'bg-sun', ink: 'text-ink', chip: 'bg-leaf text-white' },
   combos: { icon: Layers, bg: 'bg-leaf-deep', ink: 'text-white', chip: 'bg-sun text-ink' },
   trending: { icon: Flame, bg: 'bg-white', ink: 'text-ink', chip: 'bg-leaf text-white' },
   picked: { icon: Heart, bg: 'bg-leaf-soft', ink: 'text-leaf-deep', chip: 'bg-leaf text-white' },

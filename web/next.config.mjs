@@ -22,6 +22,10 @@ const nextConfig = {
     imageSizes: [32, 48, 64, 96, 128, 256, 384],
     qualities: [45, 65, 75],
   },
+  // Next.js keeps /500 for its own built-in page, so the address shows the server-error page instead.
+  async rewrites() {
+    return [{ source: '/500', destination: '/server-error' }];
+  },
 };
 
 export default nextConfig;

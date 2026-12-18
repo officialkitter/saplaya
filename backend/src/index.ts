@@ -1245,7 +1245,7 @@ app.get('/products', async (req, res) => {
       // Shoppers see English names only; local names stay in search.
       local_name: null,
       category: family.category ?? null,
-      image_url: family.image_url ?? drawers.find(({ product }) => product.image_url)?.product.image_url ?? null,
+      image_url: visiblePhoto(family.image_url) ?? drawers.map(({ product }) => visiblePhoto(product.image_url as string | null)).find(Boolean) ?? null,
       drawer_count: drawers.length,
       price_from: Number(cheapest.product.retail_price),
       price_from_unit: String(cheapest.product.unit),
@@ -1531,6 +1531,12 @@ type PhotoCredit = { source: string; title: string | null; author: string | null
 let familyPhotos = new Map<string, { color: string | null; image_url: string }[]>();
 /** Credits for photos taken from open libraries, by photo address. */
 let photoCredits = new Map<string, PhotoCredit>();
+/** Photos an administrator hid because they show the wrong product. */
+let hiddenPhotos = new Set<string>();
+/** The photo address, or null when it is hidden from the shop. */
+function visiblePhoto(url: string | null | undefined): string | null {
+  return url && !hiddenPhotos.has(url) ? url : null;
+}
 /** How each photo sits on the card ('fill' edge to edge, or 'white'), by photo address. */
 let photoFits = new Map<string, { fit: PhotoFit; box: PhotoFrame | null }>();
 
@@ -1543,11 +1549,12 @@ async function loadPhotoExtras() {
     db.from('catalog_products').select('family_id, color, image_url').eq('price_approved', true).not('image_url', 'is', null).not('family_id', 'is', null),
     db.from('photo_credits').select('image_url, source, title, author, license, license_url, page_url'),
     db.from('photo_checks').select('image_url, width, height, white_border, content'),
-    db.from('photo_display').select('image_url, fit'),
+    db.from('photo_display').select('image_url, fit, hidden'),
   ]);
   if (checks.error || choices.error) console.error('Could not load photo fits:', (checks.error ?? choices.error)!.message);
   else {
     const chosen = new Map((choices.data ?? []).map((row) => [row.image_url as string, row.fit as PhotoFitChoice]));
+    hiddenPhotos = new Set((choices.data ?? []).filter((row) => row.hidden === true).map((row) => row.image_url as string));
     const next = new Map<string, { fit: PhotoFit; box: PhotoFrame | null }>();
     for (const row of checks.data ?? []) {
       const fit = photoFit(row as { white_border: number; content: PhotoBox | null }, chosen.get(row.image_url as string));
@@ -1560,6 +1567,7 @@ async function loadPhotoExtras() {
   else {
     const next = new Map<string, { color: string | null; image_url: string }[]>();
     for (const row of options.data ?? []) {
+      if (hiddenPhotos.has(row.image_url as string)) continue;
       const list = next.get(row.family_id as string) ?? [];
       list.push({ color: (row.color as string | null) ?? null, image_url: row.image_url as string });
       next.set(row.family_id as string, list);
@@ -1653,11 +1661,11 @@ function storefrontItem(product: Record<string, any>, distance: number | null, v
     wholesale_min_qty: product.wholesale_min_qty,
     ...publicTierPrices(),
     stock: product.stock,
-    image_url: product.image_url ?? familyPhotoFor(variant),
+    image_url: visiblePhoto(product.image_url) ?? familyPhotoFor(variant),
     /** Who made the photo and its licence, when it came from an open photo library. */
-    image_credit: photoCredits.get(product.image_url ?? familyPhotoFor(variant) ?? '') ?? null,
+    image_credit: photoCredits.get(visiblePhoto(product.image_url) ?? familyPhotoFor(variant) ?? '') ?? null,
     /** 'fill': the photo has its own background and covers the card. 'white': the whole product on white. */
-    ...photoDisplay(product.image_url ?? familyPhotoFor(variant)),
+    ...photoDisplay(visiblePhoto(product.image_url) ?? familyPhotoFor(variant)),
     harvested_at: product.harvested_at,
     updated_at: product.updated_at,
     farm_distance_km: distance === null ? null : Number(distance.toFixed(2)),

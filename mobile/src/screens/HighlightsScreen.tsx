@@ -25,7 +25,7 @@ const HERO_W = W - 32;
 const CARD_W = 172;
 const BUDGET_KEY = 'saplaya.highlights.budget';
 const ICONS: Record<SectionId | 'combos', keyof typeof Ionicons.glyphMap> = {
-  recommended: 'star', special: 'sparkles', combos: 'layers', trending: 'flame', picked: 'heart', budget: 'wallet',
+  recommended: 'star', special: 'gift', combos: 'layers', trending: 'flame', picked: 'heart', budget: 'wallet',
 };
 /** Platform colours only: green, yellow and white. */
 const HERO_LOOK: Record<SectionId | 'combos', { bg: [string, string]; ink: string; chip: string; chipInk: string }> = {

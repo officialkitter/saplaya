@@ -27,7 +27,12 @@ export type AssistantAction =
   | { type: 'set_quantity'; product_id: string; qty: number }
   | { type: 'checkout' }
   | { type: 'handoff'; email: string; phone: string; summary: string }
-  | { type: 'open_product'; product_id: string };
+  | { type: 'open_product'; product_id: string; product: Record<string, unknown> }
+  | { type: 'navigate'; page: AssistantPage; query?: string };
+
+/** Pages the assistant can open for the shopper. */
+export const ASSISTANT_PAGES = ['home', 'market', 'highlights', 'basket', 'orders', 'lists', 'help', 'contact', 'account', 'how_it_works'] as const;
+export type AssistantPage = (typeof ASSISTANT_PAGES)[number];
 
 export type QuoteRecord = {
   basket_key: string;
@@ -83,6 +88,8 @@ const inputs = {
   set_quantity: z.object({ product_id: uuid, qty: z.number().min(0).max(10000) }),
   quote_basket: z.object({ delivery_window: z.string().trim().min(1).max(20).optional() }),
   go_to_checkout: z.object({}),
+  open_page: z.object({ page: z.enum(ASSISTANT_PAGES), query: z.string().trim().max(80).optional() }),
+  show_product: z.object({ product_id: uuid }),
   get_delivery_options: z.object({}),
   get_recent_orders: z.object({}),
   reorder_last: z.object({}),
@@ -128,6 +135,21 @@ const definitions: Record<ToolName, { description: string; input_schema: JsonSch
   go_to_checkout: {
     description: 'Open the checkout page so the shopper can enter delivery details and pay. Only works after quote_basket was read back in an earlier reply AND the shopper then clearly said yes (or ndiyo). It never takes payment.',
     input_schema: { type: 'object', properties: {} },
+  },
+  open_page: {
+    description: 'Open a page of the shop on the shopper\'s screen, as an assistant with access to the app. Use when the shopper asks to go somewhere, see something, or "open" a page. page "market" with query searches the Market for it (e.g. "tomatoes"). Say briefly what you opened.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        page: { type: 'string', enum: [...ASSISTANT_PAGES], description: 'home, market, highlights (offers, combos, trending), basket, orders, lists (shopping lists), help, contact, account, how_it_works.' },
+        query: { type: 'string', description: 'Only with page "market": what to search for.' },
+      },
+      required: ['page'],
+    },
+  },
+  show_product: {
+    description: 'Open a product\'s page on the shopper\'s screen (photos, options, reviews). Use after search_products when the shopper wants to see a product.',
+    input_schema: { type: 'object', properties: { product_id: { type: 'string' } }, required: ['product_id'] },
   },
   get_delivery_options: {
     description: 'List delivery timeframes and their charges in TZS.',
@@ -415,6 +437,17 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
         else added.push(JSON.parse(outcome.content).added);
       }
       return json({ added, skipped });
+    }
+    case 'open_page': {
+      const query = input.page === 'market' ? input.query?.trim() || undefined : undefined;
+      ctx.emit({ type: 'action', action: { type: 'navigate', page: input.page, ...(query ? { query } : {}) } });
+      return json({ opened: input.page, ...(query ? { searched: query } : {}) });
+    }
+    case 'show_product': {
+      const loaded = await loadProduct(api, input.product_id);
+      if ('error' in loaded) return fail(loaded.error!);
+      ctx.emit({ type: 'action', action: { type: 'open_product', product_id: loaded.product.id, product: basketProduct(loaded.product) } });
+      return json({ opened: labeledName(loaded.product) });
     }
     case 'get_help': {
       const article = findHelpArticle(input.topic);

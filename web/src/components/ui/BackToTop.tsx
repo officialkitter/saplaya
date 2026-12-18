@@ -30,7 +30,7 @@ export function BackToTop() {
           exit={{ opacity: 0, scale: 0.6, y: 12 }}
           whileHover={reduce ? undefined : { y: -4 }}
           whileTap={{ scale: 0.92 }}
-          className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40 grid h-12 w-12 place-items-center rounded-full bg-leaf text-white shadow-[0_10px_24px_-8px_rgba(46,125,50,0.8)] transition-colors hover:bg-leaf-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf sm:right-6 lg:bottom-8"
+          className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-40 grid h-12 w-12 place-items-center rounded-full bg-leaf text-white shadow-[0_10px_24px_-8px_rgba(46,125,50,0.8)] transition-colors hover:bg-leaf-deep focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf sm:right-6 xl:bottom-8"
         >
           <ArrowUp size={22} strokeWidth={2.6} aria-hidden />
         </motion.button>

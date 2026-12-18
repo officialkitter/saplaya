@@ -27,8 +27,8 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
         <ErrorPageLayout
           kind="server"
           statusCode={500}
-          title="Saplaya is having a moment"
-          description="We couldn’t load the page just now. Please try again, or return to the shop."
+          title="Something went wrong on our side"
+          description="We couldn’t load this page. Please try again in a moment. Your basket is saved."
           onPrimaryAction={reset}
           primaryLabel="Try again"
           footnote={error.digest ? <>Reference: <code>{error.digest}</code></> : undefined}

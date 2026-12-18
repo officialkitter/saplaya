@@ -7,7 +7,7 @@ test('Pro price and Standard limits come from settings, with safe defaults', () 
   assert.equal(proPrice({ ASSISTANT_PRO_PRICE_TZS: '15000' }), 15000);
   assert.equal(proPrice({ ASSISTANT_PRO_PRICE_TZS: 'abc' }), 10000);
   assert.equal(proPrice({ ASSISTANT_PRO_PRICE_TZS: '10' }), 10000);
-  assert.deepEqual(standardLimits({}), { messages: 30, voice: 10 });
+  assert.deepEqual(standardLimits({}), { messages: 30, voice: 5 });
   assert.deepEqual(standardLimits({ ASSISTANT_STANDARD_DAILY_MESSAGES: '50', ASSISTANT_STANDARD_DAILY_VOICE: '0' }), { messages: 50, voice: 0 });
 });
 

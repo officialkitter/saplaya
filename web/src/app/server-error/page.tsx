@@ -1,15 +1,11 @@
 import type { Metadata } from 'next';
 import { ErrorFrame } from '@/components/ErrorFrame';
+import { STATUS_PAGES } from '@/lib/error-pages';
 
-export const metadata: Metadata = { title: 'Something went wrong | Saplaya', robots: { index: false, follow: false } };
+const page = STATUS_PAGES[500];
 
-export default function ServiceUnavailablePage() {
-  return (
-    <ErrorFrame
-      kind="server"
-      statusCode={500}
-      title="Something spilled on our side"
-      description="We couldn’t complete that request. It’s not you; please try again in a moment. Your basket is safe."
-    />
-  );
+export const metadata: Metadata = { title: `${page.tab} | Saplaya`, robots: { index: false, follow: false } };
+
+export default function ServerErrorPage() {
+  return <ErrorFrame statusCode={500} kind={page.kind} title={page.title} description={page.description} />;
 }

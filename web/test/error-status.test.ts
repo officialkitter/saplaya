@@ -10,3 +10,7 @@ test('error pages map to their HTTP status; other pages are untouched', () => {
   assert.equal(errorPageStatus('/checkout'), null);
   assert.equal(errorPageStatus('/4010'), null);
 });
+
+test('every status page answers with its own code', () => {
+  for (const code of [400, 402, 408, 429, 500, 502, 503, 504]) assert.equal(errorPageStatus(`/${code}`), code);
+});

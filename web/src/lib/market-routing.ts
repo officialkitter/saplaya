@@ -4,7 +4,7 @@ export const MARKET_PREFIX = '/m';
 /** Paths on app.saplaya.org that are shared with the main site and must not be rewritten. */
 const SHARED_PREFIXES = [
   '/_next', '/api', '/__', '/checkout', '/products', '/auth', '/farmers', '/staff', '/login', '/admin',
-  '/401', '/403', '/server-error', '/robots.txt', '/sitemap.xml', '/manifest',
+  '/400', '/401', '/402', '/403', '/408', '/429', '/500', '/502', '/503', '/504', '/server-error', '/robots.txt', '/sitemap.xml', '/manifest',
 ];
 
 function hasPrefix(pathname: string, prefix: string) {

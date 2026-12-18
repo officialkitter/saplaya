@@ -1,6 +1,7 @@
 'use client';
 
-import { Apple, ChevronRight, Search, SlidersHorizontal, Sprout, X } from 'lucide-react';
+import { ChevronRight, Search, SlidersHorizontal, Sprout, X } from 'lucide-react';
+import { categoryIcon } from '@/lib/category-icons';
 import Link from 'next/link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FeaturedProducts, pickFeatured } from '@/components/product/FeaturedProducts';
@@ -145,7 +146,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
                 onClick={() => setCategory(name)}
                 className={cn('flex min-h-10 w-full items-center gap-2 rounded-xl px-2 text-left font-semibold transition', category === name ? 'bg-leaf-soft text-leaf-deep' : 'text-leaf hover:bg-leaf-soft/60')}
               >
-                <Apple size={16} aria-hidden className="shrink-0" />
+                {(() => { const Icon = categoryIcon(name); return <Icon size={17} aria-hidden className="shrink-0" />; })()}
                 <span className="min-w-0 flex-1 truncate">{name || 'All products'}</span>
                 {typeof count === 'number' && <span className="text-sm text-ink-mute">({count})</span>}
               </button>

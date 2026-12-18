@@ -161,6 +161,17 @@ export default function AssistantScreen({ navigation }: any) {
       navigation.navigate('Checkout');
     } else if (action?.type === 'handoff') {
       push({ kind: 'handoff', email: String(action.email ?? ''), phone: String(action.phone ?? '') });
+    } else if (action?.type === 'open_product' && isAssistantProduct(action.product)) {
+      navigation.navigate('Tabs', { screen: 'Product', params: { product: action.product as Product } });
+    } else if (action?.type === 'navigate' && typeof action.page === 'string') {
+      // App screens where they exist; the rest open on the website.
+      const tab = ({ market: 'Home', home: 'Home', highlights: 'Highlights', basket: 'Cart', orders: 'Tracking' } as Record<string, string>)[action.page];
+      if (tab) navigation.navigate('Tabs', { screen: tab });
+      else if (action.page === 'account') navigation.navigate('Account');
+      else {
+        const path = ({ help: '/faq', contact: '/m/contact', lists: '/m/list', how_it_works: '/how-it-works' } as Record<string, string>)[action.page];
+        if (path) void Linking.openURL(`https://www.saplaya.org${path}`);
+      }
     }
   }, [navigation, push, store]);
 
@@ -503,7 +514,7 @@ export default function AssistantScreen({ navigation }: any) {
         {menuOpen && (
           <View style={styles.menu}>
             <Pressable onPress={() => { setTier('standard'); setMenuOpen(false); }} accessibilityRole="menuitem" style={styles.menuItem}>
-              <Ionicons name="sparkles" size={18} color={colors.green} />
+              <Ionicons name="chatbubble-ellipses" size={18} color={colors.green} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.menuTitle}>{NAME}</Text>
                 <Text style={styles.cardMuted}>{messagesLeft === null ? 'Everyday help' : `Everyday help · ${messagesLeft} messages left today`}</Text>
@@ -539,7 +550,7 @@ export default function AssistantScreen({ navigation }: any) {
           />
           <View style={styles.composerRow}>
             <Pressable onPress={() => setMenuOpen((value) => !value)} accessibilityRole="button" accessibilityLabel={isPro ? 'Choose a model' : 'Choose a model or upgrade'} style={styles.modelButton}>
-              <Ionicons name={isPro && tier === 'pro' ? 'diamond' : 'sparkles'} size={17} color={isPro && tier === 'pro' ? colors.yellowDeep : colors.muted} />
+              <Ionicons name={isPro && tier === 'pro' ? 'diamond' : 'chatbubble-ellipses'} size={17} color={isPro && tier === 'pro' ? colors.yellowDeep : colors.muted} />
               {isPro && tier === 'pro' && <Text style={styles.menuTitle}>Pro</Text>}
               <Ionicons name="chevron-down" size={14} color={colors.muted} />
             </Pressable>

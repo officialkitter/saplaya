@@ -1,19 +1,29 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, Search } from 'lucide-react';
+import {
+  ArrowLeft, CircleHelp, Clock, CreditCard, FileWarning, Gauge, LockKeyhole, Mail, Package, Search, SearchX,
+  ServerCrash, ShieldAlert, Store, Wrench, type LucideIcon,
+} from 'lucide-react';
 import { useId, type ReactNode } from 'react';
-import { LockedCrateGraphic, LostBasketGraphic, SpilledBasketGraphic } from '@/components/ui/Graphics';
 import { MARKET_LABEL, marketHref, siteHref } from '@/lib/market-brand';
 import { useMarketPath } from '@/lib/market-base';
 
-export type ErrorKind = 'not-found' | 'unauthorized' | 'forbidden' | 'server';
+export type ErrorKind =
+  | 'bad-request' | 'unauthorized' | 'payment' | 'forbidden' | 'not-found'
+  | 'timeout' | 'rate-limit' | 'server' | 'unavailable';
 
-const ILLUSTRATION: Record<ErrorKind, (props: { className?: string }) => ReactNode> = {
-  'not-found': LostBasketGraphic,
-  unauthorized: LockedCrateGraphic,
-  forbidden: LockedCrateGraphic,
-  server: SpilledBasketGraphic,
+/** A plain icon and a short name for each kind of error. */
+const KIND: Record<ErrorKind, { icon: LucideIcon; name: string }> = {
+  'bad-request': { icon: FileWarning, name: 'Request not understood' },
+  unauthorized: { icon: LockKeyhole, name: 'Login required' },
+  payment: { icon: CreditCard, name: 'Payment required' },
+  forbidden: { icon: ShieldAlert, name: 'Access denied' },
+  'not-found': { icon: SearchX, name: 'Page not found' },
+  timeout: { icon: Clock, name: 'Took too long' },
+  'rate-limit': { icon: Gauge, name: 'Too many requests' },
+  server: { icon: ServerCrash, name: 'Server error' },
+  unavailable: { icon: Wrench, name: 'Temporarily unavailable' },
 };
 
 type ErrorPageProps = {
@@ -30,7 +40,7 @@ type ErrorPageProps = {
   footnote?: ReactNode;
 };
 
-/** Friendly error screen: illustration, message, product search, helpful links and Back. */
+/** Error screen: status, a clear message, product search, the next step and helpful links. */
 export default function ErrorPageLayout({
   kind,
   statusCode,
@@ -47,61 +57,84 @@ export default function ErrorPageLayout({
   const inApp = variant === 'app';
   const market = (path: string) => (inApp ? marketPath(path) : marketHref(path));
   const site = (path: string) => (inApp ? siteHref(path) : path);
-  const Illustration = ILLUSTRATION[kind];
+  const { icon: Icon, name } = KIND[kind] ?? KIND.server;
   const primary = primaryHref ?? (inApp ? marketPath('/') : '/');
-  const primaryText = primaryLabel ?? (inApp ? `${MARKET_LABEL.en} home` : 'Back to Saplaya');
-  const links = [
-    { label: MARKET_LABEL.en, href: market('/market') },
-    { label: 'Orders', href: market('/orders') },
-    { label: 'Questions (FAQ)', href: site('/faq') },
-    { label: 'Contact us', href: market('/contact') },
+  const primaryText = primaryLabel ?? (inApp ? `${MARKET_LABEL.en} home` : 'Saplaya home');
+  const links: { label: string; hint: string; href: string; icon: LucideIcon }[] = [
+    { label: MARKET_LABEL.en, hint: 'Browse fresh produce', href: market('/market'), icon: Store },
+    { label: 'Your orders', hint: 'Track and reorder', href: market('/orders'), icon: Package },
+    { label: 'Help and questions', hint: 'Answers to common questions', href: site('/faq'), icon: CircleHelp },
+    { label: 'Contact us', hint: 'We reply by email or phone', href: market('/contact'), icon: Mail },
   ];
 
   return (
-    <main className="flex flex-1 items-center justify-center bg-milk px-5 py-10 sm:py-16">
-      <section className="w-full max-w-2xl text-center" aria-labelledby="error-title">
-        <Illustration className="mx-auto h-40 w-auto sm:h-52 motion-safe:animate-floaty" />
-        {statusCode && <p className="mt-4 text-sm font-extrabold uppercase tracking-[0.18em] text-leaf-deep">Error {statusCode}</p>}
-        <h1 id="error-title" className="mt-2 font-display text-3xl font-extrabold text-ink sm:text-4xl">{title}</h1>
-        <p className="mx-auto mt-3 max-w-md text-lg text-ink-soft">{description}</p>
+    <main className="flex flex-1 justify-center bg-milk px-4 py-10 sm:px-6 sm:py-16">
+      <section className="w-full max-w-3xl" aria-labelledby="error-title">
+        <div className="rounded-3xl border border-line bg-white p-6 shadow-sm sm:p-10">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
+            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-leaf-soft text-leaf-deep" aria-hidden>
+              <Icon size={28} strokeWidth={1.8} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-ink-mute">
+                {statusCode ? <><span className="tabular-nums">Error {statusCode}</span><span aria-hidden> · </span></> : null}{name}
+              </p>
+              <h1 id="error-title" className="mt-1.5 font-display text-2xl font-extrabold leading-tight text-ink sm:text-3xl">{title}</h1>
+              <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-soft sm:text-lg">{description}</p>
+            </div>
+          </div>
 
-        <form action={market('/market')} method="get" role="search" className="mx-auto mt-7 flex max-w-md gap-2">
-          <label htmlFor={searchId} className="sr-only">Search fresh produce</label>
-          <span className="relative flex-1">
-            <Search size={18} aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-mute" />
-            <input id={searchId} name="q" type="search" maxLength={100} placeholder="Search tomatoes, rice, oil…" className="h-12 w-full rounded-2xl border-2 border-line bg-white pl-11 pr-4 text-[16px] text-ink focus:border-sprout focus:outline-none focus:ring-4 focus:ring-sprout/15" />
-          </span>
-          <button type="submit" className="h-12 rounded-2xl bg-ink px-5 font-bold text-white hover:bg-leaf-deep">Search</button>
-        </form>
-
-        <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-          {onPrimaryAction ? (
-            <button type="button" onClick={onPrimaryAction} className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-leaf px-6 py-3 font-extrabold text-white transition hover:bg-leaf-deep">
-              {primaryText}
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            {onPrimaryAction ? (
+              <button type="button" onClick={onPrimaryAction} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-leaf px-6 font-extrabold text-white transition hover:bg-leaf-deep">
+                {primaryText}
+              </button>
+            ) : (
+              <a href={primary} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-leaf px-6 font-extrabold text-white transition hover:bg-leaf-deep">
+                {primaryText}
+              </a>
+            )}
+            <button type="button" onClick={() => (window.history.length > 1 ? window.history.back() : window.location.assign(primary))} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-white px-6 font-bold text-ink transition hover:border-leaf hover:text-leaf-deep">
+              <ArrowLeft size={18} aria-hidden /> Go back
             </button>
-          ) : (
-            <a href={primary} className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-leaf px-6 py-3 font-extrabold text-white transition hover:bg-leaf-deep">
-              {primaryText}
-            </a>
-          )}
-          <button type="button" onClick={() => (window.history.length > 1 ? window.history.back() : window.location.assign(primary))} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border-2 border-line bg-white px-6 py-3 font-bold text-ink transition hover:border-leaf">
-            <ArrowLeft size={18} aria-hidden /> Go back
-          </button>
+          </div>
+
+          <form action={market('/market')} method="get" role="search" className="mt-7 border-t border-line pt-7">
+            <label htmlFor={searchId} className="text-sm font-bold text-ink">Looking for something?</label>
+            <div className="mt-2 flex gap-2">
+              <span className="relative min-w-0 flex-1">
+                <Search size={18} aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-mute" />
+                <input id={searchId} name="q" type="search" maxLength={100} placeholder="Search tomatoes, rice, oil" className="h-12 w-full rounded-xl border border-line bg-white pl-11 pr-4 text-[16px] text-ink focus:border-leaf focus:outline-none focus:ring-4 focus:ring-leaf/15" />
+              </span>
+              <button type="submit" className="h-12 shrink-0 rounded-xl bg-ink px-5 font-bold text-white transition hover:bg-leaf-deep">Search</button>
+            </div>
+          </form>
         </div>
 
-        <nav aria-label="Helpful links" className="mt-8">
-          <ul className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-[15px] font-bold">
-            {links.map((link) => (
-              <li key={link.label}>
-                {link.href.startsWith('http')
-                  ? <a href={link.href} className="inline-flex min-h-11 items-center text-leaf-deep underline-offset-4 hover:underline">{link.label}</a>
-                  : <Link href={link.href} className="inline-flex min-h-11 items-center text-leaf-deep underline-offset-4 hover:underline">{link.label}</Link>}
-              </li>
-            ))}
+        <nav aria-label="Helpful links" className="mt-6">
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {links.map(({ label, hint, href, icon: LinkIcon }) => {
+              const body = (
+                <>
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-milk text-leaf-deep" aria-hidden><LinkIcon size={19} /></span>
+                  <span className="min-w-0">
+                    <span className="block font-bold text-ink">{label}</span>
+                    <span className="block truncate text-sm text-ink-soft">{hint}</span>
+                  </span>
+                </>
+              );
+              const className = 'flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-white px-4 py-3 transition hover:border-leaf hover:shadow-sm';
+              return (
+                <li key={label}>
+                  {href.startsWith('http') ? <a href={href} className={className}>{body}</a> : <Link href={href} className={className}>{body}</Link>}
+                </li>
+              );
+            })}
           </ul>
         </nav>
-        {footnote && <p className="mt-6 text-sm text-ink-mute">{footnote}</p>}
+        {footnote && <p className="mt-6 text-center text-sm text-ink-mute">{footnote}</p>}
       </section>
     </main>
   );
 }
+

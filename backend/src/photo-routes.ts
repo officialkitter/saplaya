@@ -290,6 +290,58 @@ export function createPhotoRouter({ db, requireCatalog, anthropic, model, onPhot
     return res.json(body.data);
   });
 
+  /** Hides a photo from the shop (wrong product) or shows it again. */
+  router.put('/admin/photos/visibility', requireCatalog, async (req, res) => {
+    const body = z.object({
+      image_url: z.string().url().max(2000),
+      hidden: z.boolean(),
+      reason: z.string().trim().max(200).optional(),
+    }).safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'Choose a photo first.' });
+    const { error } = await db.from('photo_display').upsert({
+      image_url: body.data.image_url,
+      hidden: body.data.hidden,
+      hidden_reason: body.data.hidden ? body.data.reason ?? 'Shows a different product' : null,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) return res.status(500).json({ error: 'Could not save this change.' });
+    onPhotosChanged?.();
+    return res.json({ image_url: body.data.image_url, hidden: body.data.hidden });
+  });
+
+  /**
+   * Approves or rejects a proposed replacement photo. Approving puts it on the product (the old
+   * photo is kept for undo); nothing changes on the product before that.
+   */
+  router.post('/admin/photos/proposals/:id/review', requireCatalog, async (req: any, res) => {
+    const id = z.string().uuid().safeParse(req.params.id);
+    const body = z.object({ approve: z.boolean() }).safeParse(req.body);
+    if (!id.success || !body.success) return res.status(400).json({ error: 'Choose approve or reject.' });
+    const { data: proposal, error: readError } = await db.from('photo_proposals')
+      .select('id, catalog_product_id, image_url, status').eq('id', id.data).maybeSingle();
+    if (readError) return res.status(500).json({ error: 'Could not load this photo.' });
+    if (!proposal) return res.status(404).json({ error: 'This photo was not found.' });
+    if (proposal.status !== 'pending') return res.status(409).json({ error: 'This photo was already reviewed.' });
+    if (body.data.approve) {
+      const { data: current, error: productError } = await db.from('catalog_products')
+        .select('image_url, image_original_url').eq('id', proposal.catalog_product_id).maybeSingle();
+      if (productError || !current) return res.status(500).json({ error: 'Could not load the product.' });
+      const { error } = await db.from('catalog_products').update({
+        image_url: proposal.image_url,
+        image_original_url: current.image_original_url ?? current.image_url,
+      }).eq('id', proposal.catalog_product_id);
+      if (error) return res.status(500).json({ error: 'Could not put this photo on the product.' });
+    }
+    const { error } = await db.from('photo_proposals').update({
+      status: body.data.approve ? 'approved' : 'rejected',
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: req.member?.id ?? null,
+    }).eq('id', proposal.id).eq('status', 'pending');
+    if (error) return res.status(500).json({ error: 'Could not save the review.' });
+    onPhotosChanged?.();
+    return res.json({ id: proposal.id, status: body.data.approve ? 'approved' : 'rejected' });
+  });
+
   /** Brings back the photo the product had before it was cleaned or replaced. */
   router.post('/admin/photos/catalog/:id/revert', requireCatalog, async (req, res) => {
     const id = z.string().uuid().safeParse(req.params.id);
@@ -312,7 +364,7 @@ export function createPhotoRouter({ db, requireCatalog, anthropic, model, onPhot
     const urls = (rows ?? []).map((row: any) => row.image_url).filter(Boolean) as string[];
     const [{ data: checks }, { data: choices }, { data: credits }] = await Promise.all([
       urls.length ? db.from('photo_checks').select('*').in('image_url', urls) : Promise.resolve({ data: [] as any[] }),
-      urls.length ? db.from('photo_display').select('image_url, fit').in('image_url', urls) : Promise.resolve({ data: [] as any[] }),
+      urls.length ? db.from('photo_display').select('image_url, fit, hidden, hidden_reason').in('image_url', urls) : Promise.resolve({ data: [] as any[] }),
       urls.length ? db.from('photo_credits').select('image_url, source, author, license, page_url').in('image_url', urls) : Promise.resolve({ data: [] as any[] }),
     ]);
     const checkBy = new Map<string, PhotoCheck>((checks ?? []).map((row: any) => [row.image_url, row]));
@@ -330,6 +382,9 @@ export function createPhotoRouter({ db, requireCatalog, anthropic, model, onPhot
     });
     const creditBy = new Map((credits ?? []).map((row: any) => [row.image_url, row]));
     const choiceBy = new Map<string, PhotoFitChoice>((choices ?? []).map((row: any) => [row.image_url, row.fit]));
+    const hiddenBy = new Map<string, string | null>((choices ?? []).filter((row: any) => row.hidden).map((row: any) => [row.image_url, row.hidden_reason ?? null]));
+    const { data: proposals } = await db.from('photo_proposals').select('id, catalog_product_id, image_url, note, created_at').eq('status', 'pending');
+    const proposalBy = new Map<string, any>((proposals ?? []).map((row: any) => [row.catalog_product_id, row]));
     const items = (rows ?? []).map((row: any) => {
       const check = row.image_url ? checkBy.get(row.image_url) ?? null : null;
       const status = !row.image_url || !check ? 'missing'
@@ -350,7 +405,12 @@ export function createPhotoRouter({ db, requireCatalog, anthropic, model, onPhot
         fit_choice: (row.image_url && choiceBy.get(row.image_url)) || 'auto',
         fit: photoFit(check, (row.image_url && choiceBy.get(row.image_url)) || 'auto'),
         frame: check ? photoFrame(check, photoFit(check, (row.image_url && choiceBy.get(row.image_url)) || 'auto')) : null,
-        status,
+        /** Hidden from the shop because it shows the wrong product. */
+        hidden: Boolean(row.image_url && hiddenBy.has(row.image_url)),
+        hidden_reason: row.image_url ? hiddenBy.get(row.image_url) ?? null : null,
+        /** A replacement photo waiting for approval. */
+        proposal: proposalBy.get(row.id) ?? null,
+        status: row.image_url && hiddenBy.has(row.image_url) ? 'hidden' : status,
       };
     });
     return res.json({ items, ai: Boolean(anthropic) });

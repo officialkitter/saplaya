@@ -14,6 +14,7 @@ import { marketHref } from '@/lib/market-brand';
 
 const LINKS = [
   { href: '/how-it-works', label: 'How it works' },
+  { href: marketHref('/highlights'), label: 'Highlights' },
   { href: marketHref('/market'), label: 'Market' },
   { href: '/for-farmers', label: 'For farmers' },
   { href: '/faq', label: 'Questions' },
@@ -43,7 +44,7 @@ export function Nav() {
         </Link>
         <nav className="hidden shrink-0 items-center gap-1 xl:flex" aria-label="Main">
           {LINKS.map((l) => (
-            <Link key={l.href} href={l.href} aria-current={pathname === l.href ? 'page' : undefined} className="whitespace-nowrap rounded-full px-3 py-2 text-[15px] font-semibold text-ink-soft transition hover:bg-leaf-soft hover:text-leaf-deep">
+            <Link key={l.href} href={l.href} aria-current={pathname === l.href ? 'page' : undefined} className="whitespace-nowrap rounded-full px-2.5 py-2 text-[15px] 2xl:px-3 font-semibold text-ink-soft transition hover:bg-leaf-soft hover:text-leaf-deep">
               {l.label}
             </Link>
           ))}
@@ -56,7 +57,7 @@ export function Nav() {
           <div className="hidden xl:flex xl:items-center xl:gap-2">
             <OrdersLink href={SITE_ORDERS_HREF} />
             <AccountControl />
-            <LinkButton href="/#download" variant="sun">Get the app</LinkButton>
+            <LinkButton href="/#download" variant="sun" className="hidden min-[1440px]:inline-flex">Get the app</LinkButton>
           </div>
           <button className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-ink hover:bg-leaf-soft xl:hidden" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="mobile-menu" onClick={() => setOpen((o) => !o)}>
             {open ? <X size={26} aria-hidden /> : <Menu size={26} aria-hidden />}
