@@ -84,7 +84,8 @@ const MAX_AUDIO_BYTES = 1_200_000;
 
 export const TRANSCRIBE_PROMPT = [
   'Transcribe this short voice message to a shopping assistant called Saplaya.',
-  'Write exactly what was said, in the language and script it was spoken in. Never translate. Keep mixed languages as spoken (for example Swahili with English words).',
+  'Write exactly what was said, word for word, in the language and script it was spoken in. Never translate. Keep mixed languages as spoken (for example Swahili with English words).',
+  'Accuracy matters more than smooth text: do not guess or replace words, and never add products, numbers or quantities that were not clearly said. If a word is unclear, write it as it sounds.',
   'Leave out the wake word at the start if present ("Saplaya", "hey Saplaya", "supplier").',
   'If there is no clear speech (silence, noise or music), return an empty text.',
   'language: the BCP 47 code of the main language spoken (for example sw, en, fr, ar, zh, hi, pt).',
@@ -175,6 +176,7 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
         schema: TRANSCRIPT_SCHEMA,
         maxOutputTokens: 1024,
         timeoutMs: 15_000,
+        thinking: 'minimal',
         ...(standard.jsonFetch ? { fetchImpl: standard.jsonFetch } : {}),
       }) as { text?: unknown; language?: unknown };
       const text = typeof raw?.text === 'string' ? raw.text.trim().slice(0, 1000) : '';
