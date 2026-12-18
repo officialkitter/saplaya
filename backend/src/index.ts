@@ -28,7 +28,8 @@ import {
   type OperationScope,
 } from './management.js';
 import { getRegisteredIpns, ipnAcknowledgement, registerIpn } from './pesapal.js';
-import { CUSTOM_DELIVERY_HOURS, customSlotProblem, isDailyDeliveryWindowAvailable } from './delivery-time.js';
+import { CUSTOM_DELIVERY_HOURS, customSlotProblem, emergencySlotProblem, isDailyDeliveryWindowAvailable } from './delivery-time.js';
+import { emailOrderDocuments } from './order-documents.js';
 import { loadPaymentGatewayConfig, PAYMENT_PROVIDER_IDS, type PaymentProviderId } from './payments/config.js';
 import { PaymentGateway, settlePayment, type SettlementStore, type StoredPayment } from './payments/gateway.js';
 import {
@@ -171,6 +172,7 @@ const settlementStore: SettlementStore = {
     } else {
       notifyOrderEvent(data, 'paid');
     }
+    emailOrderDocuments(db, data);
     return data;
   },
 };
@@ -807,6 +809,8 @@ const DELIVERY_WINDOWS = [
 const EMERGENCY_WINDOW = 'emergency';
 /** A time the shopper picks between 07:00 and 19:00; cheaper than emergency, dearer than the windows. */
 const CUSTOM_WINDOW = 'custom';
+/** Windows where the shopper may give a delivery time: required for custom, optional for emergency. */
+const timedDelivery = (window: string) => window === CUSTOM_WINDOW || window === EMERGENCY_WINDOW;
 const DELIVERY_WINDOW_VALUES = ['morning', 'evening', EMERGENCY_WINDOW, CUSTOM_WINDOW, ...DELIVERY_ETAS.map((option) => option.value)] as const;
 
 /** Basket lines worth less than this are left out of an order. */
@@ -1779,13 +1783,19 @@ const checkoutFields = z.object({
     phone: z.string().trim().regex(/^\+[1-9]\d{7,14}$/),
   }).optional(),
   delivery_address: z.string().trim().min(1).max(500).optional(),
-  /** The slot start for custom-time delivery, as an ISO date-time. */
+  /** The slot start for custom-time delivery (required) or emergency delivery (optional), as an ISO date-time. */
   requested_delivery_at: z.string().datetime({ offset: true }).optional(),
+  /** Optional note for the rider, such as "Call when you arrive". */
+  delivery_note: z.string().trim().max(300).optional(),
 });
 
 const refineDeliveryWindow = (value: { mode: OrderMode; delivery_window: string; requested_delivery_at?: string }, ctx: z.RefinementCtx) => {
   if (value.delivery_window === CUSTOM_WINDOW) {
     const problem = customSlotProblem(value.requested_delivery_at);
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['requested_delivery_at'], message: problem });
+  }
+  if (value.delivery_window === EMERGENCY_WINDOW) {
+    const problem = emergencySlotProblem(value.requested_delivery_at);
     if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['requested_delivery_at'], message: problem });
   }
   if (!validDeliveryWindow(value.mode, value.delivery_window)) {
@@ -2185,7 +2195,8 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
     items: pricedItems,
     delivery_fee: fee,
     delivery_speed_fee: configuredSpeedFee,
-    requested_delivery_at: deliveryWindow === CUSTOM_WINDOW ? parsed.data.requested_delivery_at ?? null : null,
+    requested_delivery_at: timedDelivery(deliveryWindow) ? parsed.data.requested_delivery_at ?? null : null,
+    special_instructions: parsed.data.delivery_note || null,
     distance_km: Number(distance.toFixed(2)),
     dest_lat: lat ?? 0,
     dest_lng: lng ?? 0,
@@ -2412,9 +2423,13 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
     return res.status(500).json({ error: 'Could not place your order. Please try again.' });
   }
 
-  if (deliveryWindow === CUSTOM_WINDOW && parsed.data.requested_delivery_at) {
-    const { error: timeError } = await db.from('orders').update({ requested_delivery_at: parsed.data.requested_delivery_at }).eq('id', orderId);
-    if (timeError) console.error('Could not save the requested delivery time:', timeError.message);
+  const requestedAt = timedDelivery(deliveryWindow) ? parsed.data.requested_delivery_at : undefined;
+  if (requestedAt || parsed.data.delivery_note) {
+    const { error: timeError } = await db.from('orders').update({
+      ...(requestedAt ? { requested_delivery_at: requestedAt } : {}),
+      ...(parsed.data.delivery_note ? { special_instructions: parsed.data.delivery_note } : {}),
+    }).eq('id', orderId);
+    if (timeError) console.error('Could not save the delivery time or note:', timeError.message);
   }
 
   const [{ data: savedOrder, error: savedOrderError }, { data: savedItems, error: savedItemsError }] = await Promise.all([
@@ -2441,6 +2456,7 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
   } else {
     notifyOrderEvent(orderId, 'placed');
   }
+  emailOrderDocuments(db, orderId);
   return res.status(201).json({
     order_id: orderId,
     subtotal: Number(savedOrder.subtotal),
@@ -3097,7 +3113,7 @@ app.get('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest, 
   if (allowedSupplierIds?.length === 0) return res.json([]);
   let q = db
     .from('supplier_orders')
-    .select('id, order_id, supplier_id, status, updated_at, orders!supplier_orders_order_id_fkey(id, mode, created_at, delivery_fee, dest_lat, dest_lng, customer_id, delivery_window, requested_delivery_at, payment_method, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(product_id, qty, unit_price, products(name, unit)), supplier_order_assignments(team_member_id, team_members!supplier_order_assignments_team_member_id_fkey(full_name))')
+    .select('id, order_id, supplier_id, status, updated_at, orders!supplier_orders_order_id_fkey(id, mode, created_at, delivery_fee, dest_lat, dest_lng, customer_id, delivery_window, requested_delivery_at, special_instructions, payment_method, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(product_id, qty, unit_price, products(name, unit)), supplier_order_assignments(team_member_id, team_members!supplier_order_assignments_team_member_id_fkey(full_name))')
     .order('updated_at', { ascending: false })
     .limit(300);
   if (allowedSupplierIds) q = q.in('supplier_id', allowedSupplierIds);
@@ -3310,6 +3326,7 @@ app.post('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest,
     const { error: assistError } = await db.from('orders').update({ assisted_by: req.userId }).eq('id', orderId);
     if (assistError) console.error('Could not mark assisted order:', assistError.message);
   }
+  emailOrderDocuments(db, orderId);
   return res.status(201).json({ order_id: orderId, delivery_fee: deliveryFee });
 });
 

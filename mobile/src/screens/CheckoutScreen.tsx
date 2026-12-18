@@ -19,7 +19,7 @@ import { useCurrency } from '../lib/currency';
 import CurrencySelector from '../components/CurrencySelector';
 import { verifyAfterPaymentBrowser } from '../lib/payment-confirmation';
 import { API_URL } from '../lib/supabase';
-import { availableDailyDeliveryWindows, customDeliveryDays, customSlotLabel, dailyDeliveryDay } from '../lib/delivery-time';
+import { availableDailyDeliveryWindows, buildDeliveryNote, customDeliveryDays, customSlotLabel, dailyDeliveryDay, DELIVERY_MEMOS, DELIVERY_NOTE_MAX, emergencyDeliveryDays } from '../lib/delivery-time';
 import CountryCodePicker from '../components/CountryCodePicker';
 import { orderMode } from '../lib/volume';
 import { labeledName, lineCounts, MIN_LINE_TOTAL_TZS, PACKAGES } from '../lib/variants';
@@ -118,7 +118,20 @@ export default function CheckoutScreen({ navigation }: any) {
   const [requestedAt, setRequestedAt] = useState('');
   const activeCustomDay = customDays.find((day) => day.key === customDay) ?? customDays[0];
   const customTime = deliveryWindow === 'custom' && activeCustomDay?.slots.some((slot) => slot.iso === requestedAt) ? requestedAt : '';
-  const customField = deliveryWindow === 'custom' && customTime ? { requested_delivery_at: customTime } : {};
+  // Emergency: no time means "as soon as it is packed"; a picked time may be any half hour, an hour or more ahead.
+  const emergencyDays = useMemo(() => emergencyDeliveryDays(deliveryClock), [deliveryClock]);
+  const [emergencyDay, setEmergencyDay] = useState('');
+  const [emergencyAt, setEmergencyAt] = useState('');
+  const activeEmergencyDay = emergencyDays.find((day) => day.key === emergencyDay) ?? emergencyDays[0];
+  const emergencyTime = deliveryWindow === 'emergency' && activeEmergencyDay?.slots.some((slot) => slot.iso === emergencyAt) ? emergencyAt : '';
+  const [memos, setMemos] = useState<string[]>([]);
+  const [memoText, setMemoText] = useState('');
+  const deliveryNote = deliveryWindow === 'emergency' ? buildDeliveryNote(memos, memoText) : '';
+  const customField = {
+    ...(deliveryWindow === 'custom' && customTime ? { requested_delivery_at: customTime } : {}),
+    ...(deliveryWindow === 'emergency' && emergencyTime ? { requested_delivery_at: emergencyTime } : {}),
+    ...(deliveryNote ? { delivery_note: deliveryNote } : {}),
+  };
   // Emergency is always offered and custom whenever a slot is left; the windows depend on the order type.
   // (The old single expression let the ternary swallow both, so only windows ever showed.)
   const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => {
@@ -561,7 +574,7 @@ export default function CheckoutScreen({ navigation }: any) {
           <CurrencySelector />
           <Text style={styles.subheading}>Who should we contact about this order?</Text>
           <Field label="Full name" placeholder="Enter your full name" value={name} onChangeText={setName} autoComplete="name" editable={!pendingVerification} />
-          <Field label="Email (optional)" placeholder="For your receipt, if you have one" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" editable={!pendingVerification} />
+          <Field label="Email (optional)" placeholder="We email your receipt and invoice" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" editable={!pendingVerification} />
           <Text style={styles.label}>Phone number</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <CountryCodePicker value={phoneDial} onChange={setPhoneDial} accent={tierTheme.accent} />
@@ -678,7 +691,47 @@ export default function CheckoutScreen({ navigation }: any) {
             </View>
           )}
           {deliveryWindow === 'emergency' && (
-            <Text style={styles.emergencyNote}>Emergency delivery, 24 hours. A dedicated rider leaves as soon as your order is packed, at any hour, and handles it with extra care. It is our dearest delivery: the charge depends on distance and how much you order{quote ? `: ${formatTZS(quote.delivery_fee)} for this basket.` : '.'}</Text>
+            <View style={styles.emergencyBox}>
+              <Text style={styles.emergencyTitle}>Emergency delivery, 24 hours</Text>
+              <Text style={styles.helper}>A dedicated rider leaves as soon as your order is packed, at any hour, and handles it with extra care. It is our dearest delivery: the charge depends on distance and how much you order{quote ? `: ${formatTZS(quote.delivery_fee)} for this basket.` : '.'}</Text>
+              <Text style={styles.emergencyLabel}>Time (optional)</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.slotRow}>
+                {emergencyDays.map((day) => {
+                  const selected = day.key === activeEmergencyDay?.key;
+                  return (
+                    <Pressable key={day.key} style={[styles.slotChip, selected && styles.emergencyChipOn]} onPress={() => { setEmergencyDay(day.key); setEmergencyAt(''); }} accessibilityRole="radio" accessibilityState={{ selected }}>
+                      <Text style={[styles.slotText, selected && styles.slotTextOn]}>{day.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.slotRow}>
+                <Pressable style={[styles.slotChip, !emergencyTime && styles.emergencyChipOn]} onPress={() => setEmergencyAt('')} accessibilityRole="radio" accessibilityState={{ selected: !emergencyTime }}>
+                  <Text style={[styles.slotText, !emergencyTime && styles.slotTextOn]}>As soon as possible</Text>
+                </Pressable>
+                {activeEmergencyDay?.slots.map((slot) => {
+                  const selected = slot.iso === emergencyTime;
+                  return (
+                    <Pressable key={slot.iso} style={[styles.slotChip, selected && styles.emergencyChipOn]} onPress={() => setEmergencyAt(slot.iso)} accessibilityRole="radio" accessibilityState={{ selected }} accessibilityLabel={`${activeEmergencyDay.label} at ${slot.label}`}>
+                      <Text style={[styles.slotText, selected && styles.slotTextOn]}>{slot.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+              <Text style={styles.emergencyPicked}>{emergencyTime ? customSlotLabel(emergencyTime, deliveryClock) : 'As soon as it is packed'}</Text>
+              <Text style={styles.emergencyLabel}>Note for the rider (optional)</Text>
+              <View style={styles.memoRow}>
+                {DELIVERY_MEMOS.map((memo) => {
+                  const on = memos.includes(memo);
+                  return (
+                    <Pressable key={memo} style={[styles.slotChip, on && styles.emergencyChipOn]} onPress={() => setMemos((current) => on ? current.filter((item) => item !== memo) : [...current, memo])} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+                      <Text style={[styles.slotText, on && styles.slotTextOn]}>{memo}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <TextInput value={memoText} onChangeText={(text) => setMemoText(text.slice(0, DELIVERY_NOTE_MAX))} maxLength={DELIVERY_NOTE_MAX} multiline placeholder="Anything else, such as the gate colour or a landmark" placeholderTextColor={colors.muted} style={styles.memoInput} accessibilityLabel="Your own note for the rider" />
+            </View>
           )}
           {availableDeliveryOptions.length === 0 && (
             <Text style={styles.warning}>{dailyDelivery ? 'Daily delivery windows are temporarily unavailable.' : 'Bulk delivery timeframes are unavailable until an owner configures their prices.'}</Text>
@@ -1023,6 +1076,13 @@ const styles = StyleSheet.create({
   slotChipOn: { backgroundColor: '#1565C0', borderColor: '#1565C0' },
   slotText: { color: colors.ink, fontSize: 13, fontWeight: '800' },
   slotTextOn: { color: '#FFFFFF' },
+  emergencyBox: { gap: 8, backgroundColor: '#FBE9E7', borderColor: '#D84315', borderWidth: 2, borderRadius: 12, padding: 12, marginBottom: 12 },
+  emergencyTitle: { color: '#BF360C', fontSize: 15, fontWeight: '900' },
+  emergencyLabel: { color: colors.ink, fontSize: 13, fontWeight: '800', marginTop: 4 },
+  emergencyPicked: { color: '#BF360C', fontSize: 13, fontWeight: '800' },
+  emergencyChipOn: { backgroundColor: '#D84315', borderColor: '#D84315' },
+  memoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  memoInput: { minHeight: 64, borderWidth: 1, borderColor: '#E0E0E0', borderRadius: 12, backgroundColor: '#FFFFFF', paddingHorizontal: 12, paddingVertical: 8, color: colors.ink, fontSize: 14, textAlignVertical: 'top' },
   emergencyNote: { color: colors.ink, backgroundColor: '#FBE9E7', borderColor: '#D84315', borderWidth: 2, borderRadius: 12, padding: 12, marginBottom: 12, fontWeight: '600' },
   leftOut: { backgroundColor: '#FFF8E1', borderColor: '#FFD54F', borderWidth: 1, borderRadius: 12, padding: 10, marginBottom: 8 },
   leftOutText: { color: colors.ink, fontSize: 13, fontWeight: '600', marginTop: 2 },

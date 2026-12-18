@@ -43,7 +43,23 @@ function dayName(date: Date, offset: number) {
 
 /** Days with custom slots still open: at least two hours ahead, for the next seven days. */
 export function customDeliveryDays(now = new Date(), days = 7): CustomSlotDay[] {
-  const earliest = now.getTime() + 2 * 60 * 60 * 1000;
+  return slotDays(now, days, CUSTOM_DELIVERY_HOURS.start * 60, CUSTOM_DELIVERY_HOURS.end * 60 - 30, 2 * 60);
+}
+
+/** Emergency delivery may be booked for any half hour of the day, at least an hour ahead (the API checks the same). */
+export function emergencyDeliveryDays(now = new Date(), days = 7): CustomSlotDay[] {
+  return slotDays(now, days, 0, 23 * 60 + 30, 60);
+}
+
+/** Quick notes a shopper can tap for the rider; their own words can be added after them. */
+export const DELIVERY_MEMOS = ['Call me when you arrive', 'Leave it at the gate', 'Ring the bell', 'Handle with extra care', 'Hand it to me only'] as const;
+export const DELIVERY_NOTE_MAX = 300;
+export function buildDeliveryNote(memos: readonly string[], text: string) {
+  return [...memos, text.trim().replace(/\s+/g, ' ')].filter(Boolean).join('. ').slice(0, DELIVERY_NOTE_MAX);
+}
+
+function slotDays(now: Date, days: number, firstMinute: number, lastMinute: number, leadMinutes: number): CustomSlotDay[] {
+  const earliest = now.getTime() + leadMinutes * 60 * 1000;
   const local = new Date(now.getTime() + OFFSET_MS);
   const result: CustomSlotDay[] = [];
   for (let offset = 0; offset < days; offset += 1) {
@@ -51,7 +67,7 @@ export function customDeliveryDays(now = new Date(), days = 7): CustomSlotDay[] 
     const m = local.getUTCMonth();
     const d = local.getUTCDate() + offset;
     const slots: CustomSlotDay['slots'] = [];
-    for (let minutes = CUSTOM_DELIVERY_HOURS.start * 60; minutes <= CUSTOM_DELIVERY_HOURS.end * 60 - 30; minutes += 30) {
+    for (let minutes = firstMinute; minutes <= lastMinute; minutes += 30) {
       const at = Date.UTC(y, m, d, 0, minutes) - OFFSET_MS;
       if (at < earliest) continue;
       slots.push({ iso: new Date(at).toISOString(), label: `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}` });

@@ -42,3 +42,24 @@ export function customSlotProblem(requested: string | undefined, now = new Date(
   if (at.getTime() > now.getTime() + 7 * 24 * 60 * 60 * 1000) return 'Choose a time within the next seven days.';
   return null;
 }
+
+/** How soon an emergency delivery may be booked for a set time: the rider still needs the packing time. */
+export const EMERGENCY_MIN_LEAD_MINUTES = 60;
+
+/**
+ * Emergency delivery goes as soon as the order is packed unless the shopper picks a time.
+ * A picked time may be any hour of the day, on the hour or half hour, at least an hour away
+ * and within the next seven days. Null means the time is fine (or none was given).
+ */
+export function emergencySlotProblem(requested: string | undefined, now = new Date()): string | null {
+  if (!requested) return null;
+  const at = new Date(requested);
+  if (Number.isNaN(at.getTime())) return 'Choose a valid delivery time.';
+  const local = new Date(at.getTime() + TANZANIA_OFFSET_MS);
+  if (local.getUTCMinutes() % 30 !== 0 || local.getUTCSeconds() !== 0) return 'Choose a time on the hour or half hour.';
+  if (at.getTime() < now.getTime() + EMERGENCY_MIN_LEAD_MINUTES * 60 * 1000) {
+    return 'Choose a time at least an hour from now, or leave it empty for as soon as possible.';
+  }
+  if (at.getTime() > now.getTime() + 7 * 24 * 60 * 60 * 1000) return 'Choose a time within the next seven days.';
+  return null;
+}

@@ -236,6 +236,9 @@ Public contact details (email, phone, WhatsApp, address, hours, map link) live i
 | `CRON_SECRET` | Long random string for `POST /internal/cron/run`. |
 | `MARKET_ORIGIN` | Optional; defaults to `https://app.saplaya.org`. Used for web push click-through links. |
 | `IP_HASH_SALT` | Optional; salt for hashing IPs on Contact and newsletter rows (defaults to a server secret). |
+| `EMAIL_USER`, `EMAIL_PASSWORD` | The mail account that sends receipts and invoices. Both must be set, or no receipt emails are sent. |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE` | SMTP server; defaults `smtp.gmail.com`, `587`, `false`. Use `465` with `EMAIL_SECURE=true` for SSL. |
+| `EMAIL_FROM` | Optional sender, such as `Saplaya <orders@saplaya.org>`; defaults to `EMAIL_USER`. |
 
 `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT_JSON` (already required for mobile) are also used for web sessions and web push.
 
@@ -376,12 +379,21 @@ The migration `20261216090000_product_families_and_variants.sql` added the table
 - Before this, a precedence mistake in the delivery filter hid custom and emergency delivery from the checkout. A choice is greyed out only when it has nothing to offer, for example no window left today.
 - **Payment:** Pesapal takes mobile money (M-Pesa, Airtel Money, Mixx by Yas, Halopesa) and Visa or Mastercard on the same secure page. When the same provider handles both, checkout shows one choice, **Mobile money or card**, instead of separate "Mobile money" and "Visa / Mastercard" choices. In the app, the "Mobile money" and "Cards & wallets" tabs merge the same way. If a different card provider (such as Stripe) is switched on later, cards show as their own choice again.
 
+## Emergency time and rider note; receipts and invoices by email (19 Dec 2026)
+
+- **Emergency time (optional):** emergency delivery still leaves as soon as the order is packed. The shopper may instead pick any half hour of the day, at least an hour ahead and within seven days. The API checks the same rules (`emergencySlotProblem`), and the time is saved on `orders.requested_delivery_at`. Admin > Orders, the shopper's orders and the app's tracking screen show it.
+- **Note for the rider (optional):** with emergency delivery the shopper can tap quick notes (Call me when you arrive, Leave it at the gate, Ring the bell, Handle with extra care, Hand it to me only) and add their own words, up to 300 characters. It is saved on `orders.special_instructions`; paid orders carry it through `checkout_payments.special_instructions`. Admin > Orders shows it as "Note for the rider".
+- **Receipt and invoice email:** every order with an email address gets one email: the receipt in the message and the invoice (`INV-<order number>`) as a PDF. This covers cash orders when placed, online orders when payment is confirmed, and orders staff place for a customer. The invoice shows the items, packaging, delivery and total, marked PAID or DUE ON DELIVERY. `orders.documents_emailed_at` makes sure each order is emailed once; it is cleared again if sending fails.
+- **Email must be connected first:** nothing is sent until `EMAIL_USER` and `EMAIL_PASSWORD` are set on the API (see API environment). Orders placed before then do not get an email afterwards.
+
 ## Market cards: photos fit, options switch on the card (18 Dec 2026)
 
 - The whole product photo sits on white inside the card. It is never cropped and never spills past the edges.
 - A family with several options shows them as small buttons on the card. Tapping one switches the card's photo, price, stock and Add to basket to that option, without opening the details. The card opens on an option that is in stock.
 
 ## Duplicate listings merged (18 Dec 2026)
+
+- **African eggplant** (19 Dec 2026) moved from Fruit to Vegetables and now shows one option, per kg. The "African eggplant - Grade B" pack is hidden (`price_approved = false`), not deleted; its farm listing still holds 8 packs.
 
 - **Avocado - Grade B (2)** was merged into **Avocado - Grade B**, and **Beetroot (2)** into **Beetroot**, with `merge_farm_products`. Stock moved to the kept listing (Avocado - Grade B: 11,010; Beetroot: 1,999), and the moves are recorded in `inventory_movements`.
 - The two duplicate catalog options are hidden (`price_approved = false`), not deleted. Neither had open orders.

@@ -9,7 +9,8 @@ import { useGlobalMarket } from '@/lib/global-market';
 import { StorefrontRequestError, storefrontRequest } from '@/lib/storefront-auth';
 import { orderMode, volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
 import { DeliveryAddressSearch } from '@/components/DeliveryAddressSearch';
-import { availableDailyDeliveryWindows, customDeliveryDays, customSlotLabel, dailyDeliveryDay } from '@/lib/delivery-time';
+import { availableDailyDeliveryWindows, customDeliveryDays, customSlotLabel, dailyDeliveryDay, emergencyDeliveryDays } from '@/lib/delivery-time';
+import { buildDeliveryNote, DELIVERY_MEMOS, DELIVERY_NOTE_MAX } from '@/lib/delivery-note';
 import { CountryCodePicker } from '@/components/CountryCodePicker';
 import { CheckoutAccountBanner } from '@/components/account/CheckoutAccountBanner';
 import { SmartImage } from '@/components/ui/SmartImage';
@@ -93,6 +94,15 @@ export default function CheckoutPage() {
   const [requestedAt, setRequestedAt] = useState('');
   const activeCustomDay = customDays.find((day) => day.key === customDay) ?? customDays[0];
   const customTime = deliveryWindow === 'custom' && activeCustomDay?.slots.some((slot) => slot.iso === requestedAt) ? requestedAt : '';
+  // Emergency: empty time means "as soon as it is packed"; a picked time may be any half hour, an hour or more ahead.
+  const emergencyDays = useMemo(() => emergencyDeliveryDays(deliveryClock), [deliveryClock]);
+  const [emergencyDay, setEmergencyDay] = useState('');
+  const [emergencyAt, setEmergencyAt] = useState('');
+  const activeEmergencyDay = emergencyDays.find((day) => day.key === emergencyDay) ?? emergencyDays[0];
+  const emergencyTime = deliveryWindow === 'emergency' && activeEmergencyDay?.slots.some((slot) => slot.iso === emergencyAt) ? emergencyAt : '';
+  const [memos, setMemos] = useState<string[]>([]);
+  const [memoText, setMemoText] = useState('');
+  const deliveryNote = deliveryWindow === 'emergency' ? buildDeliveryNote(memos, memoText) : '';
   // Emergency is always offered and custom whenever a slot is left; the windows depend on the order type.
   // (The old single expression let the ternary swallow both, so only windows ever showed.)
   const availableDeliveryOptions = useMemo(() => deliveryOptions.filter((option) => {
@@ -238,6 +248,8 @@ export default function CheckoutPage() {
         mode: quote.mode ?? effectiveMode,
         delivery_window: deliveryWindow,
         ...(deliveryWindow === 'custom' ? { requested_delivery_at: customTime } : {}),
+        ...(deliveryWindow === 'emergency' && emergencyTime ? { requested_delivery_at: emergencyTime } : {}),
+        ...(deliveryNote ? { delivery_note: deliveryNote } : {}),
         delivery_fee_accepted: acceptedFee,
         quoted_delivery_fee: quote.delivery_fee,
         quoted_subtotal: quote.subtotal,
@@ -505,16 +517,52 @@ export default function CheckoutPage() {
             </fieldset>
           )}
           {deliveryWindow === 'emergency' && (
-            <p className="rounded-xl border-2 p-3 text-sm text-ink" style={{ borderColor: DELIVERY_LOOK.emergency.color, background: DELIVERY_LOOK.emergency.soft }}>
-              <strong>Emergency delivery, 24 hours.</strong> A dedicated rider leaves as soon as your order is packed, at any hour, and handles it with extra care. It is our dearest delivery: the charge depends on distance and how much you order{quote ? <>: <strong>{formatTZS(quote.delivery_fee)}</strong> for this basket.</> : '. It shows below once your basket is priced.'}
-            </p>
+            <fieldset className="space-y-3 rounded-xl border-2 p-3 text-sm text-ink" style={{ borderColor: DELIVERY_LOOK.emergency.color, background: DELIVERY_LOOK.emergency.soft }}>
+              <legend className="px-1 text-sm font-extrabold" style={{ color: DELIVERY_LOOK.emergency.ink }}>Emergency delivery, 24 hours</legend>
+              <p>A dedicated rider leaves as soon as your order is packed, at any hour, and handles it with extra care. It is our dearest delivery: the charge depends on distance and how much you order{quote ? <>: <strong>{formatTZS(quote.delivery_fee)}</strong> for this basket.</> : '. It shows below once your basket is priced.'}</p>
+              <div>
+                <p className="text-xs font-bold">Time <span className="font-normal text-ink-mute">(optional)</span></p>
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  <label className="block text-xs font-bold"><span className="sr-only">Emergency delivery day</span>
+                    <select value={activeEmergencyDay?.key ?? ''} onChange={(event) => { setEmergencyDay(event.target.value); setEmergencyAt(''); }} className="w-full rounded-xl border border-line bg-white px-2 py-2 text-sm">
+                      {emergencyDays.map((day) => <option key={day.key} value={day.key}>{day.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-bold"><span className="sr-only">Emergency delivery time</span>
+                    <select value={emergencyTime} onChange={(event) => setEmergencyAt(event.target.value)} className="w-full rounded-xl border border-line bg-white px-2 py-2 text-sm">
+                      <option value="">As soon as possible</option>
+                      {activeEmergencyDay?.slots.map((slot) => <option key={slot.iso} value={slot.iso}>{slot.label}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <p className="mt-1 text-xs font-bold" style={{ color: DELIVERY_LOOK.emergency.ink }}>{emergencyTime ? customSlotLabel(emergencyTime, deliveryClock) : 'As soon as it is packed'}</p>
+              </div>
+              <div>
+                <p className="text-xs font-bold">Note for the rider <span className="font-normal text-ink-mute">(optional)</span></p>
+                <div role="group" aria-label="Quick notes for the rider" className="mt-1 flex flex-wrap gap-1.5">
+                  {DELIVERY_MEMOS.map((memo) => {
+                    const on = memos.includes(memo);
+                    return (
+                      <button key={memo} type="button" aria-pressed={on} onClick={() => setMemos((current) => on ? current.filter((item) => item !== memo) : [...current, memo])}
+                        className="min-h-9 rounded-full border px-3 py-1 text-xs font-bold transition"
+                        style={on ? { background: DELIVERY_LOOK.emergency.color, borderColor: DELIVERY_LOOK.emergency.color, color: '#FFFFFF' } : { background: '#FFFFFF', borderColor: '#E0E0E0', color: '#1B1B1B' }}>
+                        {memo}
+                      </button>
+                    );
+                  })}
+                </div>
+                <label className="mt-2 block text-xs font-bold"><span className="sr-only">Your own note</span>
+                  <textarea value={memoText} onChange={(event) => setMemoText(event.target.value.slice(0, DELIVERY_NOTE_MAX))} rows={2} maxLength={DELIVERY_NOTE_MAX} placeholder="Anything else, such as the gate colour or a landmark" className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm font-normal" />
+                </label>
+              </div>
+            </fieldset>
           )}
 
           <label className="block text-sm font-bold">Name
             <input value={contact.name} onChange={(event) => setContact((current) => ({ ...current, name: event.target.value }))} placeholder="Enter your full name" autoComplete="name" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
           </label>
           <label className="block text-sm font-bold">Email <span className="font-normal text-ink-mute">(optional)</span>
-            <input type="email" value={contact.email} onChange={(event) => setContact((current) => ({ ...current, email: event.target.value }))} placeholder="For your receipt, if you have one" autoComplete="email" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
+            <input type="email" value={contact.email} onChange={(event) => setContact((current) => ({ ...current, email: event.target.value }))} placeholder="We email your receipt and invoice" autoComplete="email" className="mt-1 w-full rounded-xl border border-line px-3 py-2.5 font-normal" />
           </label>
           <div className="grid grid-cols-[112px_1fr] gap-2">
             <div>

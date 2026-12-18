@@ -75,8 +75,10 @@ export type CheckoutInput = {
   client_platform?: 'mobile' | 'web';
   mode: Mode;
   delivery_window: DeliveryEta;
-  /** The chosen half hour, for custom delivery only. */
+  /** The chosen half hour: required for custom delivery, optional for emergency. */
   requested_delivery_at?: string;
+  /** Optional note for the rider (emergency delivery). */
+  delivery_note?: string;
   delivery_fee_accepted: boolean;
   quoted_delivery_fee: number;
   quoted_subtotal?: number;

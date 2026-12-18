@@ -114,6 +114,7 @@ export interface SupplierOrder {
   deliveryWindow?: DeliveryEta;
   /** The half hour a shopper chose for custom delivery. */
   requestedDeliveryAt?: string | null;
+  deliveryNote?: string | null;
   paymentMethod?: 'pesapal' | 'stripe' | 'snippe' | 'paypal' | 'cash_on_delivery';
   area: string;
   mode: Mode;

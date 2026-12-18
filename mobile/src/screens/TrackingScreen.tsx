@@ -229,7 +229,7 @@ export default function TrackingScreen({ route, navigation }: any) {
               <View style={styles.detailsCard}>
                 <Text style={styles.detailsTitle}>This delivery</Text>
                 <Text style={styles.detailsDate}>
-                  {selectedOrder.delivery_window === 'custom' ? `Custom delivery · ${customSlotLabel(selectedOrder.requested_delivery_at)}` : deliveryWindowLabel(selectedOrder.delivery_window ?? '24h')}
+                  {selectedOrder.delivery_window === 'custom' ? `Custom delivery · ${customSlotLabel(selectedOrder.requested_delivery_at)}` : selectedOrder.delivery_window === 'emergency' && selectedOrder.requested_delivery_at ? `Emergency delivery · ${customSlotLabel(selectedOrder.requested_delivery_at)}` : deliveryWindowLabel(selectedOrder.delivery_window ?? '24h')}
                 </Text>
                 <Text style={styles.emptyText}>
                   {selectedOrder.payment_method === 'cash_on_delivery'

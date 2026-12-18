@@ -188,6 +188,7 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
           ? relatedOrder?.delivery_window as import('./types').DeliveryEta
           : 'morning',
         requestedDeliveryAt: typeof relatedOrder?.requested_delivery_at === 'string' ? relatedOrder.requested_delivery_at : null,
+        deliveryNote: typeof relatedOrder?.special_instructions === 'string' && relatedOrder.special_instructions.trim() ? relatedOrder.special_instructions.trim() : null,
         paymentMethod: (['cash_on_delivery', 'stripe', 'snippe'] as const).find((method) => method === relatedOrder?.payment_method) ?? 'pesapal',
         area: text(order.area, 'Delivery location'),
         mode: text(relatedOrder?.mode, 'retail') as 'retail' | 'wholesale',

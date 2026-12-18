@@ -35,7 +35,17 @@ export type CustomSlotDay = { key: string; label: string; slots: { iso: string; 
 
 /** Days with the custom slots still open: at least two hours ahead, for the next seven days. */
 export function customDeliveryDays(now = new Date(), days = 7): CustomSlotDay[] {
-  const earliest = now.getTime() + 2 * 60 * 60 * 1000;
+  return slotDays(now, days, CUSTOM_DELIVERY_HOURS.start * 60, CUSTOM_DELIVERY_HOURS.end * 60 - 30, 2 * 60);
+}
+
+/** Emergency delivery may be booked for any half hour of the day, at least an hour ahead (the API checks the same). */
+export const EMERGENCY_MIN_LEAD_MINUTES = 60;
+export function emergencyDeliveryDays(now = new Date(), days = 7): CustomSlotDay[] {
+  return slotDays(now, days, 0, 23 * 60 + 30, EMERGENCY_MIN_LEAD_MINUTES);
+}
+
+function slotDays(now: Date, days: number, firstMinute: number, lastMinute: number, leadMinutes: number): CustomSlotDay[] {
+  const earliest = now.getTime() + leadMinutes * 60 * 1000;
   const local = new Date(now.getTime() + OFFSET_MS);
   const result: CustomSlotDay[] = [];
   for (let offset = 0; offset < days; offset += 1) {
@@ -43,7 +53,7 @@ export function customDeliveryDays(now = new Date(), days = 7): CustomSlotDay[] 
     const m = local.getUTCMonth();
     const d = local.getUTCDate() + offset;
     const slots: CustomSlotDay['slots'] = [];
-    for (let minutes = CUSTOM_DELIVERY_HOURS.start * 60; minutes <= CUSTOM_DELIVERY_HOURS.end * 60 - 30; minutes += 30) {
+    for (let minutes = firstMinute; minutes <= lastMinute; minutes += 30) {
       const at = Date.UTC(y, m, d, 0, minutes) - OFFSET_MS;
       if (at < earliest) continue;
       const hh = String(Math.floor(minutes / 60)).padStart(2, '0');
