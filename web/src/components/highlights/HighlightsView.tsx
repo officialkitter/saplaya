@@ -1,18 +1,19 @@
 'use client';
 
-import { ArrowRight, Check, Flame, Gift, Heart, Layers, PiggyBank, ShoppingBasket, Star, Wallet, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Check, Flame, Gift, Heart, Layers, PiggyBank, ShoppingBasket, Star, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ProductCard } from '@/components/product/ProductCard';
 import { SmartImage } from '@/components/ui/SmartImage';
 import { useStorefrontCart } from '@/lib/cart';
-import { cn, formatTZS } from '@/lib/format';
+import { cn } from '@/lib/format';
 import { useGlobalMarket } from '@/lib/global-market';
-import { basketTotal, budgetState, fillToBudget, parseHighlights, type HighlightCombo, type HighlightSection, type HighlightSectionId, type HighlightsData } from '@/lib/highlights';
+import { parseHighlights, type HighlightCombo, type HighlightSection, type HighlightSectionId, type HighlightsData } from '@/lib/highlights';
 import { MarketLink } from '@/lib/market-base';
 import { labeledName, quantityLabel } from '@/lib/product-variants';
 import { getCustomerClient } from '@/lib/storefront-auth';
 import type { StorefrontProduct } from '@/lib/storefront-contract';
 import { AutoSlider } from './AutoSlider';
+import { BudgetPlanner } from './BudgetPlanner';
 import styles from './highlights.module.css';
 
 type Look = { icon: LucideIcon; bg: string; ink: string; chip: string };
@@ -26,7 +27,6 @@ const LOOK: Record<HighlightSectionId | 'combos', Look> = {
 };
 
 const HERO_MS = 6000;
-const BUDGET_KEY = 'saplaya.highlights.budget';
 
 function Hero({ data }: { data: HighlightsData }) {
   const slides = useMemo(() => {
@@ -194,61 +194,6 @@ function ComboCard({ combo }: { combo: HighlightCombo }) {
         </div>
       </div>
     </article>
-  );
-}
-
-/** Set a budget, watch the basket against it, and fill what is left with budget basics. */
-function BudgetPlanner({ basics }: { basics: StorefrontProduct[] }) {
-  const { lines, addLines, preferredMode } = useStorefrontCart();
-  const [budgetText, setBudgetText] = useState('');
-  const [filled, setFilled] = useState<number | null>(null);
-  useEffect(() => { setBudgetText(window.localStorage.getItem(BUDGET_KEY) ?? ''); }, []);
-  const budget = Number(budgetText.replace(/[^\d]/g, '')) || 0;
-  const total = basketTotal(lines, preferredMode);
-  const state = budgetState(total, budget);
-  const save = (value: string) => {
-    const digits = value.replace(/[^\d]/g, '').slice(0, 9);
-    setBudgetText(digits ? Number(digits).toLocaleString('en-US') : '');
-    setFilled(null);
-    if (digits) window.localStorage.setItem(BUDGET_KEY, digits); else window.localStorage.removeItem(BUDGET_KEY);
-  };
-  const fill = () => {
-    const result = fillToBudget(basics, state.left, new Set(lines.map((line) => line.product.id)));
-    if (result.lines.length) addLines(result.lines);
-    setFilled(result.lines.length);
-  };
-  const bar = state.tone === 'over' ? 'bg-red-600' : state.tone === 'close' ? 'bg-sun-deep' : 'bg-leaf';
-  return (
-    <div className="mb-5 grid gap-4 rounded-3xl border border-line bg-white p-5 shadow-sm md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] md:items-center">
-      <label className="block">
-        <span className="flex items-center gap-2 text-sm font-extrabold text-ink"><Wallet size={17} aria-hidden className="text-leaf" /> Your budget</span>
-        <span className="mt-2 flex items-center gap-2 rounded-2xl border-2 border-line px-3 focus-within:border-leaf">
-          <span className="text-sm font-bold text-ink-soft">TSh</span>
-          <input inputMode="numeric" value={budgetText} onChange={(event) => save(event.target.value)} placeholder="20,000" aria-label="Your budget in Tanzanian shillings" className="h-12 w-full bg-transparent text-lg font-extrabold outline-none" />
-        </span>
-      </label>
-      <div>
-        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-          <span className="text-ink-soft">Basket <strong className="text-ink">{formatTZS(total)}</strong></span>
-          {budget > 0 && (
-            <span className={cn('font-extrabold', state.tone === 'over' ? 'text-red-700' : 'text-leaf-deep')}>
-              {state.tone === 'over' ? `${formatTZS(-state.left)} over` : `${formatTZS(state.left)} left`}
-            </span>
-          )}
-        </div>
-        <div className="mt-2 h-3 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Basket against budget" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.percent}>
-          <div className={cn('h-full rounded-full transition-[width] duration-700', bar)} style={{ width: `${budget > 0 ? state.percent : 0}%` }} />
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button type="button" onClick={fill} disabled={!(state.left >= 500)} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-leaf px-4 text-sm font-extrabold text-white transition hover:bg-leaf-deep disabled:cursor-not-allowed disabled:opacity-50">
-            <PiggyBank size={16} aria-hidden /> Fill my budget
-          </button>
-          <p className="text-xs text-ink-soft" role="status">
-            {filled === null ? 'Items from TSh 500. Delivery is added at checkout.' : filled ? `Added ${filled} ${filled === 1 ? 'item' : 'items'}.` : 'Nothing more fits this budget.'}
-          </p>
-        </div>
-      </div>
-    </div>
   );
 }
 

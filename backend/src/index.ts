@@ -10,6 +10,7 @@ import WebSocket from 'ws';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { claimTurn, createProRouter, PRO_REF, proUntil, settleProPayment } from './pro.js';
+import { finishPlan, geminiJson, MEAL_PLAN_SCHEMA, mealPlanInput, mealPlanPrompt, planCandidates } from './meal-plan.js';
 import { bestByGroup, budgetBasics, buildCombo, comboItems, groupKey, rankByOrders, resolvePicks, topUp, type HighlightListing, type OrderedLine } from './highlights.js';
 import { DEFAULT_PACKAGE_PERCENTAGES, MAX_PACKAGE_PERCENT, PACKAGE_IDS, packageOverridesFrom, withPackageOverrides, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
 import { customerOrders } from './customer-orders.js';
@@ -56,7 +57,7 @@ import { createListsRouter } from './lists.js';
 import { createPlansRouter, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
 import { createNotificationsRouter, createNotifier, firebasePushSender, runProductWatch } from './notify.js';
-import { createPublicFormsRouter } from './public-forms.js';
+import { clientIp, createPublicFormsRouter, createRateLimiter } from './public-forms.js';
 import { flagPaidWithoutOrder, startPaymentSafetyNet } from './payment-safety.js';
 import { createGoogleTranslator, englishName, interpretSearch, type SearchInterpretation } from './multilingual.js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -1360,19 +1361,8 @@ async function familyKeysFor(productIds: string[], known: Map<string, string>) {
  * people order most), Picked for you (from the shopper's own orders) and Budget basics
  * (Essential packaging and Grade C first).
  */
-app.get('/highlights', async (req, res) => {
-  const lat = Number(req.query.lat);
-  const lng = Number(req.query.lng);
-  const location = req.query.lat !== undefined && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
-  const [selection, userId, picks, combos] = await Promise.all([
-    loadStorefrontSelection(location),
-    optionalUserId(req),
-    db.from('highlight_picks').select('section, match').eq('active', true).order('position').order('created_at'),
-    db.from('highlight_combos').select('id, name, description, items').eq('active', true).order('position').order('created_at'),
-  ]);
-  if ('error' in selection) return res.status(500).json({ error: selection.error });
-  if (picks.error) console.error('Could not load highlight picks:', picks.error.message);
-  if (combos.error) console.error('Could not load highlight combos:', combos.error.message);
+/** The Market's listings in the shape Highlights and the meal planner use, and the storefront card for each. */
+async function highlightListings(selection: Exclude<Awaited<ReturnType<typeof loadStorefrontSelection>>, { error: string }>) {
   const { selectedProducts, catalogById, families } = selection;
   const familyById = new Map(families.map((family) => [family.id, family]));
   const rates = await loadPackageRates();
@@ -1399,6 +1389,63 @@ app.get('/highlights', async (req, res) => {
     const row = product.catalog_product_id ? catalogById.get(product.catalog_product_id) : undefined;
     return storefrontItem(product, distance, publicVariant(row, row?.family_id ? familyById.get(row.family_id) : null), rates);
   };
+  return { listings, item };
+}
+
+const mealPlanLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, perKey: 8, global: 400 });
+
+/** Meal ideas and a shopping list from the shopper's budget, kitchen tools and tastes (Saplaya Intelligence). */
+app.post('/highlights/plan', async (req, res) => {
+  const parsed = mealPlanInput.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Enter a budget, then try again.' });
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return res.status(503).json({ error: 'Meal ideas are not available right now. You can still fill your budget.' });
+  const limit = mealPlanLimiter(`plan:${clientIp(req)}`);
+  if (!limit.allowed) {
+    res.setHeader('Retry-After', String(limit.retryAfter));
+    return res.status(429).json({ error: 'You have asked for a lot of plans. Please try again in a few minutes.' });
+  }
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  const location = req.query.lat !== undefined && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+  const selection = await loadStorefrontSelection(location);
+  if ('error' in selection) return res.status(500).json({ error: selection.error });
+  const { listings, item } = await highlightListings(selection);
+  const candidates = planCandidates(listings);
+  if (!candidates.length) return res.status(503).json({ error: 'No products are available right now.' });
+  try {
+    const models = [process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL, ...(process.env.GEMINI_FALLBACK_MODELS?.split(',').map((name) => name.trim()).filter(Boolean) ?? DEFAULT_GEMINI_FALLBACKS)];
+    const raw = await geminiJson({ apiKey, models, prompt: mealPlanPrompt(parsed.data, candidates), schema: MEAL_PLAN_SCHEMA });
+    const plan = finishPlan(raw, candidates, parsed.data.budget);
+    if (!plan) return res.status(502).json({ error: 'Saplaya could not make a plan this time. Please try again.' });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      meals: plan.meals,
+      note: plan.note,
+      total: plan.total,
+      budget: parsed.data.budget,
+      lines: plan.lines.map((line) => ({ qty: line.qty, total: line.total, product: item(line.listing) })),
+    });
+  } catch (error) {
+    console.error('Meal plan failed:', error instanceof Error ? error.message : error);
+    return res.status(502).json({ error: 'Saplaya could not make a plan this time. Please try again.' });
+  }
+});
+
+app.get('/highlights', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  const location = req.query.lat !== undefined && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+  const [selection, userId, picks, combos] = await Promise.all([
+    loadStorefrontSelection(location),
+    optionalUserId(req),
+    db.from('highlight_picks').select('section, match').eq('active', true).order('position').order('created_at'),
+    db.from('highlight_combos').select('id, name, description, items').eq('active', true).order('position').order('created_at'),
+  ]);
+  if ('error' in selection) return res.status(500).json({ error: selection.error });
+  const { listings, item } = await highlightListings(selection);
+  if (picks.error) console.error('Could not load highlight picks:', picks.error.message);
+  if (combos.error) console.error('Could not load highlight combos:', combos.error.message);
   const matches = (section: string) => (picks.data ?? []).filter((pick) => pick.section === section).map((pick) => String(pick.match));
   const recommended = resolvePicks(matches('recommended'), listings);
   const special = resolvePicks(matches('special'), listings);

@@ -17,6 +17,13 @@ test('fill my budget adds the smallest worthwhile amount of each basic that fits
   assert.deepEqual(fillToBudget(items, 400, new Set()).lines, []);
 });
 
+test('a bigger budget tops up quantities instead of leaving money unused', () => {
+  const items = [product('rice', 3000), product('chives', 1000, 'bunch', 3)];
+  const result = fillToBudget(items, 20000, new Set());
+  assert.ok(result.spent > 18000 && result.spent <= 20000, `spent ${result.spent}`);
+  assert.equal(result.lines.find((line) => line.product.id === 'chives')?.qty, 3);
+});
+
 test('the budget bar is under, close or over', () => {
   assert.deepEqual(budgetState(5000, 10000), { percent: 50, tone: 'under', left: 5000 });
   assert.equal(budgetState(9500, 10000).tone, 'close');

@@ -1,5 +1,5 @@
 import { smallestWorthwhile } from './product-card';
-import { packagedPrice } from './product-variants';
+import { isWeighed, packagedPrice } from './product-variants';
 import { isStorefrontProduct, withoutProtectedPrices, type StorefrontProduct } from './storefront-contract';
 import { volumePrice } from './volume';
 
@@ -80,6 +80,19 @@ export function fillToBudget(items: StorefrontProduct[], remaining: number, inBa
     if (qty > product.stock || cost > left) continue;
     lines.push({ product, qty });
     left -= cost;
+  }
+  // A bigger budget: keep topping up each line in turn (a quarter kilo, or one more) until the money is used.
+  for (let round = 0; round < 400 && lines.length; round += 1) {
+    let added = false;
+    for (const line of lines) {
+      const step = isWeighed(line.product.unit) ? 0.25 : 1;
+      const cost = Math.round(step * line.product.retail_price);
+      if (cost > left || line.qty + step > line.product.stock) continue;
+      line.qty = Math.round((line.qty + step) * 100) / 100;
+      left -= cost;
+      added = true;
+    }
+    if (!added) break;
   }
   return { lines, spent: Math.floor(remaining) - left };
 }

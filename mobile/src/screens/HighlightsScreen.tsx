@@ -7,6 +7,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import ProductCard from '../components/ProductCard';
 import ProductImage from '../components/ProductImage';
+import MealPlanner from '../components/MealPlanner';
 import { API_URL } from '../lib/supabase';
 import { getCustomerApiToken } from '../lib/customer-auth';
 import { useCurrency } from '../lib/currency';
@@ -141,7 +142,7 @@ export default function HighlightsScreen({ navigation }: any) {
   const total = Math.round(store.lines.reduce((sum, line) => sum + (store.linePrice(line) ?? 0) * line.qty, 0));
   const left = budget - total;
   const setBudget = (value: string) => {
-    const digits = value.replace(/[^\d]/g, '').slice(0, 9);
+    const digits = value.replace(/[^\d]/g, '').slice(0, 10);
     setBudgetText(digits ? Number(digits).toLocaleString('en-US') : '');
     setNote(null);
     void (digits ? AsyncStorage.setItem(BUDGET_KEY, digits) : AsyncStorage.removeItem(BUDGET_KEY)).catch(() => {});
@@ -150,17 +151,30 @@ export default function HighlightsScreen({ navigation }: any) {
     const basics = section('budget')?.items ?? [];
     const inBasket = new Set(store.lines.map((line) => line.product.id));
     let remaining = left;
-    let count = 0;
+    const picks: { product: Product; qty: number }[] = [];
     for (const product of basics) {
       if (inBasket.has(product.id) || product.stock <= 0 || !(product.retail_price > 0)) continue;
       const qty = Math.max(smallestWorthwhile(product), product.variant?.min_order_qty ?? 0);
       const cost = Math.round(qty * product.retail_price);
       if (qty > product.stock || cost > remaining) continue;
-      store.add(product, qty);
+      picks.push({ product, qty });
       remaining -= cost;
-      count += 1;
     }
-    setNote(count ? `Added ${count} ${count === 1 ? 'item' : 'items'}.` : 'Nothing more fits this budget.');
+    // A bigger budget: keep topping up each item in turn until the money is used.
+    for (let round = 0; round < 400 && picks.length; round += 1) {
+      let more = false;
+      for (const pick of picks) {
+        const step = /^(kg|kilogram|kilo|l|litre|liter|ltr)$/i.test(pick.product.unit.trim()) ? 0.25 : 1;
+        const cost = Math.round(step * pick.product.retail_price);
+        if (cost > remaining || pick.qty + step > pick.product.stock) continue;
+        pick.qty = Math.round((pick.qty + step) * 100) / 100;
+        remaining -= cost;
+        more = true;
+      }
+      if (!more) break;
+    }
+    picks.forEach((pick) => store.add(pick.product, pick.qty));
+    setNote(picks.length ? `Added ${picks.length} ${picks.length === 1 ? 'item' : 'items'} and topped up the amounts.` : 'Nothing more fits this budget.');
   };
   const addCombo = (combo: Combo) => {
     combo.lines.forEach((line) => store.add(line.product, line.qty));
@@ -261,19 +275,27 @@ export default function HighlightsScreen({ navigation }: any) {
               <Text style={styles.plannerLabel}>Your budget</Text>
               <View style={styles.budgetInput}>
                 <Text style={styles.headingSub}>TSh</Text>
-                <TextInput value={budgetText} onChangeText={setBudget} keyboardType="number-pad" placeholder="20,000" placeholderTextColor={colors.muted} style={styles.budgetText} accessibilityLabel="Your budget in Tanzanian shillings" />
+                <TextInput value={budgetText} onChangeText={setBudget} keyboardType="number-pad" placeholder="Any amount" placeholderTextColor={colors.muted} style={styles.budgetText} accessibilityLabel="Your budget in Tanzanian shillings" />
               </View>
               <View style={styles.comboLine}>
                 <Text style={styles.headingSub}>Basket {formatPrice(total)}</Text>
                 {budget > 0 && <Text style={[styles.plannerLeft, left < 0 && { color: '#B71C1C' }]}>{left < 0 ? `${formatPrice(-left)} over` : `${formatPrice(left)} left`}</Text>}
               </View>
               <View style={styles.bar}><View style={[styles.barFill, { width: `${budget > 0 ? Math.min(100, Math.round((total / budget) * 100)) : 0}%`, backgroundColor: left < 0 ? '#B71C1C' : total >= budget * 0.9 ? colors.yellowDeep : colors.green }]} /></View>
-              <Pressable onPress={fill} disabled={left < 500} accessibilityRole="button" style={[styles.primary, { alignSelf: 'flex-start' }, left < 500 && { opacity: 0.5 }]}>
+              <View style={styles.quick}>
+                {[2000, 5000, 10000, 20000, 50000, 100000].map((amount) => (
+                  <Pressable key={amount} onPress={() => setBudget(String(amount))} accessibilityRole="button" style={[styles.quickChip, budget === amount && { borderColor: colors.green, backgroundColor: '#E8F5E9' }]}>
+                    <Text style={styles.quickText}>{formatPrice(amount)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Pressable onPress={fill} disabled={left <= 0} accessibilityRole="button" style={[styles.primary, { alignSelf: 'flex-start' }, left <= 0 && { opacity: 0.5 }]}>
                 <Ionicons name="wallet" size={16} color={colors.white} />
                 <Text style={styles.primaryText}>Fill my budget</Text>
               </Pressable>
-              <Text style={styles.headingSub}>{note ?? 'Items from TSh 500. Delivery is added at checkout.'}</Text>
+              <Text style={styles.headingSub}>{note ?? (budget > 0 && budget < 500 ? 'Most items start at TSh 500. Saplaya will suggest what fits.' : 'Any amount works. Delivery is added at checkout.')}</Text>
             </View>
+            <MealPlanner budget={budget} formatPrice={formatPrice} />
             <AutoRow data={basics.items} keyOf={(item) => item.id} width={CARD_W} interval={5000}
               render={(product, index) => <ProductCard product={product} index={index} onPress={() => open(product)} />} />
           </View>
@@ -310,6 +332,9 @@ const styles = StyleSheet.create({
   primaryText: { color: colors.white, fontWeight: '900' },
   planner: { marginHorizontal: 16, marginBottom: 12, gap: 8, padding: 14, borderRadius: radius.lg, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line },
   plannerLabel: { fontWeight: '900', color: colors.ink },
+  quick: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  quickChip: { minHeight: 34, paddingHorizontal: 11, justifyContent: 'center', borderRadius: 17, borderWidth: 1, borderColor: colors.line },
+  quickText: { fontSize: 12, fontWeight: '800', color: colors.ink },
   budgetInput: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, borderRadius: 16, borderWidth: 2, borderColor: colors.line },
   budgetText: { flex: 1, minHeight: 48, fontSize: 18, fontWeight: '900', color: colors.ink },
   plannerLeft: { fontWeight: '900', color: '#1B5E20' },

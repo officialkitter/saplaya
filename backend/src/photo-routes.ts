@@ -331,6 +331,12 @@ export function createPhotoRouter({ db, requireCatalog, anthropic, model, onPhot
         image_original_url: current.image_original_url ?? current.image_url,
       }).eq('id', proposal.catalog_product_id);
       if (error) return res.status(500).json({ error: 'Could not put this photo on the product.' });
+      // Farm listings copy the catalog photo; move the ones still showing the old one (or none).
+      const listings = current.image_url
+        ? db.from('products').update({ image_url: proposal.image_url }).eq('catalog_product_id', proposal.catalog_product_id).or(`image_url.is.null,image_url.eq.${JSON.stringify(current.image_url)}`)
+        : db.from('products').update({ image_url: proposal.image_url }).eq('catalog_product_id', proposal.catalog_product_id).is('image_url', null);
+      const { error: listingError } = await listings;
+      if (listingError) console.error('Could not move listings to the approved photo:', listingError.message);
     }
     const { error } = await db.from('photo_proposals').update({
       status: body.data.approve ? 'approved' : 'rejected',
