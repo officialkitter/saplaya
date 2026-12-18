@@ -230,6 +230,8 @@ export default function AssistantScreen({ navigation }: any) {
         const body = await response.json().catch(() => null);
         if (body?.code === 'daily_limit' || body?.code === 'pro_required') {
           push({ kind: 'upgrade', text: String(body.error) });
+          // Spoken questions get a spoken answer, even when it is a limit.
+          if (viaVoice) say(String(body.error));
           return;
         }
         throw new Error(body?.error ?? `${NAME} is not available right now.`);
@@ -248,6 +250,7 @@ export default function AssistantScreen({ navigation }: any) {
           push({ kind: 'confirm', card: data as ConfirmCard });
         } else if (event === 'error') {
           push({ kind: 'error', text: String(data.error) });
+          if (viaVoice) say(String(data.error));
         } else if (event === 'done' && typeof data.session_id === 'string') {
           void AsyncStorage.setItem(SESSION_KEY, data.session_id);
         }
@@ -257,7 +260,11 @@ export default function AssistantScreen({ navigation }: any) {
       // When Saplaya asks a question by voice, listen for the answer once it stops speaking.
       followUpRef.current = viaVoice && /[?？]\s*$/.test(replyText.trim());
     } catch (error) {
-      if (!controller.signal.aborted) push({ kind: 'error', text: error instanceof Error ? error.message : 'Something went wrong.' });
+      if (!controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : 'Something went wrong.';
+        push({ kind: 'error', text: message });
+        if (viaVoice) say(message);
+      }
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;

@@ -115,7 +115,7 @@ function takeSentences(buffer: string): [string[], string] {
     match = /^([\s\S]*?[.!?。！？])\s+/.exec(rest);
   }
   // A long first sentence: start speaking at a comma rather than wait for the full stop.
-  const comma = rest.length > 90 ? rest.indexOf(', ', 40) : -1;
+  const comma = rest.length > 60 ? rest.indexOf(', ', 25) : -1;
   if (comma > 0) {
     sentences.push(rest.slice(0, comma + 1).trim());
     rest = rest.slice(comma + 2);
@@ -212,7 +212,11 @@ export function AssistantWidget() {
   const abortRef = useRef<AbortController | null>(null);
   const languageRef = useRef<string | null>(null);
   const queuedSpeech = useRef(0);
+  /** Utterances being spoken. Chrome drops their end events if nothing holds on to them, and Saplaya would never listen again. */
+  const utterances = useRef(new Set<SpeechSynthesisUtterance>());
+  const planRef = useRef<Plan | null>(null);
   const followUpRef = useRef(false);
+  useEffect(() => { planRef.current = plan; }, [plan]);
   const nextId = useRef(1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const hidden = HIDDEN_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -326,8 +330,26 @@ export function AssistantWidget() {
   const stopSpeaking = useCallback(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
     queuedSpeech.current = 0;
+    utterances.current.clear();
     setSpeaking(false);
   }, []);
+
+  // Watchdog: some browsers never report the end of speech. Once the voice has gone quiet, move on and listen.
+  useEffect(() => {
+    if (!speaking || typeof window === 'undefined' || !('speechSynthesis' in window)) return undefined;
+    let quiet = 0;
+    const timer = window.setInterval(() => {
+      const synth = window.speechSynthesis;
+      if (synth.paused) synth.resume();
+      quiet = synth.speaking || synth.pending ? 0 : quiet + 1;
+      if (quiet >= 3) {
+        queuedSpeech.current = 0;
+        utterances.current.clear();
+        setSpeaking(false);
+      }
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, [speaking]);
 
   const say = useCallback((sentence: string) => {
     if (!speak || typeof window === 'undefined' || !('speechSynthesis' in window) || !sentence) return;
@@ -338,12 +360,17 @@ export function AssistantWidget() {
     utterance.lang = voice?.lang ?? language;
     utterance.rate = 1.02;
     utterance.pitch = base(language) === 'en' ? 0.92 : 1;
+    let done = false;
     const finished = () => {
+      if (done) return;
+      done = true;
+      utterances.current.delete(utterance);
       queuedSpeech.current = Math.max(0, queuedSpeech.current - 1);
       if (queuedSpeech.current === 0) setSpeaking(false);
     };
     utterance.onend = finished;
     utterance.onerror = finished;
+    utterances.current.add(utterance);
     queuedSpeech.current += 1;
     setSpeaking(true);
     window.speechSynthesis.speak(utterance);
@@ -434,6 +461,8 @@ export function AssistantWidget() {
         if (body?.code === 'daily_limit' || body?.code === 'pro_required') {
           push({ kind: 'upgrade', text: String(body.error) });
           setLimitReached(true);
+          // A spoken question always gets a spoken answer, even when it is a limit.
+          if (viaVoice) say(String(body.error));
           return;
         }
         throw new Error(body?.error ?? `${NAME} is not available right now.`);
@@ -465,6 +494,7 @@ export function AssistantWidget() {
             push({ kind: 'confirm', card: data });
           } else if (event === 'error') {
             push({ kind: 'error', text: String(data.error) });
+            if (viaVoice) say(String(data.error));
           } else if (event === 'done' && data.session_id) {
             window.sessionStorage.setItem(SESSION_KEY, data.session_id);
           }
@@ -476,7 +506,11 @@ export function AssistantWidget() {
       // In voice mode the conversation simply continues, like a call.
       followUpRef.current = viaVoice && (voiceModeRef.current !== 'off' || /[?？]\s*$/.test(replyText.trim()));
     } catch (error) {
-      if (!controller.signal.aborted) push({ kind: 'error', text: error instanceof Error ? error.message : 'Something went wrong.' });
+      if (!controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : 'Something went wrong.';
+        push({ kind: 'error', text: message });
+        if (viaVoice) say(message);
+      }
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
@@ -565,7 +599,7 @@ export function AssistantWidget() {
           if (result.isFinal) {
             finals += 1;
             // Chrome and Edge report confidence; speech in another language scores low.
-            if (typeof result[0].confidence === 'number' && result[0].confidence >= 0.8) { sure += result[0].transcript; sureParts += 1; }
+            if (typeof result[0].confidence === 'number' && result[0].confidence >= 0.7) { sure += result[0].transcript; sureParts += 1; }
           }
         }
         liveText = heard.trim();
@@ -602,7 +636,11 @@ export function AssistantWidget() {
       const text = typeof body?.text === 'string' ? body.text.trim() : '';
       setInterim('');
       if (!text) {
-        push({ kind: 'error', text: 'Sorry, I did not catch that. Please say it again.' });
+        const message = 'Sorry, I did not catch that. Please say it again.';
+        push({ kind: 'error', text: message });
+        say(message);
+        // In voice mode, listen again once the apology is spoken.
+        followUpRef.current = voiceModeRef.current !== 'off';
         return;
       }
       void send(text, true, typeof body?.language === 'string' ? body.language : undefined);
@@ -615,7 +653,9 @@ export function AssistantWidget() {
         // The browser heard something: better than nothing.
         void send(liveText, true);
       } else if (!cancel.signal.aborted) {
-        push({ kind: 'error', text: error instanceof Error ? error.message : 'Saplaya could not hear that clearly. Please try again.' });
+        const message = error instanceof Error ? error.message : 'Saplaya could not hear that clearly. Please try again.';
+        push({ kind: 'error', text: message });
+        say(message);
       }
     } finally {
       if (captureRef.current?.cancel === cancel) captureRef.current = null;
@@ -623,7 +663,7 @@ export function AssistantWidget() {
       setTranscribing(false);
       setMicLevel(0);
     }
-  }, [listenLanguage, push, send]);
+  }, [listenLanguage, push, say, send]);
 
   const startListening = useCallback(() => {
     // Barge-in: the mic always silences Saplaya and cancels a reply in progress.
@@ -631,13 +671,23 @@ export function AssistantWidget() {
     abortRef.current?.abort();
     stopWake();
     captureRef.current?.cancel.abort();
+    // Out of free voice messages: say so at once rather than record a question that cannot be answered.
+    const current = planRef.current;
+    if (current?.plan === 'standard' && current.limits && current.used.voice >= current.limits.voice) {
+      const message = 'You have used today’s free voice messages. Type instead, or get Pro for unlimited voice.';
+      push({ kind: 'upgrade', text: message });
+      setLimitReached(true);
+      if (voiceModeRef.current === 'off') setOpen(true);
+      say(message);
+      return;
+    }
     if (canCapture()) {
       // Give the wake listener a moment to release the microphone.
       window.setTimeout(() => { void listenAnyLanguage(); }, 120);
       return;
     }
     listenWithBrowser();
-  }, [listenAnyLanguage, listenWithBrowser, stopSpeaking, stopWake]);
+  }, [listenAnyLanguage, listenWithBrowser, push, say, stopSpeaking, stopWake]);
 
   const toggleListening = useCallback(() => {
     if (listening) {
