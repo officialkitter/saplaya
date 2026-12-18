@@ -67,7 +67,7 @@ type CheckoutOptions = {
 
 export default function CheckoutScreen({ navigation }: any) {
   const { lines: basketLines, mode, linePrice, clear, setLastOrderId } = useStore();
-  // Lines worth less than TZS 1,000 stay in the basket but are left out of this order.
+  // Lines worth less than TZS 500 stay in the basket but are left out of this order.
   const lineEstimate = (line: (typeof basketLines)[number]) => {
     const unit = linePrice(line);
     return unit === null ? null : Math.round(unit * line.qty);
@@ -947,11 +947,11 @@ export default function CheckoutScreen({ navigation }: any) {
                       />
                     </View>
                   </View>
-                  <Text style={styles.helper}>Use a reachable number for the mobile-money prompt. Never share your PIN with Saplaya.</Text>
+                  <Text style={styles.helper}>We send the payment prompt to this number.</Text>
                 </>
               )}
               {!providerNeedsPhone && (
-                <Text style={styles.helper}>Card and wallet details are entered only on the provider’s secure checkout.</Text>
+                <Text style={styles.helper}>Enter your card on the next page.</Text>
               )}
             </>
           )}
@@ -986,7 +986,7 @@ export default function CheckoutScreen({ navigation }: any) {
             {checkoutPayment === 'cash_on_delivery'
               ? 'Your order, stock and total are confirmed before it is placed. Pay when your delivery arrives.'
               : payment
-                ? 'Review the confirmed total above, then continue to the secure payment page.'
+                ? 'Check your total, then continue to pay.'
                 : 'Your final total is checked against live prices and delivery distance before payment.'}
           </Text>
         </MotiView>

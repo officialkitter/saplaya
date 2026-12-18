@@ -115,9 +115,6 @@ function PaymentForm({ amount, currency, returnUrl }: { amount: number; currency
       >
         {submitting ? 'Processing payment…' : `Pay ${formatAmount(amount, currency)}`}
       </button>
-      <p className="text-center text-xs text-ink-mute">
-        Your payment is encrypted. Saplaya never sees or stores your card details.
-      </p>
     </form>
   );
 }

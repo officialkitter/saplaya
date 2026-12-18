@@ -112,7 +112,7 @@ export function packagedPrice(
 /* ------------------------------------------------------------------- sizes */
 
 /** Basket lines worth less than this are left out of an order (the server checks the same). */
-export const MIN_LINE_TOTAL_TZS = 1000;
+export const MIN_LINE_TOTAL_TZS = 500;
 
 /** Whether a basket line is worth enough to be ordered; unpriced lines are left to the server. */
 export function lineCounts(lineTotal: number | null) {

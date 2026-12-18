@@ -1,0 +1,75 @@
+/* Highlights page motion. Colours come from the platform: green #2E7D32, yellow #FFD54F, white. */
+
+.track {
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.track::-webkit-scrollbar { display: none; }
+
+.slide {
+  scroll-snap-align: start;
+  animation: rise 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.slide:hover { transform: translateY(-4px); }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Hero: the active banner fades in while its photos drift slowly. */
+.hero { position: relative; isolation: isolate; }
+.heroSlide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: scale(1.02);
+  transition: opacity 900ms ease, transform 1200ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.heroSlide[data-active='true'] { opacity: 1; transform: none; pointer-events: auto; }
+.heroSlide[data-active='true'] .heroText > * { animation: textIn 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.heroSlide[data-active='true'] .heroText > *:nth-child(2) { animation-delay: 90ms; }
+.heroSlide[data-active='true'] .heroText > *:nth-child(3) { animation-delay: 180ms; }
+.heroSlide[data-active='true'] .heroPhoto { animation: drift 7s ease-out both; }
+.heroSlide[data-active='true'] .heroPhoto:nth-child(2) { animation-delay: 120ms; }
+.heroSlide[data-active='true'] .heroPhoto:nth-child(3) { animation-delay: 240ms; }
+
+@keyframes textIn {
+  from { opacity: 0; transform: translateX(-24px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes drift {
+  from { opacity: 0; transform: translateY(20px) scale(0.92) rotate(-2deg); }
+  20% { opacity: 1; }
+  to { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+
+/* The dot of the active banner fills up while it is shown. */
+.dotFill { transform-origin: left; transform: scaleX(0); }
+.dotFill[data-running='true'] { animation: fill var(--duration, 6000ms) linear forwards; }
+.dotFill[data-paused='true'] { animation-play-state: paused; }
+@keyframes fill { to { transform: scaleX(1); } }
+
+.shine { position: relative; overflow: hidden; }
+.shine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: shine 4.5s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes shine { 60%, 100% { transform: translateX(120%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .track { scroll-behavior: auto; }
+  .slide, .heroSlide, .heroSlide[data-active='true'] .heroText > *, .heroSlide[data-active='true'] .heroPhoto, .shine::after { animation: none !important; transition: none !important; }
+  .dotFill[data-running='true'] { animation: none; transform: scaleX(1); }
+}

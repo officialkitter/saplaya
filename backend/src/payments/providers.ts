@@ -749,6 +749,7 @@ export class PesapalProvider implements PaymentProvider {
       phone: request.customer.phone,
       name: request.customer.name,
       deliveryAddress: request.deliveryAddress,
+      description: request.description,
     });
     if (order.merchant_reference !== request.reference) {
       throw new PaymentProviderError('Pesapal returned a merchant reference that does not match this checkout.');

@@ -125,7 +125,7 @@ export function PaymentPanel({ options, selectedKey, onSelect, amountLabel, curr
               )}
               <p className="flex items-start gap-2 text-xs leading-5 text-ink-mute">
                 <ShieldCheck size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-leaf" />
-                You’ll get a prompt on this phone. Enter your PIN there to approve. Saplaya never asks for your PIN.
+                Approve the prompt on your phone.
               </p>
             </div>
           )}
@@ -133,18 +133,18 @@ export function PaymentPanel({ options, selectedKey, onSelect, amountLabel, curr
             <div className="space-y-2">
               {hostedPhoneField}
               <p className="text-xs leading-5 text-ink-mute">{selected.cards
-                ? 'On the secure Pesapal page, choose your mobile network and approve with your PIN, or pay with Visa or Mastercard. Saplaya never sees or stores your card number.'
-                : 'You’ll choose your network on the secure payment page and approve with your PIN.'}</p>
+                ? 'Pay by mobile money or card on the next page.'
+                : 'Choose your network on the next page.'}</p>
             </div>
           )}
           {(selected.kind === 'card' || selected.kind === 'wallet') && (
             <p className="flex items-start gap-2 text-sm text-ink-soft">
               <ShieldCheck size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-leaf" />
-              You’ll enter your details on a secure payment page. Saplaya never sees or stores your card number.
+              Enter your card on the next page.
             </p>
           )}
           {selected.kind === 'cash' && (
-            <p className="text-sm text-ink-soft">Place your order now and pay the rider when it arrives, in cash or by mobile money.</p>
+            <p className="text-sm text-ink-soft">Pay the rider when your order arrives.</p>
           )}
         </Step>
       )}

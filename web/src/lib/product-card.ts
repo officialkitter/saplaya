@@ -30,16 +30,16 @@ export function harvestedWithinDay(product: Pick<StorefrontProduct, 'harvested_a
   return isHorticulture(product.category) && now > 0 && Number.isFinite(harvested) && age >= 0 && age < 24 * 60 * 60 * 1000;
 }
 
-/** The smallest amount worth TZS 1,000: whole units, or half kilos and litres. */
+/** The smallest amount worth TZS 500: whole units, or quarter kilos and litres. */
 export function smallestWorthwhile(product: Pick<StorefrontProduct, 'retail_price' | 'unit'>) {
   if (!(product.retail_price > 0)) return 1;
   const exact = MIN_LINE_TOTAL_TZS / product.retail_price;
-  return isWeighed(product.unit) ? Math.max(0.5, Math.ceil(exact * 2) / 2) : Math.max(1, Math.ceil(exact));
+  return isWeighed(product.unit) ? Math.max(0.25, Math.ceil(exact * 4) / 4) : Math.max(1, Math.ceil(exact));
 }
 
 /**
  * The quantity the basket button should set. Retail adds one (the first tap starts at an amount
- * worth at least TZS 1,000); in wholesale mode the first tap jumps straight to the wholesale minimum
+ * worth at least TZS 500); in wholesale mode the first tap jumps straight to the wholesale minimum
  * so the wholesale price applies. Never exceeds stock.
  */
 export function basketTarget(product: Pick<StorefrontProduct, 'stock' | 'wholesale_min_qty' | 'variant' | 'retail_price' | 'unit'>, currentQty: number, preferredMode: 'retail' | 'wholesale') {

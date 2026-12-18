@@ -24,14 +24,17 @@ type Entry =
   | { id: number; kind: 'assistant'; text: string }
   | { id: number; kind: 'error'; text: string }
   | { id: number; kind: 'confirm'; card: ConfirmCard }
-  | { id: number; kind: 'handoff'; email: string; phone: string };
+  | { id: number; kind: 'handoff'; email: string; phone: string }
+  | { id: number; kind: 'upgrade'; text: string };
 type NewEntry = Entry extends infer E ? (E extends unknown ? Omit<E, 'id'> : never) : never;
-type Tier = { id: 'standard' | 'pro'; name: string; available: boolean; coming_soon?: boolean };
+type Tier = { id: 'standard' | 'pro'; name: string; available: boolean };
+type Plan = { plan: 'standard' | 'pro'; price_tzs: number; days: number; can_buy: boolean; limits: { messages: number; voice: number } | null; used: { messages: number; voice: number } };
 
 const NAME = 'Saplaya';
 const SESSION_KEY = 'saplaya.assistant.session';
 const PREFS_KEY = 'saplaya.assistant.prefs';
-const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'Which fruits are rich in vitamin C?', 'What can I cook with beans?'];
+const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'Which fruits are rich in vitamin C?', 'What can I cook with beans?', 'Build me a basket for TZS 10,000'];
+const PRO_FEATURES = ['Unlimited chats and voice', 'Smarter, more detailed answers', 'Hands-free: say “Saplaya” to start'];
 
 /** Saplaya Intelligence on the phone: type or talk in any language, hear the answer, shop by voice. */
 export default function AssistantScreen({ navigation }: any) {
@@ -47,7 +50,13 @@ export default function AssistantScreen({ navigation }: any) {
   const [speak, setSpeak] = useState(true);
   const [handsFree, setHandsFree] = useState(false);
   const [tiers, setTiers] = useState<Tier[]>([]);
-  const [tierNote, setTierNote] = useState(false);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [tier, setTier] = useState<'standard' | 'pro'>('standard');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [payPhone, setPayPhone] = useState('');
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
   const [available, setAvailable] = useState<boolean | null>(null);
   const [micProblem, setMicProblem] = useState<string | null>(null);
   const nextId = useRef(1);
@@ -88,6 +97,23 @@ export default function AssistantScreen({ navigation }: any) {
       try { ExpoSpeechRecognitionModule.abort(); } catch { /* not running */ }
     };
   }, []);
+
+  const loadPlan = useCallback(async () => {
+    try {
+      const token = await getCustomerApiToken();
+      const response = await fetch(`${API_URL}/me/pro`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) return;
+      const body = (await response.json()) as Plan;
+      if (!mounted.current) return;
+      setPlan(body);
+      setTier(body.plan === 'pro' ? 'pro' : 'standard');
+    } catch { /* the plan is optional */ }
+  }, []);
+  // Also after coming back from the payment page.
+  useEffect(() => navigation.addListener('focus', () => { void loadPlan(); }), [loadPlan, navigation]);
+  useEffect(() => { void loadPlan(); }, [loadPlan]);
+  const isPro = plan?.plan === 'pro';
+  const messagesLeft = plan?.limits ? Math.max(0, plan.limits.messages - plan.used.messages) : null;
 
   useEffect(() => {
     AsyncStorage.setItem(PREFS_KEY, JSON.stringify({ speak, handsFree, lang: languageRef.current ?? undefined })).catch(() => {});
@@ -179,13 +205,18 @@ export default function AssistantScreen({ navigation }: any) {
           place: place.approximate ? undefined : place.label.slice(0, 160),
           time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
           memory: false,
-          tier: 'standard',
+          tier: isPro ? tier : 'standard',
+          voice: viaVoice,
           session_id: sessionId ?? undefined,
           basket: store.lines.map((line) => ({ product_id: line.product.id, qty: line.qty, name: labeledName(line.product), unit: line.product.unit })),
         }),
       });
       if (!response.ok || !response.body) {
         const body = await response.json().catch(() => null);
+        if (body?.code === 'daily_limit' || body?.code === 'pro_required') {
+          push({ kind: 'upgrade', text: String(body.error) });
+          return;
+        }
         throw new Error(body?.error ?? `${NAME} is not available right now.`);
       }
       await readServerEvents(response.body, (event, data) => {
@@ -207,6 +238,7 @@ export default function AssistantScreen({ navigation }: any) {
         }
       });
       if (speechBuffer.trim()) say(speechBuffer.trim());
+      setPlan((current) => (current && current.plan === 'standard' ? { ...current, used: { messages: current.used.messages + 1, voice: current.used.voice + (viaVoice ? 1 : 0) } } : current));
       // When Saplaya asks a question by voice, listen for the answer once it stops speaking.
       followUpRef.current = viaVoice && /[?？]\s*$/.test(replyText.trim());
     } catch (error) {
@@ -217,7 +249,7 @@ export default function AssistantScreen({ navigation }: any) {
         if (mounted.current) setBusy(false);
       }
     }
-  }, [applyAction, busy, handsFree, place.approximate, place.label, push, say, speak, stopSpeaking, store.lines]);
+  }, [applyAction, busy, handsFree, isPro, place.approximate, place.label, push, say, speak, stopSpeaking, store.lines, tier]);
 
   /* ---------------------------------------------------------------- voice */
 
@@ -297,7 +329,7 @@ export default function AssistantScreen({ navigation }: any) {
 
   // Hands-free: while this screen is open and Saplaya is idle, listen for "Saplaya".
   useEffect(() => {
-    if (!handsFree || !canListen || busy || speaking || listening) return undefined;
+    if (!isPro || !handsFree || !canListen || busy || speaking || listening) return undefined;
     const timer = setTimeout(() => { void startWake(); }, 400);
     return () => {
       clearTimeout(timer);
@@ -306,7 +338,7 @@ export default function AssistantScreen({ navigation }: any) {
         try { ExpoSpeechRecognitionModule.abort(); } catch { /* idle */ }
       }
     };
-  }, [busy, canListen, handsFree, listening, speaking, startWake, entries.length]);
+  }, [busy, canListen, handsFree, isPro, listening, speaking, startWake, entries.length]);
 
   const toggleMic = () => {
     if (listening) {
@@ -314,6 +346,39 @@ export default function AssistantScreen({ navigation }: any) {
       return;
     }
     void startListening();
+  };
+
+  const buyPro = async () => {
+    setPayError('');
+    const digits = payPhone.replace(/[^\d+]/g, '');
+    const phone = digits.startsWith('+') ? digits : digits.startsWith('0') ? `+255${digits.slice(1)}` : `+255${digits}`;
+    if (!/^\+[1-9]\d{8,14}$/.test(phone)) { setPayError('Enter your mobile money number, for example 0712 345 678.'); return; }
+    setPaying(true);
+    try {
+      const token = await getCustomerApiToken();
+      const response = await fetch(`${API_URL}/me/pro/checkout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone }),
+      });
+      const body = await response.json().catch(() => null);
+      if (body?.code === 'login_required') { navigation.navigate('Account'); return; }
+      if (!response.ok || typeof body?.redirect_url !== 'string') throw new Error(body?.error ?? 'Could not open the payment page. Please try again.');
+      await Linking.openURL(body.redirect_url);
+      setUpgradeOpen(false);
+    } catch (error) {
+      setPayError(error instanceof Error ? error.message : 'Could not open the payment page. Please try again.');
+    } finally {
+      if (mounted.current) setPaying(false);
+    }
+  };
+
+  const newChat = async () => {
+    stopSpeaking();
+    abortRef.current?.abort();
+    await AsyncStorage.removeItem(SESSION_KEY).catch(() => {});
+    setEntries([]);
+    setUpgradeOpen(false);
   };
 
   const forget = async () => {
@@ -334,14 +399,15 @@ export default function AssistantScreen({ navigation }: any) {
       <View style={styles.header}>
         <IntelligenceMark size={36} />
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.title}>{NAME}</Text>
-          <Text numberOfLines={1} style={styles.subtitle}>{listening ? 'Listening…' : busy ? 'Thinking…' : speaking ? 'Speaking…' : handsFree ? 'Say “Saplaya” to start' : 'Ask in any language'}</Text>
+          <View style={styles.row}>
+            <Text style={styles.title}>{NAME}</Text>
+            {isPro && <View style={styles.pro}><Text style={styles.proText}>PRO</Text></View>}
+          </View>
+          <Text numberOfLines={1} style={styles.subtitle}>{listening ? 'Listening…' : busy ? 'Thinking…' : speaking ? 'Speaking…' : isPro && handsFree ? 'Say “Saplaya” to start' : 'Ask in any language'}</Text>
         </View>
-        {tiers.length > 1 && (
-          <Pressable onPress={() => setTierNote((value) => !value)} accessibilityRole="button" accessibilityLabel="Saplaya Pro" style={styles.pro}>
-            <Text style={styles.proText}>PRO</Text>
-          </Pressable>
-        )}
+        <Pressable onPress={() => void newChat()} accessibilityRole="button" accessibilityLabel="New chat" style={styles.iconButton}>
+          <Ionicons name="create-outline" size={22} color={colors.ink} />
+        </Pressable>
         <Pressable onPress={() => { if (speak) stopSpeaking(); setSpeak((value) => !value); }} accessibilityRole="switch" accessibilityState={{ checked: speak }} accessibilityLabel="Speak replies" style={styles.iconButton}>
           <Ionicons name={speak ? 'volume-high' : 'volume-mute'} size={22} color={colors.green} />
         </Pressable>
@@ -349,7 +415,6 @@ export default function AssistantScreen({ navigation }: any) {
           <Ionicons name="close" size={24} color={colors.ink} />
         </Pressable>
       </View>
-      {tierNote && <Text style={styles.note}>Pro is coming soon.</Text>}
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
@@ -360,10 +425,28 @@ export default function AssistantScreen({ navigation }: any) {
           keyboardShouldPersistTaps="handled"
         >
           {available === false && <Text style={styles.error}>{NAME} is not available right now. Please try again later.</Text>}
-          {entries.length === 0 && available !== false && (
+          {upgradeOpen && (
+            <View style={styles.upgrade}>
+              <View style={styles.row}><Ionicons name="diamond" size={18} color={colors.yellowDeep} /><Text style={styles.cardTitle}>Saplaya Pro</Text></View>
+              {PRO_FEATURES.map((feature) => <View key={feature} style={styles.row}><Ionicons name="checkmark" size={16} color={colors.green} /><Text style={styles.cardLineText}>{feature}</Text></View>)}
+              {plan && <Text style={styles.cardMuted}><Text style={styles.cardTotal}>{formatPrice(plan.price_tzs)}</Text> for {plan.days} days. It does not renew by itself.</Text>}
+              {plan?.can_buy === false || !tiers.some((option) => option.id === 'pro' && option.available) ? (
+                <Text style={styles.cardMuted}>Log in from your account to get Pro.</Text>
+              ) : (
+                <>
+                  <TextInput value={payPhone} onChangeText={setPayPhone} keyboardType="phone-pad" placeholder="Mobile money number" placeholderTextColor={colors.muted} style={styles.payInput} accessibilityLabel="Mobile money number" />
+                  {!!payError && <Text style={styles.error}>{payError}</Text>}
+                  <Pressable onPress={() => void buyPro()} disabled={paying} accessibilityRole="button" style={[styles.cardButton, { justifyContent: 'center' }, paying && { opacity: 0.6 }]}>
+                    <Text style={styles.cardButtonText}>{paying ? 'Opening payment…' : 'Pay with mobile money or card'}</Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+          )}
+          {entries.length === 0 && available !== false && !upgradeOpen && (
             <View style={styles.empty}>
               <IntelligenceMark size={64} />
-              <Text style={styles.emptyTitle}>How can I help?</Text>
+              <Text style={styles.emptyTitle}>What can I help with?</Text>
               {SUGGESTIONS.map((suggestion) => (
                 <Pressable key={suggestion} onPress={() => void send(suggestion)} style={styles.suggestion} accessibilityRole="button">
                   <Text style={styles.suggestionText}>{suggestion}</Text>
@@ -373,7 +456,15 @@ export default function AssistantScreen({ navigation }: any) {
           )}
           {entries.map((entry) => {
             if (entry.kind === 'user') return <View key={entry.id} style={[styles.bubble, styles.userBubble]}><Text style={styles.userText}>{entry.text}</Text></View>;
-            if (entry.kind === 'assistant') return <View key={entry.id} style={[styles.bubble, styles.botBubble]}><Text style={styles.botText}>{entry.text}</Text></View>;
+            if (entry.kind === 'assistant') return <View key={entry.id} style={styles.botRow}><IntelligenceMark size={24} /><Text style={[styles.botText, { flex: 1 }]}>{entry.text}</Text></View>;
+            if (entry.kind === 'upgrade') {
+              return (
+                <View key={entry.id} style={styles.card}>
+                  <Text style={styles.cardLineText}>{entry.text}</Text>
+                  <Pressable onPress={() => setUpgradeOpen(true)} accessibilityRole="button" style={[styles.cardButton, { alignSelf: 'flex-start' }]}><Ionicons name="diamond" size={15} color={colors.white} /><Text style={styles.cardButtonText}>Get Pro</Text></Pressable>
+                </View>
+              );
+            }
             if (entry.kind === 'error') return <Text key={entry.id} style={styles.error}>{entry.text}</Text>;
             if (entry.kind === 'handoff') {
               return (
@@ -409,26 +500,33 @@ export default function AssistantScreen({ navigation }: any) {
           {micProblem && <Text style={styles.error}>{micProblem}</Text>}
         </ScrollView>
 
-        <View style={styles.toolbar}>
-          {canListen && (
-            <Pressable onPress={() => setHandsFree((value) => !value)} accessibilityRole="switch" accessibilityState={{ checked: handsFree }} accessibilityLabel="Hands-free: listen for Saplaya" style={[styles.smallToggle, handsFree && styles.smallToggleOn]}>
-              <Ionicons name={handsFree ? 'ear' : 'ear-outline'} size={16} color={handsFree ? colors.white : colors.green} />
-              <Text style={[styles.smallToggleText, handsFree && { color: colors.white }]}>Hands-free</Text>
+        {menuOpen && (
+          <View style={styles.menu}>
+            <Pressable onPress={() => { setTier('standard'); setMenuOpen(false); }} accessibilityRole="menuitem" style={styles.menuItem}>
+              <Ionicons name="sparkles" size={18} color={colors.green} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.menuTitle}>{NAME}</Text>
+                <Text style={styles.cardMuted}>{messagesLeft === null ? 'Everyday help' : `Everyday help · ${messagesLeft} messages left today`}</Text>
+              </View>
+              {(!isPro || tier !== 'pro') && <Ionicons name="checkmark" size={18} color={colors.green} />}
             </Pressable>
-          )}
-          {entries.length > 0 && (
-            <Pressable onPress={() => void forget()} accessibilityRole="button" style={styles.smallToggle}>
-              <Ionicons name="trash-outline" size={16} color={colors.muted} />
-              <Text style={[styles.smallToggleText, { color: colors.muted }]}>Clear</Text>
+            <Pressable onPress={() => { setMenuOpen(false); if (isPro) setTier('pro'); else setUpgradeOpen(true); }} accessibilityRole="menuitem" style={styles.menuItem}>
+              <Ionicons name="diamond" size={18} color={colors.yellowDeep} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.menuTitle}>{NAME} Pro</Text>
+                <Text style={styles.cardMuted}>Unlimited chats and voice, smarter answers</Text>
+              </View>
+              {isPro ? (tier === 'pro' && <Ionicons name="checkmark" size={18} color={colors.green} />) : <Text style={styles.upgradeChip}>Upgrade</Text>}
             </Pressable>
-          )}
-        </View>
+            {entries.length > 0 && (
+              <Pressable onPress={() => { setMenuOpen(false); void forget(); }} accessibilityRole="menuitem" style={styles.menuItem}>
+                <Ionicons name="trash-outline" size={18} color="#B71C1C" />
+                <Text style={[styles.menuTitle, { color: '#B71C1C' }]}>Delete my chats</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
         <View style={styles.composer}>
-          {canListen && (
-            <Pressable onPress={toggleMic} accessibilityRole="button" accessibilityLabel={listening ? 'Stop listening' : 'Talk to Saplaya'} style={[styles.mic, listening && { backgroundColor: colors.green }]}>
-              <Ionicons name={listening ? 'stop' : 'mic'} size={24} color={listening ? colors.white : colors.ink} />
-            </Pressable>
-          )}
           <TextInput
             value={draft}
             onChangeText={setDraft}
@@ -439,11 +537,30 @@ export default function AssistantScreen({ navigation }: any) {
             maxLength={1000}
             accessibilityLabel={`Message ${NAME}`}
           />
-          <Pressable onPress={() => void send(draft)} disabled={!draft.trim() || busy} accessibilityRole="button" accessibilityLabel="Send" style={[styles.send, (!draft.trim() || busy) && { opacity: 0.4 }]}>
-            <Ionicons name="send" size={20} color={colors.white} />
-          </Pressable>
+          <View style={styles.composerRow}>
+            <Pressable onPress={() => setMenuOpen((value) => !value)} accessibilityRole="button" accessibilityLabel={isPro ? 'Choose a model' : 'Choose a model or upgrade'} style={styles.modelButton}>
+              <Ionicons name={isPro && tier === 'pro' ? 'diamond' : 'sparkles'} size={17} color={isPro && tier === 'pro' ? colors.yellowDeep : colors.muted} />
+              {isPro && tier === 'pro' && <Text style={styles.menuTitle}>Pro</Text>}
+              <Ionicons name="chevron-down" size={14} color={colors.muted} />
+            </Pressable>
+            {canListen && isPro && (
+              <Pressable onPress={() => setHandsFree((value) => !value)} accessibilityRole="switch" accessibilityState={{ checked: handsFree }} accessibilityLabel="Hands-free: listen for Saplaya" style={[styles.roundButton, handsFree && { backgroundColor: colors.yellow }]}>
+                <Ionicons name={handsFree ? 'ear' : 'ear-outline'} size={19} color={colors.ink} />
+              </Pressable>
+            )}
+            {messagesLeft !== null && messagesLeft <= 5 && <Text style={styles.cardMuted}>{messagesLeft} left today</Text>}
+            <View style={{ flex: 1 }} />
+            {canListen && (
+              <Pressable onPress={toggleMic} accessibilityRole="button" accessibilityLabel={listening ? 'Stop listening' : 'Talk to Saplaya'} style={[styles.roundButton, listening && { backgroundColor: '#C62828' }]}>
+                <Ionicons name={listening ? 'stop' : 'mic'} size={20} color={listening ? colors.white : colors.ink} />
+              </Pressable>
+            )}
+            <Pressable onPress={() => void send(draft)} disabled={!draft.trim() || busy} accessibilityRole="button" accessibilityLabel="Send" style={[styles.send, (!draft.trim() || busy) && { backgroundColor: colors.line }]}>
+              <Ionicons name="arrow-up" size={20} color={!draft.trim() || busy ? colors.muted : colors.white} />
+            </Pressable>
+          </View>
         </View>
-        <Text style={styles.privacy}>Saplaya sees your basket and delivery area to help you shop. It never asks for a PIN or card number.</Text>
+        <Text style={styles.privacy}>{NAME} can make mistakes. Check prices and amounts before you pay.</Text>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -454,8 +571,18 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: colors.yellow, backgroundColor: colors.white },
   title: { fontSize: 19, fontWeight: '900', color: colors.ink },
   subtitle: { fontSize: 12, fontWeight: '700', color: colors.muted },
-  pro: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#1B5E20', borderWidth: 1, borderColor: colors.yellow },
-  proText: { color: colors.yellow, fontWeight: '900', fontSize: 11, letterSpacing: 2.5 },
+  pro: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: '#1B5E20' },
+  proText: { color: colors.yellow, fontWeight: '900', fontSize: 10, letterSpacing: 1.8 },
+  botRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', alignSelf: 'stretch' },
+  upgrade: { gap: 8, padding: 16, borderRadius: radius.lg, borderWidth: 1.5, borderColor: colors.yellow, backgroundColor: '#FFF8E1' },
+  upgradeChip: { overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.yellow, color: colors.ink, fontWeight: '900', fontSize: 11 },
+  payInput: { minHeight: 48, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.white, fontSize: 16, color: colors.ink },
+  menu: { marginHorizontal: 12, marginBottom: 6, padding: 6, borderRadius: 18, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white },
+  menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12 },
+  menuTitle: { fontWeight: '900', color: colors.ink, fontSize: 14 },
+  composerRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  modelButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 40, paddingHorizontal: 10, borderRadius: 20 },
+  roundButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
   note: { textAlign: 'center', paddingVertical: 6, backgroundColor: '#FFF8D6', color: colors.ink, fontWeight: '700', fontSize: 13 },
   messages: { padding: 14, gap: 10, flexGrow: 1 },
@@ -464,9 +591,9 @@ const styles = StyleSheet.create({
   suggestion: { alignSelf: 'stretch', paddingVertical: 12, paddingHorizontal: 14, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.yellow, backgroundColor: colors.white },
   suggestionText: { fontWeight: '700', color: colors.ink },
   bubble: { maxWidth: '86%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18 },
-  userBubble: { alignSelf: 'flex-end', backgroundColor: colors.green, borderBottomRightRadius: 6 },
+  userBubble: { alignSelf: 'flex-end', backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line },
   botBubble: { alignSelf: 'flex-start', backgroundColor: '#FFF8D6', borderBottomLeftRadius: 6 },
-  userText: { color: colors.white, fontSize: 15, lineHeight: 21 },
+  userText: { color: colors.ink, fontSize: 15, lineHeight: 21 },
   botText: { color: colors.ink, fontSize: 15, lineHeight: 22 },
   error: { color: '#B71C1C', fontWeight: '700', fontSize: 14 },
   card: { alignSelf: 'stretch', gap: 8, padding: 14, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.yellow, backgroundColor: colors.white },
@@ -478,13 +605,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8 },
   cardButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.green },
   cardButtonText: { color: colors.white, fontWeight: '900' },
-  toolbar: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 6 },
-  smallToggle: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, minHeight: 34, borderRadius: 17, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.white },
-  smallToggleOn: { backgroundColor: colors.green, borderColor: colors.green },
-  smallToggleText: { fontWeight: '800', fontSize: 12, color: colors.green },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 12, paddingTop: 8 },
-  mic: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.yellow, alignItems: 'center', justifyContent: 'center' },
-  input: { flex: 1, minHeight: 48, maxHeight: 120, paddingHorizontal: 14, paddingTop: 13, paddingBottom: 13, borderRadius: 24, borderWidth: 1.5, borderColor: colors.line, backgroundColor: colors.white, fontSize: 15, color: colors.ink },
-  send: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center' },
+  composer: { marginHorizontal: 12, marginTop: 6, padding: 8, gap: 4, borderRadius: 26, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.white },
+  input: { minHeight: 40, maxHeight: 120, paddingHorizontal: 8, paddingTop: 8, paddingBottom: 4, fontSize: 15, color: colors.ink },
+  send: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center' },
   privacy: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 4, fontSize: 11, color: colors.muted, textAlign: 'center' },
 });

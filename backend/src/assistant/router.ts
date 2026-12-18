@@ -22,6 +22,11 @@ type Deps = {
   /** Calls the shop API with the shopper's bearer token. */
   shopApi: (token: string) => ShopApi;
   limiter?: (key: string) => { allowed: boolean; retryAfter: number };
+  /** Pro passes and daily limits. Without it everyone may use every available model without limits (tests, local). */
+  access?: {
+    proUntil: (userId: string) => Promise<string | null>;
+    claim: (userId: string, voice: boolean, pro: boolean) => Promise<{ allowed: boolean; messages: number; voice: number }>;
+  };
   now?: () => number;
 };
 
@@ -41,6 +46,8 @@ export const turnInput = z.object({
   time_zone: z.string().max(64).regex(/^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)*$/).optional().catch(undefined),
   /** Which Saplaya Intelligence model to use. Defaults to the standard one when it is configured. */
   tier: z.enum(['standard', 'pro']).optional(),
+  /** Spoken rather than typed; counts toward the daily voice limit on Standard. */
+  voice: z.boolean().default(false),
   basket: z.array(z.object({
     product_id: z.string().uuid(),
     qty: z.number().positive().max(10000),
@@ -106,9 +113,11 @@ export function languageTagFilter(onText: (delta: string) => void, onLanguage: (
   };
 }
 
-export function createAssistantRouter({ db, requireUser, client, model, proEnabled = true, standard = null, shopApi, limiter, now = Date.now }: Deps) {
+export function createAssistantRouter({ db, requireUser, client, model, proEnabled = true, standard = null, shopApi, limiter, access, now = Date.now }: Deps) {
   const router = Router();
   const limit = limiter ?? createRateLimiter({ windowMs: 60_000, perKey: 20, global: 600 });
+  /** Pro has no daily limit; this only stops runaway clients. */
+  const proLimit = createRateLimiter({ windowMs: 60_000, perKey: 60, global: 600 });
   let lastCleanup = 0;
   /** While a provider rejects its key (on hold, unpaid, revoked), hide that model instead of failing each shopper. */
   const pausedUntil: Record<Tier, number> = { standard: 0, pro: 0 };
@@ -121,21 +130,45 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
       default_tier: standard ? 'standard' : 'pro',
       tiers: [
         { id: 'standard', name: TIER_NAMES.standard, available: tierAvailable('standard') },
-        { id: 'pro', name: TIER_NAMES.pro, available: tierAvailable('pro'), coming_soon: !proEnabled },
+        { id: 'pro', name: TIER_NAMES.pro, available: tierAvailable('pro') },
       ],
     });
   });
 
   router.post('/assistant/turn', requireUser, async (req: AssistantRequest, res) => {
     const userId = req.userId!;
-    const rate = limit(userId);
-    if (!rate.allowed) return res.status(429).json({ error: 'Too many messages. Please wait a moment.' });
     const parsed = turnInput.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid message.' });
     const input = parsed.data;
+    let isPro = !access;
+    if (access) {
+      try {
+        isPro = (await access.proUntil(userId)) !== null;
+      } catch (error) {
+        console.error('Could not check the Pro pass:', error instanceof Error ? error.message : error);
+        return res.status(503).json({ error: 'The assistant is not available right now.' });
+      }
+    }
+    const rate = (isPro && access ? proLimit : limit)(userId);
+    if (!rate.allowed) return res.status(429).json({ error: 'Too many messages. Please wait a moment.' });
     const tier: Tier = input.tier ?? (standard ? 'standard' : 'pro');
-    if (tier === 'pro' && !proEnabled) return res.status(403).json({ error: `${TIER_NAMES.pro} is coming soon.`, code: 'pro_coming_soon' });
+    if (tier === 'pro' && !isPro) return res.status(402).json({ error: `${TIER_NAMES.pro} is for Pro members.`, code: 'pro_required' });
     if (!tierAvailable(tier)) return res.status(503).json({ error: 'The assistant is not available right now.' });
+    if (access) {
+      let usage;
+      try {
+        usage = await access.claim(userId, input.voice, isPro);
+      } catch (error) {
+        console.error('Could not count the assistant message:', error instanceof Error ? error.message : error);
+        return res.status(503).json({ error: 'The assistant is not available right now.' });
+      }
+      if (!usage.allowed) {
+        return res.status(429).json({
+          error: input.voice ? 'You have used today’s free voice messages. Type instead, or get Pro for unlimited voice.' : 'You have used today’s free messages. Get Pro for unlimited chats, or come back tomorrow.',
+          code: 'daily_limit',
+        });
+      }
+    }
     const token = req.headers.authorization!.replace(/^Bearer\s+/i, '');
     const signedIn = req.isAnonymous !== true;
     const memoryEnabled = input.memory && signedIn;

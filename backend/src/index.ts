@@ -9,6 +9,8 @@ import { City, Country, State } from 'country-state-city';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
+import { claimTurn, createProRouter, PRO_REF, proUntil, settleProPayment } from './pro.js';
+import { bestByGroup, budgetBasics, buildCombo, comboItems, groupKey, rankByOrders, resolvePicks, topUp, type HighlightListing, type OrderedLine } from './highlights.js';
 import { DEFAULT_PACKAGE_PERCENTAGES, MAX_PACKAGE_PERCENT, PACKAGE_IDS, packageOverridesFrom, withPackageOverrides, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
 import { customerOrders } from './customer-orders.js';
 import { orderDeliveryDetails } from './order-delivery.js';
@@ -814,7 +816,7 @@ const timedDelivery = (window: string) => window === CUSTOM_WINDOW || window ===
 const DELIVERY_WINDOW_VALUES = ['morning', 'evening', EMERGENCY_WINDOW, CUSTOM_WINDOW, ...DELIVERY_ETAS.map((option) => option.value)] as const;
 
 /** Basket lines worth less than this are left out of an order. */
-const MIN_LINE_VALUE_TZS = 1000;
+const MIN_LINE_VALUE_TZS = 500;
 function lineValueMessage(name: string) {
   return `Each item needs at least TZS ${MIN_LINE_VALUE_TZS.toLocaleString('en-US')}. Add more ${name} or remove it from your basket.`;
 }
@@ -1013,11 +1015,22 @@ app.use(createAssistantRouter({
       fallbackModels: process.env.GEMINI_FALLBACK_MODELS?.split(',').map((name) => name.trim()).filter(Boolean) ?? DEFAULT_GEMINI_FALLBACKS,
     }
     : null,
-  // Saplaya Intelligence Pro (subscription, coming soon): Claude. Off until ASSISTANT_PRO_ENABLED=true.
+  // Saplaya Pro (paid pass): Claude. On when ANTHROPIC_API_KEY is set, unless ASSISTANT_PRO_ENABLED=false.
   client: process.env.ANTHROPIC_API_KEY ? sdkStreamingClient(new Anthropic()) : null,
   model: process.env.ASSISTANT_MODEL?.trim() || DEFAULT_ASSISTANT_MODEL,
-  proEnabled: process.env.ASSISTANT_PRO_ENABLED === 'true',
+  proEnabled: process.env.ASSISTANT_PRO_ENABLED !== 'false',
   shopApi: loopbackShopApi(`http://127.0.0.1:${PORT}`),
+  access: {
+    proUntil: (userId) => proUntil(db, userId),
+    claim: (userId, voice, pro) => claimTurn(db, userId, voice, pro),
+  },
+}));
+app.use(createProRouter({
+  db,
+  requireUser,
+  provider: () => paymentGateway.get('pesapal'),
+  publicApiBase,
+  returnUrl: process.env.PRO_RETURN_URL?.trim() || 'https://app.saplaya.org/',
 }));
 app.use(createPlansRouter({
   db,
@@ -1115,6 +1128,60 @@ const searchTranslator = process.env.GOOGLE_TRANSLATE_API_KEY?.trim()
   ? createGoogleTranslator({ apiKey: process.env.GOOGLE_TRANSLATE_API_KEY.trim() })
   : null;
 
+/** Every live listing shoppers can buy (approved options from active farms), nearest farm first when located. */
+async function loadStorefrontSelection(location: { lat: number; lng: number } | null) {
+  const queryBatchSize = 500;
+  const products: Array<Record<string, unknown> & {
+    id: string; name: string; stock: number; supplier_id: string; catalog_product_id: string | null;
+  }> = [];
+
+  for (let offset = 0; ; offset += queryBatchSize) {
+    const { data, error } = await db
+      .from('products')
+      .select('*')
+      .eq('active', true)
+      .gt('stock', 0)
+      .order('name')
+      .order('stock', { ascending: false })
+      .order('id')
+      .range(offset, offset + queryBatchSize - 1);
+    if (error) return { error: publicErrorMessage(error) };
+    products.push(...(data ?? []));
+    if ((data?.length ?? 0) < queryBatchSize) break;
+  }
+
+  const supplierIds = [...new Set(products.map((product) => product.supplier_id))];
+  const catalogIds = [...new Set(products.map((product) => product.catalog_product_id).filter((id): id is string => !!id))];
+  const suppliers: { id: string; latitude: number | null; longitude: number | null; status: string }[] = [];
+  const approvedCatalogIds = new Set<string>();
+  const catalogById = new Map<string, CatalogVariantRow>();
+  const lookupBatchSize = 100;
+  for (let offset = 0; offset < Math.max(supplierIds.length, catalogIds.length); offset += lookupBatchSize) {
+    const supplierBatch = supplierIds.slice(offset, offset + lookupBatchSize);
+    const catalogBatch = catalogIds.slice(offset, offset + lookupBatchSize);
+    const [{ data: supplierData, error: supplierError }, { data: catalogData, error: catalogError }] = await Promise.all([
+      supplierBatch.length
+        ? db.from('suppliers').select('id, latitude, longitude, status').in('id', supplierBatch)
+        : Promise.resolve({ data: [], error: null }),
+      catalogBatch.length
+        ? db.from('catalog_products').select(VARIANT_COLUMNS).in('id', catalogBatch)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (supplierError || catalogError) {
+      console.error('Could not load storefront suppliers or catalog approvals:', supplierError?.message ?? catalogError?.message);
+      return { error: 'Could not load available products.' };
+    }
+    suppliers.push(...(supplierData ?? []));
+    for (const item of (catalogData ?? []) as CatalogVariantRow[]) {
+      catalogById.set(item.id, item);
+      if (item.price_approved) approvedCatalogIds.add(item.id);
+    }
+  }
+  const families = await activeFamilies();
+  const selectedProducts = selectStorefrontProducts(products, suppliers, approvedCatalogIds, location);
+  return { selectedProducts, catalogById, families };
+}
+
 app.get('/products', async (req, res) => {
   const filtersSchema = z.object({
     q: z.string().trim().max(100).optional(),
@@ -1148,58 +1215,9 @@ app.get('/products', async (req, res) => {
   if (filters.sort === 'nearby' && !hasCustomerLocation) {
     return res.status(400).json({ error: 'A location is required to sort by nearby farms.' });
   }
-  const queryBatchSize = 500;
-  const products: Array<Record<string, unknown> & {
-    id: string; name: string; stock: number; supplier_id: string; catalog_product_id: string | null;
-  }> = [];
-
-  for (let offset = 0; ; offset += queryBatchSize) {
-    const { data, error } = await db
-      .from('products')
-      .select('*')
-      .eq('active', true)
-      .gt('stock', 0)
-      .order('name')
-      .order('stock', { ascending: false })
-      .order('id')
-      .range(offset, offset + queryBatchSize - 1);
-    if (error) return res.status(500).json({ error: publicErrorMessage(error) });
-    products.push(...(data ?? []));
-    if ((data?.length ?? 0) < queryBatchSize) break;
-  }
-
-  const supplierIds = [...new Set(products.map((product) => product.supplier_id))];
-  const catalogIds = [...new Set(products.map((product) => product.catalog_product_id).filter((id): id is string => !!id))];
-  const suppliers: { id: string; latitude: number | null; longitude: number | null; status: string }[] = [];
-  const approvedCatalogIds = new Set<string>();
-  const catalogById = new Map<string, CatalogVariantRow>();
-  const lookupBatchSize = 100;
-  for (let offset = 0; offset < Math.max(supplierIds.length, catalogIds.length); offset += lookupBatchSize) {
-    const supplierBatch = supplierIds.slice(offset, offset + lookupBatchSize);
-    const catalogBatch = catalogIds.slice(offset, offset + lookupBatchSize);
-    const [{ data: supplierData, error: supplierError }, { data: catalogData, error: catalogError }] = await Promise.all([
-      supplierBatch.length
-        ? db.from('suppliers').select('id, latitude, longitude, status').in('id', supplierBatch)
-        : Promise.resolve({ data: [], error: null }),
-      catalogBatch.length
-        ? db.from('catalog_products').select(VARIANT_COLUMNS).in('id', catalogBatch)
-        : Promise.resolve({ data: [], error: null }),
-    ]);
-    if (supplierError || catalogError) {
-      console.error('Could not load storefront suppliers or catalog approvals:', supplierError?.message ?? catalogError?.message);
-      return res.status(500).json({ error: 'Could not load available products.' });
-    }
-    suppliers.push(...(supplierData ?? []));
-    for (const item of (catalogData ?? []) as CatalogVariantRow[]) {
-      catalogById.set(item.id, item);
-      if (item.price_approved) approvedCatalogIds.add(item.id);
-    }
-  }
-  const families = await activeFamilies();
-  const selectedProducts = selectStorefrontProducts(
-    products, suppliers, approvedCatalogIds,
-    hasCustomerLocation ? { lat: latitude, lng: longitude } : null,
-  );
+  const selection = await loadStorefrontSelection(hasCustomerLocation ? { lat: latitude, lng: longitude } : null);
+  if ('error' in selection) return res.status(500).json({ error: selection.error });
+  const { selectedProducts, catalogById, families } = selection;
   const categories = [...new Set(selectedProducts.map(({ product }) => product.category)
     .filter((category): category is string => typeof category === 'string' && category.trim().length > 0))]
     .sort((a, b) => a.localeCompare(b));
@@ -1290,6 +1308,215 @@ app.get('/products', async (req, res) => {
     interpretation,
     families: cabinets.map(({ drawers: _drawers, ...cabinet }) => cabinet),
   });
+});
+
+/** The signed-in shopper behind an optional bearer token, or null. Never rejects the request. */
+async function optionalUserId(req: Request): Promise<string | null> {
+  const token = req.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (!token || isFirebaseTokenForProject(token)) return null;
+  const { data, error } = await db.auth.getUser(token).catch(() => ({ data: { user: null }, error: true }));
+  return !error && data.user ? data.user.id : null;
+}
+
+/** Order lines placed since a date (cancelled orders left out), optionally for one shopper. */
+async function recentOrderLines(sinceDays: number, customerId?: string): Promise<OrderedLine[]> {
+  let query = db.from('orders').select('id').neq('status', 'cancelled')
+    .gte('created_at', new Date(Date.now() - sinceDays * 24 * 60 * 60 * 1000).toISOString())
+    .order('created_at', { ascending: false }).limit(customerId ? 60 : 500);
+  if (customerId) query = query.eq('customer_id', customerId);
+  const { data: orders, error } = await query;
+  if (error) throw new Error(error.message);
+  const ids = (orders ?? []).map((order) => order.id as string);
+  const lines: OrderedLine[] = [];
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const { data, error: linesError } = await db.from('order_items').select('order_id, product_id, qty').in('order_id', ids.slice(offset, offset + 100));
+    if (linesError) throw new Error(linesError.message);
+    lines.push(...((data ?? []) as OrderedLine[]));
+  }
+  return lines;
+}
+
+/** Product family of each ordered listing (old listings included), for ranking by family. */
+async function familyKeysFor(productIds: string[], known: Map<string, string>) {
+  const keys = new Map(known);
+  const unknown = [...new Set(productIds.filter((id) => !keys.has(id)))];
+  for (let offset = 0; offset < unknown.length; offset += 100) {
+    const { data: listings } = await db.from('products').select('id, catalog_product_id').in('id', unknown.slice(offset, offset + 100));
+    const catalogIds = [...new Set((listings ?? []).map((row) => row.catalog_product_id).filter((id): id is string => typeof id === 'string'))];
+    const { data: catalog } = catalogIds.length ? await db.from('catalog_products').select('id, family_id').in('id', catalogIds) : { data: [] };
+    const familyOf = new Map((catalog ?? []).map((row) => [row.id as string, row.family_id as string | null]));
+    for (const row of listings ?? []) {
+      const family = row.catalog_product_id ? familyOf.get(row.catalog_product_id) : null;
+      keys.set(row.id as string, family ?? `id:${row.id}`);
+    }
+  }
+  return (productId: string) => keys.get(productId) ?? null;
+}
+
+/**
+ * The Highlights page: Recommended and Special for you (staff picks), Combos, Trending (what
+ * people order most), Picked for you (from the shopper's own orders) and Budget basics
+ * (Essential packaging and Grade C first).
+ */
+app.get('/highlights', async (req, res) => {
+  const lat = Number(req.query.lat);
+  const lng = Number(req.query.lng);
+  const location = req.query.lat !== undefined && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+  const [selection, userId, picks, combos] = await Promise.all([
+    loadStorefrontSelection(location),
+    optionalUserId(req),
+    db.from('highlight_picks').select('section, match').eq('active', true).order('position').order('created_at'),
+    db.from('highlight_combos').select('id, name, description, items').eq('active', true).order('position').order('created_at'),
+  ]);
+  if ('error' in selection) return res.status(500).json({ error: selection.error });
+  if (picks.error) console.error('Could not load highlight picks:', picks.error.message);
+  if (combos.error) console.error('Could not load highlight combos:', combos.error.message);
+  const { selectedProducts, catalogById, families } = selection;
+  const familyById = new Map(families.map((family) => [family.id, family]));
+  const rates = await loadPackageRates();
+  const byId = new Map(selectedProducts.map((entry) => [entry.product.id, entry]));
+  const listings: HighlightListing[] = selectedProducts.map(({ product }) => {
+    const row = product.catalog_product_id ? catalogById.get(product.catalog_product_id) : undefined;
+    const family = row?.family_id ? familyById.get(row.family_id) : undefined;
+    return {
+      id: product.id,
+      name: englishName(product.name),
+      familyId: family?.id ?? null,
+      familyName: family?.name ?? null,
+      category: typeof product.category === 'string' ? product.category : '',
+      unit: String(product.unit ?? ''),
+      price: Number(product.retail_price),
+      stock: Number(product.stock),
+      grade: (row?.grade as HighlightListing['grade']) ?? null,
+      tier: (row?.tier as HighlightListing['tier']) ?? null,
+      harvestedAt: typeof product.harvested_at === 'string' ? product.harvested_at : null,
+    };
+  });
+  const item = (listing: HighlightListing) => {
+    const { product, distance } = byId.get(listing.id)!;
+    const row = product.catalog_product_id ? catalogById.get(product.catalog_product_id) : undefined;
+    return storefrontItem(product, distance, publicVariant(row, row?.family_id ? familyById.get(row.family_id) : null), rates);
+  };
+  const matches = (section: string) => (picks.data ?? []).filter((pick) => pick.section === section).map((pick) => String(pick.match));
+  const recommended = resolvePicks(matches('recommended'), listings);
+  const special = resolvePicks(matches('special'), listings);
+  const best = bestByGroup(listings);
+  const known = new Map(listings.map((listing) => [listing.id, groupKey(listing)]));
+
+  let trending: HighlightListing[] = [];
+  let picked: HighlightListing[] = [];
+  try {
+    const lines = await recentOrderLines(90);
+    const keyOf = await familyKeysFor(lines.map((line) => line.product_id), known);
+    trending = rankByOrders(lines, keyOf).flatMap((key) => best.get(key) ?? []).slice(0, 16);
+    if (userId) {
+      const mine = await recentOrderLines(365, userId);
+      const myKeyOf = await familyKeysFor(mine.map((line) => line.product_id), known);
+      const again = rankByOrders(mine, myKeyOf).flatMap((key) => best.get(key) ?? []);
+      const categories = new Set(again.map((listing) => listing.category));
+      picked = topUp(again, trending.filter((listing) => categories.has(listing.category)), 16);
+    }
+  } catch (error) {
+    console.error('Could not rank highlights by orders:', error instanceof Error ? error.message : error);
+  }
+  trending = topUp(trending, recommended, 12);
+  // Without order history: the freshest harvests, then the specials.
+  if (!picked.length) {
+    const freshest = [...best.values()].sort((a, b) => Date.parse(b.harvestedAt ?? '') - Date.parse(a.harvestedAt ?? '') || a.price - b.price);
+    picked = topUp(freshest.slice(0, 8), special, 12);
+  }
+
+  const sections = [
+    { id: 'recommended', title: 'Recommended', subtitle: 'Kitchen staples at fair prices', listings: recommended },
+    { id: 'special', title: 'Special for you', subtitle: 'Fresh and a little different', listings: special },
+    { id: 'trending', title: 'Trending', subtitle: 'What people order most', listings: trending },
+    { id: 'picked', title: 'Picked for you', subtitle: userId ? 'Based on your orders' : 'Freshest today', listings: picked },
+    { id: 'budget', title: 'Budget basics', subtitle: 'Essential packaging and Grade C first', listings: budgetBasics(listings, matches('recommended')) },
+  ];
+  // Every option of each family shown, so a card can switch between them like on the Market.
+  const shownFamilies = new Set(sections.flatMap((section) => section.listings.flatMap((listing) => listing.familyId ?? [])));
+  const drawers: Record<string, ReturnType<typeof item>[]> = {};
+  for (const listing of listings) {
+    if (!listing.familyId || !shownFamilies.has(listing.familyId)) continue;
+    (drawers[listing.familyId] ??= []).push(item(listing));
+  }
+  for (const key of Object.keys(drawers)) if (drawers[key].length < 2) delete drawers[key];
+
+  res.setHeader('Cache-Control', userId ? 'private, no-store' : 'public, max-age=60');
+  res.json({
+    drawers,
+    sections: sections.map(({ listings: shown, ...section }) => ({ ...section, items: shown.map(item) })),
+    combos: (combos.data ?? []).flatMap((combo) => {
+      const built = buildCombo(comboItems(combo.items), listings);
+      return built ? [{
+        id: combo.id,
+        name: combo.name,
+        description: combo.description ?? null,
+        total: built.total,
+        lines: built.lines.map((line) => ({ qty: line.qty, total: line.total, product: item(line.listing) })),
+      }] : [];
+    }),
+  });
+});
+
+const highlightMatch = z.string().trim().min(1).max(80);
+const comboInput = z.object({
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(200).nullable().default(null),
+  items: z.array(z.object({ match: highlightMatch, qty: z.number().positive().max(1000) })).min(2).max(20),
+  position: z.number().int().min(0).max(1000).default(0),
+  active: z.boolean().default(true),
+});
+
+app.get('/admin/highlights', requirePerm('catalog.manage'), async (_req: AuthedRequest, res: Response) => {
+  const [picks, combos] = await Promise.all([
+    db.from('highlight_picks').select('id, section, match, position, active').order('section').order('position'),
+    db.from('highlight_combos').select('id, name, description, items, position, active').order('position').order('created_at'),
+  ]);
+  if (picks.error || combos.error) return res.status(500).json({ error: 'Could not load highlights.' });
+  res.json({ picks: picks.data ?? [], combos: combos.data ?? [] });
+});
+
+/** Sets the products of a section, in order. Products taken off are switched off, not deleted. */
+app.put('/admin/highlights/picks/:section', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const section = z.enum(['recommended', 'special']).safeParse(req.params.section);
+  const body = z.object({ matches: z.array(highlightMatch).max(40) }).safeParse(req.body);
+  if (!section.success || !body.success) return res.status(400).json({ error: 'Choose up to 40 products.' });
+  const seen = new Set<string>();
+  const matches = body.data.matches.filter((match) => !seen.has(match.toLowerCase()) && seen.add(match.toLowerCase()));
+  const now = new Date().toISOString();
+  const { data: existing, error: loadError } = await db.from('highlight_picks').select('id, match').eq('section', section.data);
+  if (loadError) return res.status(500).json({ error: 'Could not save highlights.' });
+  const kept = new Set(matches.map((match) => match.toLowerCase()));
+  const off = (existing ?? []).filter((row) => !kept.has(String(row.match).toLowerCase())).map((row) => row.id as string);
+  const rows = matches.map((match, index) => {
+    const current = (existing ?? []).find((row) => String(row.match).toLowerCase() === match.toLowerCase());
+    return { ...(current ? { id: current.id } : {}), section: section.data, match: current?.match ?? match, position: index + 1, active: true, updated_at: now };
+  });
+  const [saved, hidden] = await Promise.all([
+    rows.length ? db.from('highlight_picks').upsert(rows) : Promise.resolve({ error: null }),
+    off.length ? db.from('highlight_picks').update({ active: false, updated_at: now }).in('id', off) : Promise.resolve({ error: null }),
+  ]);
+  if (saved.error || hidden.error) return res.status(500).json({ error: 'Could not save highlights.' });
+  res.json({ saved: true });
+});
+
+app.post('/admin/highlights/combos', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const parsed = comboInput.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'A combo needs a name and at least two products.' });
+  const { data, error } = await db.from('highlight_combos').insert(parsed.data).select('id').single();
+  if (error) return res.status(500).json({ error: 'Could not save the combo.' });
+  res.status(201).json(data);
+});
+
+app.patch('/admin/highlights/combos/:id', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  const parsed = comboInput.partial().safeParse(req.body);
+  if (!id.success || !parsed.success) return res.status(400).json({ error: 'A combo needs a name and at least two products.' });
+  const { data, error } = await db.from('highlight_combos').update({ ...parsed.data, updated_at: new Date().toISOString() }).eq('id', id.data).select('id').maybeSingle();
+  if (error) return res.status(500).json({ error: 'Could not save the combo.' });
+  if (!data) return res.status(404).json({ error: 'Combo not found.' });
+  res.json(data);
 });
 
 /** One storefront listing as shoppers see it (no farm or confidential price fields). */
@@ -2820,6 +3047,19 @@ app.get('/api/v1/payments/pesapal-ipn', async (req, res) => {
   if (!orderTrackingId) return res.status(400).json({ error: 'Missing Pesapal order tracking ID.' });
 
   if (!paymentGateway.get('pesapal')) return res.status(404).json(acknowledge(500));
+
+  // Pro passes are their own payments.
+  if (PRO_REF.test(merchantReference)) {
+    try {
+      const { data: pro } = await db.from('subscription_payments').select('gateway_transaction_id').eq('transaction_ref', merchantReference).maybeSingle();
+      if (!pro || pro.gateway_transaction_id !== orderTrackingId) return res.status(409).json(acknowledge(500));
+      await settleProPayment(db, paymentGateway.get('pesapal'), merchantReference);
+      return res.status(200).json(acknowledge(200));
+    } catch (error) {
+      console.error('Pesapal IPN for Pro failed:', error instanceof Error ? error.message : error);
+      return res.status(503).json(acknowledge(500));
+    }
+  }
 
   const { data: payment, error: lookupError } = await db
     .from('checkout_payments')

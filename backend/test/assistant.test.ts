@@ -387,7 +387,7 @@ test('standard model (Gemini): runs tools, keeps signatures, strips the language
     const status = await (await fetch(`${base}/assistant/status`)).json();
     assert.equal(status.available, true);
     assert.equal(status.default_tier, 'standard');
-    assert.deepEqual(status.tiers.map((tier: any) => [tier.id, tier.available, tier.coming_soon ?? false]), [['standard', true, false], ['pro', false, true]]);
+    assert.deepEqual(status.tiers.map((tier: any) => [tier.id, tier.available]), [['standard', true], ['pro', false]]);
 
     const result = await turn(base, { text: 'Nataka nyanya' });
     const reply = result.events.filter((event) => event.event === 'text').map((event) => event.data.delta).join('');
@@ -404,16 +404,40 @@ test('standard model (Gemini): runs tools, keeps signatures, strips the language
   });
 });
 
-test('Pro is coming soon: requests for it are refused and Claude is never called', async () => {
+test('Pro is for members: without a pass Pro is refused and Claude is never called', async () => {
   const { db } = fakeDb();
   const seen: Record<string, unknown>[] = [];
   const client = scriptedClient([() => [text('should not run')]], seen);
-  await serve(createAssistantRouter({ db, requireUser: asUser('g2'), client, model: 'm', proEnabled: false, standard: null, shopApi: () => shopApi }), async (base) => {
-    assert.equal((await (await fetch(`${base}/assistant/status`)).json()).available, false);
+  const claimed: boolean[] = [];
+  const access = { proUntil: async () => null, claim: async (_user: string, voice: boolean) => { claimed.push(voice); return { allowed: true, messages: 1, voice: 0 }; } };
+  await serve(createAssistantRouter({ db, requireUser: asUser('g2'), client, model: 'm', standard: null, access, shopApi: () => shopApi }), async (base) => {
     const response = await fetch(`${base}/assistant/turn`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'hi', tier: 'pro' }) });
-    assert.equal(response.status, 403);
-    assert.equal((await response.json()).code, 'pro_coming_soon');
+    assert.equal(response.status, 402);
+    assert.equal((await response.json()).code, 'pro_required');
     assert.equal(seen.length, 0);
+    assert.deepEqual(claimed, [], 'a refused message is not counted');
+  });
+});
+
+test('Pro members use Pro; Standard stops at the daily limit', async () => {
+  const { db } = fakeDb();
+  const seen: Record<string, unknown>[] = [];
+  const client = scriptedClient([() => [text('Karibu')]], seen);
+  const calls: [boolean, boolean][] = [];
+  const pro = { proUntil: async () => '2099-01-01T00:00:00Z', claim: async (_user: string, voice: boolean, isPro: boolean) => { calls.push([voice, isPro]); return { allowed: true, messages: 99, voice: 0 }; } };
+  await serve(createAssistantRouter({ db, requireUser: asUser('p1'), client, model: 'm', standard: null, access: pro, shopApi: () => shopApi }), async (base) => {
+    const result = await turn(base, { text: 'hi', tier: 'pro', voice: true });
+    assert.ok(result.events.some((event) => event.event === 'text'));
+    assert.deepEqual(calls, [[true, true]]);
+  });
+  const fetchImpl = geminiFetch([[geminiText('never', 'STOP')]], []);
+  const full = { proUntil: async () => null, claim: async () => ({ allowed: false, messages: 30, voice: 0 }) };
+  await serve(createAssistantRouter({ db, requireUser: asUser('s1'), client: null, model: 'm', standard: { apiKey: 'k', model: 'g', fetchImpl: fetchImpl as any }, access: full, shopApi: () => shopApi }), async (base) => {
+    const response = await fetch(`${base}/assistant/turn`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'hi' }) });
+    assert.equal(response.status, 429);
+    const body = await response.json();
+    assert.equal(body.code, 'daily_limit');
+    assert.match(body.error, /Pro/);
   });
 });
 

@@ -156,7 +156,7 @@ export default function CheckoutPage() {
   const paymentMethod: 'cash_on_delivery' | 'online' = !selectedPay || selectedPay.kind === 'cash' ? 'cash_on_delivery' : 'online';
   const selectedProviderId: PaymentProviderOption['id'] | undefined = selectedPay && selectedPay.kind !== 'cash' ? selectedPay.providerId : undefined;
   const providerNeedsPhone = selectedPay?.kind === 'mobile_hosted';
-  // A guide price per line; lines worth less than TZS 1,000 stay in the basket but are left out of the order.
+  // A guide price per line; lines worth less than TZS 500 stay in the basket but are left out of the order.
   const estimateOf = useCallback((line: (typeof lines)[number]) => {
     const base = volumePrice(line.product, line.qty, preferredMode);
     return base === null ? null : Math.round(packagedPrice(line.product, base, line.pkg ?? 'essential') * line.qty);
@@ -499,7 +499,7 @@ export default function CheckoutPage() {
           {deliveryWindow === 'custom' && (
             <fieldset className="space-y-2 rounded-xl border-2 p-3" style={{ borderColor: DELIVERY_LOOK.custom.color, background: DELIVERY_LOOK.custom.soft }}>
               <legend className="px-1 text-sm font-extrabold" style={{ color: DELIVERY_LOOK.custom.ink }}>Your delivery time</legend>
-              <p className="text-xs text-ink-soft">Any half hour from 07:00 to 19:00, at least two hours from now. Priced below emergency delivery.</p>
+              <p className="text-xs text-ink-soft">Any half hour from 07:00 to 19:00.</p>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block text-xs font-bold">Day
                   <select value={activeCustomDay?.key ?? ''} onChange={(event) => { setCustomDay(event.target.value); setRequestedAt(''); }} className="mt-1 w-full rounded-xl border border-line bg-white px-2 py-2 text-sm">
@@ -519,7 +519,7 @@ export default function CheckoutPage() {
           {deliveryWindow === 'emergency' && (
             <fieldset className="space-y-3 rounded-xl border-2 p-3 text-sm text-ink" style={{ borderColor: DELIVERY_LOOK.emergency.color, background: DELIVERY_LOOK.emergency.soft }}>
               <legend className="px-1 text-sm font-extrabold" style={{ color: DELIVERY_LOOK.emergency.ink }}>Emergency delivery, 24 hours</legend>
-              <p>A dedicated rider leaves as soon as your order is packed, at any hour, and handles it with extra care. It is our dearest delivery: the charge depends on distance and how much you order{quote ? <>: <strong>{formatTZS(quote.delivery_fee)}</strong> for this basket.</> : '. It shows below once your basket is priced.'}</p>
+              <p>A dedicated rider, any hour{quote ? <>: <strong>{formatTZS(quote.delivery_fee)}</strong></> : ''}.</p>
               <div>
                 <p className="text-xs font-bold">Time <span className="font-normal text-ink-mute">(optional)</span></p>
                 <div className="mt-1 grid grid-cols-2 gap-2">

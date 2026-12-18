@@ -52,7 +52,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (found) return prev.map((l) => (l.product.id === product.id
         ? withPackage({ ...l, qty: Math.min(product.stock, 10000, l.qty + qty) }, pkg)
         : l));
-      // The first add starts at an amount worth TZS 1,000, and at any minimum order.
+      // The first add starts at an amount worth TZS 500, and at any minimum order.
       return [...prev, withPackage({ product, qty: Math.min(product.stock, 10000, Math.max(qty, minimumQty(product), smallestWorthwhile(product))) }, pkg)];
     });
   }, []);

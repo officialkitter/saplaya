@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Ear, EarOff, Mail, Mic, Phone, SendHorizontal, ShoppingBasket, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, Crown, Ear, EarOff, Mail, Mic, Phone, ShoppingBasket, Sparkles, SquarePen, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useStorefrontCart } from '@/lib/cart';
@@ -25,9 +25,20 @@ type Entry =
   | { id: number; kind: 'assistant'; text: string }
   | { id: number; kind: 'confirm'; card: ConfirmCard }
   | { id: number; kind: 'handoff'; handoff: Handoff }
-  | { id: number; kind: 'error'; text: string };
+  | { id: number; kind: 'error'; text: string }
+  | { id: number; kind: 'upgrade'; text: string };
 
-type Tier = { id: 'standard' | 'pro'; name: string; available: boolean; coming_soon?: boolean };
+type Tier = { id: 'standard' | 'pro'; name: string; available: boolean };
+/** The shopper's assistant plan from GET /me/pro. */
+type Plan = {
+  plan: 'standard' | 'pro';
+  pro_until: string | null;
+  price_tzs: number;
+  days: number;
+  can_buy: boolean;
+  limits: { messages: number; voice: number } | null;
+  used: { messages: number; voice: number };
+};
 type NewEntry = Entry extends infer E ? (E extends unknown ? Omit<E, 'id'> : never) : never;
 
 /** The assistant's everyday name. The product is Saplaya Intelligence; people simply call it Saplaya. */
@@ -35,7 +46,8 @@ const NAME = 'Saplaya';
 const HIDDEN_PREFIXES = ['/admin', '/staff', '/login', '/auth', '/checkout', '/farmers', '/for-farmers', '/401', '/403', '/server-error'];
 const SESSION_KEY = 'saplaya.assistant.session';
 const PREFS_KEY = 'saplaya.assistant.prefs';
-const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'Which fruits are rich in vitamin C?', 'What can I cook with beans?'];
+const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'Which fruits are rich in vitamin C?', 'What can I cook with beans?', 'Build me a basket for TZS 10,000'];
+const PRO_FEATURES = ['Unlimited chats and voice', 'Smarter, more detailed answers', 'Hands-free: say “Saplaya” to start'];
 
 /** "Saplaya", "hey Saplaya" or "supplier", allowing for the usual mis-hearings. */
 const WAKE_WORD = /(?:^|[\s,.!?])(?:(?:hey|hi|ok|okay|hello|habari|hujambo)\s+)?(?:sap+\s?l[a-z]*|sup+l(?:ier|yer|ya|aya)s?)(?=$|[\s,.!?])[\s,.!?]*/i;
@@ -122,7 +134,13 @@ export function AssistantWidget() {
   const [available, setAvailable] = useState(false);
   const [tiers, setTiers] = useState<Tier[]>([]);
   const [tier, setTier] = useState<Tier['id']>('standard');
-  const [tierNote, setTierNote] = useState(false);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [payPhone, setPayPhone] = useState('');
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
+  const [proNotice, setProNotice] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [memory, setMemory] = useState(false);
   const [speak, setSpeak] = useState(true);
@@ -155,8 +173,17 @@ export function AssistantWidget() {
       if (!live) return;
       setAvailable(body?.available === true);
       if (Array.isArray(body?.tiers)) setTiers(body.tiers);
-      if (body?.default_tier === 'pro' || body?.default_tier === 'standard') setTier(body.default_tier);
     }).catch(() => {});
+    // Back from paying for Pro: say how it went and open Saplaya.
+    const params = new URLSearchParams(window.location.search);
+    const pro = params.get('pro');
+    if (pro) {
+      setProNotice(pro === 'active' ? 'Pro is on. Enjoy unlimited chats and voice.' : pro === 'failed' ? 'The payment did not go through. You have not been charged for Pro.' : 'We are confirming your payment. Pro switches on as soon as it is confirmed.');
+      setOpen(true);
+      params.delete('pro');
+      const query = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    }
     try {
       const prefs = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}');
       if (prefs.memory === true) setMemory(true);
@@ -170,6 +197,22 @@ export function AssistantWidget() {
     if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
     return () => { live = false; document.removeEventListener('visibilitychange', onVisibility); };
   }, []);
+
+  const loadPlan = useCallback(async () => {
+    const url = apiUrl();
+    if (!url) return;
+    try {
+      const token = await getCheckoutToken();
+      const response = await fetch(`${url}/me/pro`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+      if (!response.ok) return;
+      const body = (await response.json()) as Plan;
+      setPlan(body);
+      // Pro members start on Pro; everyone else stays on the everyday model.
+      setTier(body.plan === 'pro' ? 'pro' : 'standard');
+    } catch { /* the plan card is optional */ }
+  }, []);
+  useEffect(() => { if (open) void loadPlan(); }, [loadPlan, open, session.status]);
+  useEffect(() => { if (session.profile?.phone && !payPhone) setPayPhone(session.profile.phone); }, [payPhone, session.profile?.phone]);
 
   const savePrefs = useCallback(() => {
     try {
@@ -277,13 +320,18 @@ export function AssistantWidget() {
           place: market.placeName ? [market.placeName, market.countryName].filter(Boolean).join(', ').slice(0, 160) : undefined,
           time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || undefined,
           memory,
-          ...(tiers.length ? { tier } : {}),
+          ...(tiers.length ? { tier: plan?.plan === 'pro' ? tier : 'standard' } : {}),
+          voice: viaVoice,
           session_id: window.sessionStorage.getItem(SESSION_KEY) ?? undefined,
           basket: cart.lines.map((line) => ({ product_id: line.product.id, qty: line.qty, ...(line.pkg ? { pkg: line.pkg } : {}), name: labeledName(line.product), unit: line.product.unit })),
         }),
       });
       if (!response.ok || !response.body) {
         const body = await response.json().catch(() => null);
+        if (body?.code === 'daily_limit' || body?.code === 'pro_required') {
+          push({ kind: 'upgrade', text: String(body.error) });
+          return;
+        }
         throw new Error(body?.error ?? `${NAME} is not available right now.`);
       }
       const reader = response.body.getReader();
@@ -319,6 +367,7 @@ export function AssistantWidget() {
         }
       }
       if (speechBuffer.trim()) say(speechBuffer.trim());
+      setPlan((current) => (current && current.plan === 'standard' ? { ...current, used: { messages: current.used.messages + 1, voice: current.used.voice + (viaVoice ? 1 : 0) } } : current));
       // Like a conversation: when Saplaya asks a question by voice, listen for the answer.
       followUpRef.current = viaVoice && /[?？]\s*$/.test(replyText.trim());
     } catch (error) {
@@ -329,7 +378,7 @@ export function AssistantWidget() {
         setBusy(false);
       }
     }
-  }, [applyAction, cart.lines, market.countryName, market.placeName, memory, push, savePrefs, say, stopSpeaking, tier, tiers.length]);
+  }, [applyAction, cart.lines, market.countryName, market.placeName, memory, plan?.plan, push, savePrefs, say, stopSpeaking, tier, tiers.length]);
 
   const stopWake = useCallback(() => {
     wakeWantedRef.current = false;
@@ -402,7 +451,8 @@ export function AssistantWidget() {
   }, [send, startListening]);
 
   // Hands-free: listen for "Saplaya" (or "supplier") while the page is open and Saplaya is idle.
-  const wakeActive = handsFree && canListen && available && !hidden && visible && !listening && !busy && !speaking && !micBlocked;
+  const isPro = plan?.plan === 'pro';
+  const wakeActive = isPro && handsFree && canListen && available && !hidden && visible && !listening && !busy && !speaking && !micBlocked;
   useEffect(() => {
     if (!wakeActive) {
       stopWake();
@@ -465,6 +515,39 @@ export function AssistantWidget() {
     stopSpeaking();
   }, [stopSpeaking]);
 
+  const newChat = useCallback(() => {
+    abortRef.current?.abort();
+    stopSpeaking();
+    window.sessionStorage.removeItem(SESSION_KEY);
+    setEntries([]);
+    setUpgradeOpen(false);
+  }, [stopSpeaking]);
+
+  const buyPro = useCallback(async () => {
+    setPayError('');
+    const digits = payPhone.replace(/[^\d+]/g, '');
+    const phone = digits.startsWith('+') ? digits : digits.startsWith('0') ? `+255${digits.slice(1)}` : `+255${digits}`;
+    if (!/^\+[1-9]\d{8,14}$/.test(phone)) {
+      setPayError('Enter your mobile money number, for example 0712 345 678.');
+      return;
+    }
+    setPaying(true);
+    try {
+      const token = await getCheckoutToken();
+      const response = await fetch(`${apiUrl()}/me/pro/checkout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, name: session.profile?.full_name || undefined }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok || typeof body?.redirect_url !== 'string') throw new Error(body?.error ?? 'Could not open the payment page. Please try again.');
+      window.location.assign(body.redirect_url);
+    } catch (error) {
+      setPayError(error instanceof Error ? error.message : 'Could not open the payment page. Please try again.');
+      setPaying(false);
+    }
+  }, [payPhone, session.profile?.full_name]);
+
   const forgetEverything = useCallback(async () => {
     try {
       const token = await getCheckoutToken();
@@ -485,7 +568,33 @@ export function AssistantWidget() {
     event.preventDefault();
     void send(draft);
   };
-  const iconButton = 'grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-sun-soft hover:text-ink';
+  const close = () => { setOpen(false); setMenuOpen(false); stopSpeaking(); commandRef.current?.abort(); };
+  const iconButton = 'grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-milk hover:text-ink';
+  const proReady = tiers.some((option) => option.id === 'pro' && option.available);
+  const messagesLeft = plan?.limits ? Math.max(0, plan.limits.messages - plan.used.messages) : null;
+  const signedIn = session.status === 'signed_in';
+
+  const upgradePanel = (
+    <div className="rounded-3xl border border-sun bg-gradient-to-b from-sun-soft to-white p-4">
+      <p className="flex items-center gap-2 font-display text-base font-extrabold text-ink"><Crown size={18} aria-hidden className="text-sun-deep" /> Saplaya Pro</p>
+      <ul className="mt-2 space-y-1 text-[13px] text-ink">
+        {PRO_FEATURES.map((feature) => <li key={feature} className="flex gap-2"><Check size={15} aria-hidden className="mt-0.5 shrink-0 text-leaf" />{feature}</li>)}
+      </ul>
+      {plan && <p className="mt-3 text-sm text-ink-soft"><strong className="text-lg text-ink">{formatTZS(plan.price_tzs)}</strong> for {plan.days} days. It does not renew by itself.</p>}
+      {!signedIn ? (
+        <button type="button" onClick={() => session.openAuth('Log in to get Saplaya Pro.')} className="mt-3 w-full rounded-full bg-leaf px-4 py-2.5 text-sm font-extrabold text-white hover:bg-leaf-deep">Log in to get Pro</button>
+      ) : plan?.can_buy === false || !proReady ? (
+        <p className="mt-3 text-sm font-semibold text-ink-soft">Pro is not available right now. Please try again later.</p>
+      ) : (
+        <form className="mt-3 space-y-2" onSubmit={(event) => { event.preventDefault(); void buyPro(); }}>
+          <label className="block text-xs font-bold text-ink" htmlFor="pro-phone">Mobile money number</label>
+          <input id="pro-phone" type="tel" inputMode="tel" autoComplete="tel" value={payPhone} onChange={(event) => setPayPhone(event.target.value)} placeholder="0712 345 678" className="h-11 w-full rounded-2xl border border-line bg-white px-3 text-[16px] outline-none focus:border-leaf" />
+          {payError && <p role="alert" className="text-xs font-semibold text-red-700">{payError}</p>}
+          <button type="submit" disabled={paying} className="w-full rounded-full bg-leaf px-4 py-2.5 text-sm font-extrabold text-white hover:bg-leaf-deep disabled:opacity-60">{paying ? 'Opening payment…' : 'Pay with mobile money or card'}</button>
+        </form>
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -495,15 +604,20 @@ export function AssistantWidget() {
             key="assistant-panel"
             role="dialog"
             aria-label={NAME}
-            initial={{ opacity: 0, y: 16, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.98 }}
-            className="fixed bottom-[calc(9rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 flex max-h-[min(38rem,calc(100dvh-11rem))] flex-col overflow-hidden rounded-3xl border border-sun/60 bg-white shadow-[0_24px_60px_-20px_rgba(20,40,20,0.45)] sm:left-6 sm:right-auto sm:w-[24rem] lg:bottom-28"
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 24 }}
+            transition={{ duration: 0.22, ease: 'easeOut' }}
+            className="fixed inset-0 z-50 flex flex-col bg-white sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[min(44rem,calc(100dvh-3rem))] sm:w-[27rem] sm:overflow-hidden sm:rounded-3xl sm:border sm:border-line sm:shadow-[0_30px_80px_-24px_rgba(20,40,20,0.45)]"
           >
-            <header className="flex items-center gap-1 px-3 pb-2 pt-3 sm:px-4">
-              <IntelligenceMark size={34} active={listening || speaking} />
-              <h2 className="ml-1.5 min-w-0 flex-1 truncate font-display text-sm font-extrabold tracking-tight sm:text-[15px]">{NAME}</h2>
-              {canListen && (
+            <header className="flex items-center gap-1 border-b border-line px-3 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+              <IntelligenceMark size={30} active={listening || speaking} />
+              <h2 className="ml-1.5 flex min-w-0 flex-1 items-center gap-1.5 truncate font-display text-[15px] font-extrabold tracking-tight">
+                {NAME}
+                {isPro && <span className="rounded-full bg-leaf-deep px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-sun">Pro</span>}
+              </h2>
+              <button type="button" onClick={newChat} aria-label="New chat" title="New chat" className={iconButton}><SquarePen size={17} aria-hidden /></button>
+              {canListen && isPro && (
                 <button
                   type="button"
                   onClick={() => { setMicBlocked(false); setHandsFree((value) => !value); }}
@@ -518,150 +632,199 @@ export function AssistantWidget() {
               <button type="button" onClick={() => { setSpeak((value) => !value); stopSpeaking(); }} aria-label={speak ? 'Mute voice' : 'Turn voice on'} title={speak ? 'Mute voice' : 'Voice off'} className={iconButton}>
                 {speak ? <Volume2 size={17} aria-hidden /> : <VolumeX size={17} aria-hidden />}
               </button>
-              <button type="button" onClick={() => { setOpen(false); stopSpeaking(); commandRef.current?.abort(); }} aria-label={`Close ${NAME}`} className={iconButton}>
-                <X size={17} aria-hidden />
-              </button>
+              <button type="button" onClick={close} aria-label={`Close ${NAME}`} className={iconButton}><X size={18} aria-hidden /></button>
             </header>
-            {tiers.length > 1 && (
-              <div className="flex gap-1.5 px-4 pb-1.5" role="radiogroup" aria-label="Model">
-                {tiers.map((option) => (
-                  <button
-                    key={option.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={tier === option.id}
-                    aria-disabled={!option.available}
-                    onClick={() => { if (option.available) { setTier(option.id); setTierNote(false); } else setTierNote(true); }}
-                    className={cn(
-                      'inline-flex min-h-8 items-center rounded-full px-3.5 text-[11px] font-extrabold transition',
-                      option.id === 'pro'
-                        ? cn('bg-leaf-deep font-display uppercase tracking-[0.22em] text-sun ring-1 ring-sun/70 hover:ring-sun', tier === 'pro' && 'ring-2')
-                        : tier === option.id ? 'border border-leaf bg-leaf text-white' : 'border border-line text-ink-soft hover:border-sun',
-                    )}
-                  >
-                    {option.id === 'pro' ? 'Pro' : 'Standard'}
-                  </button>
-                ))}
-              </div>
-            )}
-            {tierNote && <p role="status" className="px-4 pb-1 text-[11px] font-semibold tracking-wide text-ink-soft">Pro is coming soon.</p>}
-            {handsFree && <p className="px-4 pb-1 text-[11px] font-semibold text-ink-mute">{micBlocked ? 'Allow the microphone to use hands-free.' : 'Say “Saplaya” to talk, while this page is open.'}</p>}
+            {isPro && handsFree && micBlocked && <p className="bg-sun-soft px-4 py-1.5 text-[11px] font-semibold text-ink">Allow the microphone to use hands-free.</p>}
 
-            <div ref={scrollRef} className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3 text-sm" aria-live="polite">
-              {entries.length === 0 && !listening && (
-                <div className="flex flex-col items-center py-4 text-center">
-                  <IntelligenceMark size={60} />
-                  <p className="mt-3 font-display text-lg font-extrabold text-ink">How can I help?</p>
-                  <div className="mt-4 flex w-full flex-col gap-2">
-                    {SUGGESTIONS.map((suggestion) => (
-                      <button key={suggestion} type="button" onClick={() => void send(suggestion)} className="rounded-2xl border border-line px-3 py-2.5 text-left text-[13px] font-semibold text-ink-soft transition hover:border-sun hover:bg-sun-soft hover:text-ink">
-                        {suggestion}
-                      </button>
-                    ))}
+            <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 text-[15px]" aria-live="polite">
+              <div className="mx-auto flex max-w-2xl flex-col gap-4">
+                {proNotice && (
+                  <p role="status" className="flex items-start gap-2 rounded-2xl bg-leaf-soft px-3.5 py-2.5 text-sm font-semibold text-leaf-deep">
+                    <Crown size={16} aria-hidden className="mt-0.5 shrink-0" /><span className="flex-1">{proNotice}</span>
+                    <button type="button" onClick={() => setProNotice(null)} aria-label="Dismiss" className="shrink-0"><X size={14} aria-hidden /></button>
+                  </p>
+                )}
+                {upgradeOpen && upgradePanel}
+                {entries.length === 0 && !listening && !upgradeOpen && (
+                  <div className="flex flex-col items-center pt-[12vh] text-center sm:pt-10">
+                    <IntelligenceMark size={56} />
+                    <p className="mt-4 font-display text-2xl font-extrabold text-ink">What can I help with?</p>
+                    <div className="mt-6 grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+                      {SUGGESTIONS.map((suggestion) => (
+                        <button key={suggestion} type="button" onClick={() => void send(suggestion)} className="rounded-2xl border border-line px-3.5 py-3 text-left text-[13px] font-semibold text-ink-soft transition hover:border-leaf/40 hover:bg-milk hover:text-ink">
+                          {suggestion}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
-              {entries.map((entry) => {
-                if (entry.kind === 'user') return <p key={entry.id} className="ml-10 rounded-2xl rounded-br-md bg-leaf px-3.5 py-2 text-white">{entry.text}</p>;
-                if (entry.kind === 'assistant') return <p key={entry.id} className="mr-6 whitespace-pre-line rounded-2xl rounded-bl-md bg-sun-soft px-3.5 py-2 leading-relaxed text-ink">{entry.text}</p>;
-                if (entry.kind === 'error') return <p key={entry.id} role="alert" className="rounded-2xl bg-red-50 px-3.5 py-2 text-red-700">{entry.text}</p>;
-                if (entry.kind === 'handoff') {
+                )}
+                {entries.map((entry) => {
+                  if (entry.kind === 'user') return <p key={entry.id} className="ml-auto max-w-[85%] whitespace-pre-line rounded-3xl bg-milk px-4 py-2.5 text-ink ring-1 ring-line">{entry.text}</p>;
+                  if (entry.kind === 'assistant') {
+                    return (
+                      <div key={entry.id} className="flex gap-3">
+                        <IntelligenceMark size={26} className="mt-0.5 shrink-0" />
+                        <p className="min-w-0 flex-1 whitespace-pre-line leading-relaxed text-ink">{entry.text}</p>
+                      </div>
+                    );
+                  }
+                  if (entry.kind === 'error') return <p key={entry.id} role="alert" className="rounded-2xl bg-red-50 px-3.5 py-2 text-sm text-red-700">{entry.text}</p>;
+                  if (entry.kind === 'upgrade') {
+                    return (
+                      <div key={entry.id} className="rounded-2xl border border-sun bg-sun-soft px-3.5 py-3 text-sm text-ink">
+                        <p>{entry.text}</p>
+                        <button type="button" onClick={() => setUpgradeOpen(true)} className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-leaf px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-leaf-deep"><Crown size={14} aria-hidden />Get Pro</button>
+                      </div>
+                    );
+                  }
+                  if (entry.kind === 'handoff') {
+                    return (
+                      <div key={entry.id} className="flex flex-wrap gap-2 pl-9">
+                        <a href={`tel:${entry.handoff.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-1.5 rounded-full bg-leaf px-3 py-1.5 text-sm font-bold text-white"><Phone size={14} aria-hidden />{entry.handoff.phone}</a>
+                        <a href={`mailto:${entry.handoff.email}?subject=${encodeURIComponent('Help with my Saplaya order')}&body=${encodeURIComponent(entry.handoff.summary)}`} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-sm font-bold text-ink"><Mail size={14} aria-hidden />{entry.handoff.email}</a>
+                      </div>
+                    );
+                  }
+                  const { card } = entry;
                   return (
-                    <div key={entry.id} className="flex flex-wrap gap-2">
-                      <a href={`tel:${entry.handoff.phone.replace(/\s+/g, '')}`} className="inline-flex items-center gap-1.5 rounded-full bg-leaf px-3 py-1.5 font-bold text-white"><Phone size={14} aria-hidden />{entry.handoff.phone}</a>
-                      <a href={`mailto:${entry.handoff.email}?subject=${encodeURIComponent('Help with my Saplaya order')}&body=${encodeURIComponent(entry.handoff.summary)}`} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 font-bold text-ink"><Mail size={14} aria-hidden />{entry.handoff.email}</a>
+                    <div key={entry.id} className="ml-9 rounded-2xl border border-line bg-white p-3 text-sm shadow-sm">
+                      <ul className="space-y-1">
+                        {card.lines.map((line, index) => (
+                          <li key={index} className="flex justify-between gap-3">
+                            <span className="min-w-0 break-words">{line.qty} {line.unit} {line.name}{line.package && line.package !== 'essential' ? ` (${line.package})` : ''}</span>
+                            <span className="shrink-0 font-semibold tabular-nums">{formatTZS(line.line_total)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <dl className="mt-2 space-y-0.5 border-t border-line pt-2 tabular-nums">
+                        <div className="flex justify-between text-ink-soft"><dt>Items</dt><dd>{formatTZS(card.subtotal)}</dd></div>
+                        <div className="flex justify-between text-ink-soft"><dt>Delivery</dt><dd>{formatTZS(card.delivery_fee)}</dd></div>
+                        <div className="flex justify-between text-base font-extrabold"><dt>Total</dt><dd>{formatTZS(card.amount)}</dd></div>
+                      </dl>
+                      <div className="mt-3 flex gap-2">
+                        <button type="button" disabled={busy} onClick={() => void send('Yes')} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-leaf px-3 py-2 font-bold text-white hover:bg-leaf-deep disabled:opacity-50"><Check size={16} aria-hidden />Continue</button>
+                        <button type="button" disabled={busy} onClick={() => setDraft('Change ')} className="flex-1 rounded-full border border-line px-3 py-2 font-bold">Change</button>
+                      </div>
                     </div>
                   );
-                }
-                const { card } = entry;
-                return (
-                  <div key={entry.id} className="rounded-2xl border border-sun bg-white p-3">
-                    <ul className="space-y-1">
-                      {card.lines.map((line, index) => (
-                        <li key={index} className="flex justify-between gap-3">
-                          <span className="min-w-0 break-words">{line.qty} {line.unit} {line.name}{line.package && line.package !== 'essential' ? ` (${line.package})` : ''}</span>
-                          <span className="shrink-0 font-semibold tabular-nums">{formatTZS(line.line_total)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    <dl className="mt-2 space-y-0.5 border-t border-line pt-2 tabular-nums">
-                      <div className="flex justify-between text-ink-soft"><dt>Items</dt><dd>{formatTZS(card.subtotal)}</dd></div>
-                      <div className="flex justify-between text-ink-soft"><dt>Delivery</dt><dd>{formatTZS(card.delivery_fee)}</dd></div>
-                      <div className="flex justify-between text-base font-extrabold"><dt>Total</dt><dd>{formatTZS(card.amount)}</dd></div>
-                    </dl>
-                    <div className="mt-3 flex gap-2">
-                      <button type="button" disabled={busy} onClick={() => void send('Yes')} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-leaf px-3 py-2 font-bold text-white hover:bg-leaf-deep disabled:opacity-50"><Check size={16} aria-hidden />Continue</button>
-                      <button type="button" disabled={busy} onClick={() => setDraft('Change ')} className="flex-1 rounded-full border border-line px-3 py-2 font-bold">Change</button>
-                    </div>
-                  </div>
-                );
-              })}
-              {(listening || interim) && (
-                <p className="ml-10 flex items-center gap-2 rounded-2xl rounded-br-md border border-dashed border-sun-deep px-3.5 py-2 italic text-ink-soft">
-                  <span aria-hidden className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sun-deep" />{interim || 'Listening…'}
-                </p>
-              )}
-              {busy && (
-                <span aria-label="Thinking" className="flex gap-1 px-1 py-1">
-                  {[0, 1, 2].map((dot) => <span key={dot} className="h-1.5 w-1.5 animate-bounce rounded-full bg-sun-deep" style={{ animationDelay: `${dot * 120}ms` }} />)}
-                </span>
-              )}
+                })}
+                {(listening || interim) && (
+                  <p className="ml-auto flex max-w-[85%] items-center gap-2 rounded-3xl border border-dashed border-sun-deep px-4 py-2.5 italic text-ink-soft">
+                    <span aria-hidden className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sun-deep" />{interim || 'Listening…'}
+                  </p>
+                )}
+                {busy && (
+                  <span aria-label="Thinking" className="flex gap-1 pl-9">
+                    {[0, 1, 2].map((dot) => <span key={dot} className="h-2 w-2 animate-bounce rounded-full bg-leaf/60" style={{ animationDelay: `${dot * 120}ms` }} />)}
+                  </span>
+                )}
+              </div>
             </div>
 
-            {cart.lines.length > 0 && (
-              <p className="flex items-center gap-1.5 truncate border-t border-line px-4 py-2 text-xs text-ink-soft">
-                <ShoppingBasket size={14} aria-hidden className="shrink-0 text-ink" />
-                <span className="truncate">{cart.lines.slice(0, 3).map((line) => `${line.qty} ${line.product.unit} ${labeledName(line.product)}`).join(', ')}{cart.lines.length > 3 ? ` +${cart.lines.length - 3}` : ''}</span>
-                <span className="ml-auto shrink-0 font-bold text-ink">≈ {formatTZS(estimate)}</span>
-              </p>
-            )}
-
-            <form onSubmit={onSubmit} className="flex items-center gap-2 border-t border-line px-3 py-2.5">
-              {canListen && (
-                <button type="button" onClick={toggleListening} aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Speak'} className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-full transition', listening ? 'animate-pulse bg-red-600 text-white' : 'bg-sun text-ink hover:bg-sun-deep')}>
-                  {listening ? <Square size={15} aria-hidden /> : <Mic size={18} aria-hidden />}
-                </button>
+            <div className="px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
+              {cart.lines.length > 0 && (
+                <p className="mx-1 mb-1.5 flex items-center gap-1.5 truncate text-xs text-ink-soft">
+                  <ShoppingBasket size={14} aria-hidden className="shrink-0 text-ink" />
+                  <span className="truncate">{cart.lines.slice(0, 3).map((line) => `${line.qty} ${line.product.unit} ${labeledName(line.product)}`).join(', ')}{cart.lines.length > 3 ? ` +${cart.lines.length - 3}` : ''}</span>
+                  <span className="ml-auto shrink-0 font-bold text-ink">≈ {formatTZS(estimate)}</span>
+                </p>
               )}
-              <input value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={1000} placeholder="Ask anything" aria-label={`Message ${NAME}`} className="min-w-0 flex-1 rounded-full border border-line bg-milk px-3.5 py-2 text-sm outline-none focus:border-sun-deep focus:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sun/50" />
-              <button type="submit" disabled={!draft.trim()} aria-label="Send" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-leaf text-white hover:bg-leaf-deep disabled:opacity-30"><SendHorizontal size={16} aria-hidden /></button>
-            </form>
-
-            <details className="border-t border-line px-4 py-1.5 text-[11px] text-ink-mute">
-              <summary className="cursor-pointer font-bold">Privacy</summary>
-              <p className="mt-1">Your browser turns speech into text. Your delivery area, if set, helps answers fit where you are. Chats are deleted after 30 days. Saplaya never asks for your PIN or password.</p>
-              {session.status === 'signed_in' && (
-                <label className="mt-1.5 flex items-center gap-2">
-                  <input type="checkbox" checked={memory} onChange={(event) => setMemory(event.target.checked)} />
-                  <span className="font-bold text-ink">Remember my preferences</span>
-                </label>
-              )}
-              <button type="button" onClick={() => void forgetEverything()} className="my-1.5 inline-flex items-center gap-1 font-bold text-red-700 hover:underline"><Trash2 size={12} aria-hidden />Delete my data</button>
-            </details>
+              <form onSubmit={onSubmit} className="relative rounded-[26px] border border-line bg-white p-2 shadow-[0_6px_24px_-12px_rgba(20,40,20,0.35)] focus-within:border-leaf/50">
+                <textarea
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); } }}
+                  rows={1}
+                  maxLength={1000}
+                  placeholder={`Message ${NAME}`}
+                  aria-label={`Message ${NAME}`}
+                  className="max-h-32 min-h-[2.5rem] w-full resize-none bg-transparent px-2.5 py-2 text-[15px] outline-none [field-sizing:content]"
+                />
+                <div className="flex items-center gap-1.5">
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setMenuOpen((value) => !value)}
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      aria-label={isPro ? `Model: ${tier === 'pro' ? 'Pro' : 'everyday'}` : 'Choose a model or upgrade'}
+                      className="inline-flex h-9 items-center gap-1 rounded-full px-2.5 text-xs font-extrabold text-ink-soft transition hover:bg-milk hover:text-ink"
+                    >
+                      {isPro && tier === 'pro' ? <><Crown size={15} aria-hidden className="text-sun-deep" /> Pro</> : <Sparkles size={16} aria-hidden />}
+                      <ChevronDown size={14} aria-hidden />
+                    </button>
+                    {menuOpen && (
+                      <div role="menu" className="absolute bottom-11 left-0 z-10 w-72 rounded-2xl border border-line bg-white p-1.5 shadow-xl">
+                        <button type="button" role="menuitemradio" aria-checked={tier !== 'pro' || !isPro} onClick={() => { setTier('standard'); setMenuOpen(false); }} className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-milk">
+                          <Sparkles size={17} aria-hidden className="mt-0.5 shrink-0 text-leaf" />
+                          <span className="flex-1">
+                            <span className="block text-sm font-extrabold text-ink">{NAME}</span>
+                            <span className="block text-xs text-ink-soft">{messagesLeft === null ? 'Everyday help' : `Everyday help · ${messagesLeft} messages left today`}</span>
+                          </span>
+                          {(tier !== 'pro' || !isPro) && <Check size={16} aria-hidden className="mt-0.5 text-leaf" />}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isPro && tier === 'pro'}
+                          onClick={() => { setMenuOpen(false); if (isPro) setTier('pro'); else setUpgradeOpen(true); }}
+                          className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-milk"
+                        >
+                          <Crown size={17} aria-hidden className="mt-0.5 shrink-0 text-sun-deep" />
+                          <span className="flex-1">
+                            <span className="block text-sm font-extrabold text-ink">{NAME} Pro</span>
+                            <span className="block text-xs text-ink-soft">Unlimited chats and voice, smarter answers</span>
+                          </span>
+                          {isPro ? (tier === 'pro' && <Check size={16} aria-hidden className="mt-0.5 text-leaf" />) : <span className="rounded-full bg-sun px-2 py-0.5 text-[11px] font-extrabold text-ink">Upgrade</span>}
+                        </button>
+                        <div className="mt-1 border-t border-line px-3 pb-1 pt-2 text-[11px] text-ink-mute">
+                          {session.status === 'signed_in' && (
+                            <label className="flex items-center gap-2 py-1">
+                              <input type="checkbox" checked={memory} onChange={(event) => setMemory(event.target.checked)} />
+                              <span className="font-bold text-ink">Remember my preferences</span>
+                            </label>
+                          )}
+                          <button type="button" onClick={() => { setMenuOpen(false); void forgetEverything(); }} className="inline-flex items-center gap-1 py-1 font-bold text-red-700 hover:underline"><Trash2 size={12} aria-hidden />Delete my chats</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                  {messagesLeft !== null && messagesLeft <= 5 && <span className="text-[11px] font-semibold text-ink-mute">{messagesLeft} left today</span>}
+                  <span className="flex-1" />
+                  {canListen && (
+                    <button type="button" onClick={toggleListening} aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Speak'} className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-full transition', listening ? 'animate-pulse bg-red-600 text-white' : 'text-ink-soft hover:bg-milk hover:text-ink')}>
+                      {listening ? <Square size={14} aria-hidden /> : <Mic size={18} aria-hidden />}
+                    </button>
+                  )}
+                  <button type="submit" disabled={!draft.trim() || busy} aria-label="Send" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-leaf text-white transition hover:bg-leaf-deep disabled:bg-line disabled:text-ink-mute"><ArrowUp size={18} aria-hidden /></button>
+                </div>
+              </form>
+              <p className="mt-1.5 text-center text-[10px] text-ink-mute">{NAME} can make mistakes. Check prices and amounts before you pay.</p>
+            </div>
           </motion.section>
         )}
       </AnimatePresence>
 
-      <motion.button
-        type="button"
-        onClick={() => {
-          if (open) { setOpen(false); stopSpeaking(); commandRef.current?.abort(); return; }
-          if (canListen) startListening(); else setOpen(true);
-        }}
-        whileTap={{ scale: 0.92 }}
-        aria-label={open ? `Close ${NAME}` : `Talk to ${NAME}`}
-        title={NAME}
-        className={cn(
-          'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-full font-display font-extrabold tracking-tight text-ink shadow-[0_12px_28px_-10px_rgba(18,63,22,0.75)] sm:left-6 sm:border sm:border-sun sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 lg:bottom-8',
-          listening && 'sm:border-red-300',
-        )}
-      >
-        <span className="relative">
-          <IntelligenceMark size={52} active={listening || (handsFree && wakeActive)} className="sm:hidden" />
-          <IntelligenceMark size={42} active={listening || (handsFree && wakeActive)} className="hidden sm:inline-block" />
-          {listening && <span aria-hidden className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-white ring-2 ring-white"><Mic size={11} /></span>}
-        </span>
-        <span className="hidden sm:inline">{NAME}</span>
-      </motion.button>
+      {!open && (
+        <motion.button
+          type="button"
+          onClick={() => { if (canListen) startListening(); else setOpen(true); }}
+          whileTap={{ scale: 0.92 }}
+          aria-label={`Talk to ${NAME}`}
+          title={NAME}
+          className={cn(
+            'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-full font-display font-extrabold tracking-tight text-ink shadow-[0_12px_28px_-10px_rgba(18,63,22,0.75)] sm:left-6 sm:border sm:border-sun sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 lg:bottom-8',
+            listening && 'sm:border-red-300',
+          )}
+        >
+          <span className="relative">
+            <IntelligenceMark size={52} active={listening || (handsFree && wakeActive)} className="sm:hidden" />
+            <IntelligenceMark size={42} active={listening || (handsFree && wakeActive)} className="hidden sm:inline-block" />
+            {listening && <span aria-hidden className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-white ring-2 ring-white"><Mic size={11} /></span>}
+          </span>
+          <span className="hidden sm:inline">{NAME}</span>
+        </motion.button>
+      )}
     </>
   );
 }

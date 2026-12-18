@@ -139,7 +139,7 @@ npm run dev
 ```
 Set `SUPABASE_URL`, the rotated `SUPABASE_SECRET_KEY`, and `SUPABASE_JWKS_URL` in `backend/.env`. Keep the secret key server-side; never add it to an `EXPO_PUBLIC_` variable. Set the API's `WEB_ORIGIN` to a comma-separated list of exact browser origins, without spaces or trailing slashes. Include `https://www.saplaya.org`; otherwise browsers block API requests, including location, products and admin access. Set `TEAM_WEB_ORIGIN` to the single canonical origin `https://www.saplaya.org` for invitation links.
 
-Optional AI features use server-only keys: enable the Cloud Translation API in Google Cloud, create an API key restricted to that API, and set `GOOGLE_TRANSLATE_API_KEY` to enable translated product searches; create an API key in Google AI Studio and set `GEMINI_API_KEY` to enable Saplaya Intelligence, the voice shopping assistant (optional `GEMINI_MODEL`, default `gemini-3.5-flash`; `GEMINI_FALLBACK_MODELS`, a comma-separated list tried when a model is overloaded or slow, default `gemini-3.6-flash,gemini-3.8-flash`). Enable billing on the Gemini key: the free tier's low rate limits make the assistant fail under normal use. Saplaya Intelligence Pro runs on Claude: it needs `ANTHROPIC_API_KEY` and stays off, shown as coming soon, until `ASSISTANT_PRO_ENABLED=true`; turn it on only once Pro subscriptions exist. Add them to `backend/.env` for local development or the backend service's Railway Variables, then restart or redeploy the backend. Without a key, the corresponding feature stays disabled. Never put these keys in web/mobile variables or commit real values.
+Optional AI features use server-only keys: enable the Cloud Translation API in Google Cloud, create an API key restricted to that API, and set `GOOGLE_TRANSLATE_API_KEY` to enable translated product searches; create an API key in Google AI Studio and set `GEMINI_API_KEY` to enable Saplaya Intelligence, the voice shopping assistant (optional `GEMINI_MODEL`, default `gemini-3.5-flash`; `GEMINI_FALLBACK_MODELS`, a comma-separated list tried when a model is overloaded or slow, default `gemini-3.6-flash,gemini-3.8-flash`). Enable billing on the Gemini key: the free tier's low rate limits make the assistant fail under normal use. Saplaya Intelligence Pro runs on Claude: it needs `ANTHROPIC_API_KEY` and is on unless `ASSISTANT_PRO_ENABLED=false`; only members with a paid Pro pass can use it (see "Saplaya Pro" below). Add them to `backend/.env` for local development or the backend service's Railway Variables, then restart or redeploy the backend. Without a key, the corresponding feature stays disabled. Never put these keys in web/mobile variables or commit real values.
 
 The assistant also needs `supabase/migrations/20261209090000_assistant.sql` applied to the target database. Its voice input uses the browser's speech recognition and requires a supported browser and the user's microphone permission. The storefront permits microphone access for its own origin; it does not grant permission automatically. Verify the migration and test the assistant after deploying the backend and website.
 
@@ -305,11 +305,11 @@ The class of an option describes the product. The Essential, Classic and Premium
 
 The migration `20261216090000_product_families_and_variants.sql` added the tables and set up apples as the first family.
 
-## Units, packaging, the TZS 1,000 rule, custom and emergency delivery
+## Units, packaging, the TZS 500 rule (was TZS 1,000), custom and emergency delivery
 
 - **Units:** listings are sold per kg, litre, piece, head, bunch, pack, packet, cob or bucket. Odd units ("1/2kg", "3 Pieces", "2pct") were converted on 17 Dec 2026, with prices rounded up and stock scaled to match. Converted multi-piece listings got "Pack of N" choices. Each order line keeps the unit it was sold in (`order_items.unit`).
-- **Half kilos:** kg and litre products offer 100 g to 10 kg; the product page opens on 1 kg, 1 litre or 1 piece when that is worth at least TZS 1,000.
-- **TZS 1,000 per item:** a basket line worth less stays in the basket, marked "Not in this order", and is left out of the order. The API rejects such lines (`code: 'line_minimum'`).
+- **Half kilos:** kg and litre products offer 100 g to 10 kg; the product page opens on 1 kg, 1 litre or 1 piece when that is worth at least TZS 500; cheaper weighed items start at the smallest quarter kilo or litre worth TZS 500.
+- **TZS 500 per item** (lowered from TZS 1,000 on 20 Dec 2026): a basket line worth less stays in the basket, marked "Not in this order", and is left out of the order. The API rejects such lines (`code: 'line_minimum'`).
 - **Unit rules (16 Dec 2026):** weighed produce stays per kg; leafy greens (amaranth, Chinese leaves, figiri) are per bunch; cabbages, Chinese cabbage and broccoli are per head; apples, avocados, jackfruit, papaya, butternut and sweet melon are per piece. Prices were not changed by this move, so check that each price suits its new unit.
 - **Packaging:** shoppers tap one level, Essential, Classic or Premium, and every detail of that level is included. Essential (white and green): checked by hand, standard bag, labelled with name and weight, carry handles. Classic (green) adds sorted to one size, a second quality check, a sturdy crate, and wet and dry items packed apart. Premium (yellow) adds washed and dried, cushioned and wrapped, harvest-date label, a branded box, and packed first. These are service promises the packing team has to keep. Each product carries its package prices (`package_prices`); the percentages are set in Admin > Settings > Packages and are never shown to shoppers. `GET /packages` no longer returns them.
 - **Emergency delivery:** any time, for any basket, besides the morning and evening windows. The charge is base + per km + per kg of estimated load, never below the minimum, rounded up to TZS 500 (`public.emergency_delivery_fee`, rates in Admin > Settings > Emergency delivery). Emergency is the dearest delivery: 24 hours a day, a dedicated rider and extra care. Default rates (since 16 Dec 2026): base TZS 30,000, TZS 2,500 per km, TZS 500 per kg, minimum TZS 35,000. Shoppers see only the total in the quote. Not offered for scheduled plans or assisted orders.
@@ -397,6 +397,27 @@ The migration `20261216090000_product_families_and_variants.sql` added the table
 
 - **Avocado - Grade B (2)** was merged into **Avocado - Grade B**, and **Beetroot (2)** into **Beetroot**, with `merge_farm_products`. Stock moved to the kept listing (Avocado - Grade B: 11,010; Beetroot: 1,999), and the moves are recorded in `inventory_movements`.
 - The two duplicate catalog options are hidden (`price_approved = false`), not deleted. Neither had open orders.
+
+## Highlights page (20 Dec 2026)
+
+Market > Highlights (before Market in the menu, web and mobile) shows self-moving rows: Recommended, Special for you, Combos, Trending, Picked for you and Budget basics, plus a budget planner.
+
+- **Migration:** `20261220090000_highlights_picks_combos.sql` adds `highlight_picks` and `highlight_combos` (service role only) and seeds the lists and seven combos.
+- **Editing:** Admin > Highlights (needs catalog.manage). Picks match a listing name exactly, otherwise a family name; a family shows its best value option (Essential packaging first, then Grade C, then the lowest price). Removed picks are switched off, not deleted.
+- **Combos:** the first product is the main one. A combo is hidden when its main product is out of stock, or when fewer than two of its products are available. Quantities are raised so each line is worth at least TZS 500.
+- **Trending** uses orders from the last 90 days (cancelled ones left out). **Picked for you** uses the shopper's own orders from the last year; new shoppers see the freshest items.
+- **Not yet in the catalog:** Maize flour (sembe) and Whole maize flour (dona). They appear in Recommended once listings with those names are added and priced.
+- **API:** `GET /highlights` (public, cached 60 s; private when signed in).
+
+## Saplaya Pro (20 Dec 2026)
+
+Standard is the default and free with daily limits. Pro is a 30-day pass paid through Pesapal (mobile money or card). It does not renew by itself.
+
+- **Migration:** `20261220100000_assistant_pro_subscriptions.sql` adds `assistant_subscriptions`, `subscription_payments`, `assistant_usage` and the functions `claim_assistant_turn` and `activate_pro_payment` (service role only).
+- **Pro gives:** unlimited chats and voice, Claude answers, and hands-free "Saplaya" wake word while the app or page is open. Phones do not allow an app to wake the device or take control of it, so that is not offered.
+- **Settings (API):** `ASSISTANT_PRO_PRICE_TZS` (default 10000), `ASSISTANT_STANDARD_DAILY_MESSAGES` (default 30), `ASSISTANT_STANDARD_DAILY_VOICE` (default 10), `PRO_RETURN_URL` (default `https://app.saplaya.org/`), `ASSISTANT_PRO_ENABLED=false` to switch Pro off.
+- **Payment flow:** `POST /me/pro/checkout` (signed-in users) opens Pesapal. The Pesapal IPN (`/api/v1/payments/pesapal-ipn`) and the return page `/payments/pro-callback` both verify the payment with Pesapal; the pass starts only once, and only when the amount and currency match. Paying again before the end adds 30 days to the current end date.
+- **Limits:** Standard users past the daily limit get a "Get Pro" prompt; days follow Tanzania time.
 
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.

@@ -3,7 +3,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { HelpCircle, Home, Info, ListChecks, Mail, MoreHorizontal, Package, Shield, Store, type LucideIcon } from 'lucide-react';
+import { HelpCircle, Home, Info, ListChecks, Mail, MoreHorizontal, Package, Shield, Sparkles, Store, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Logo } from '@/components/ui/Logo';
 import { SiteFooter } from '@/components/landing/SiteFooter';
@@ -19,6 +19,7 @@ type Tab = { path: string; label: string; icon: LucideIcon };
 
 export const MARKET_TABS: Tab[] = [
   { path: '/', label: 'Home', icon: Home },
+  { path: '/highlights', label: 'Highlights', icon: Sparkles },
   { path: '/market', label: MARKET_LABEL.en, icon: Store },
   { path: '/list', label: 'My List', icon: ListChecks },
   { path: '/orders', label: 'Orders', icon: Package },
@@ -148,7 +149,7 @@ function ShellChrome({ children }: { children: ReactNode }) {
       <SiteFooter variant="app" />
 
       <nav data-bottom-bar aria-label={`${MARKET_LABEL.en} tabs`} className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
-        <ul className="mx-auto grid max-w-lg grid-cols-5">
+        <ul className="mx-auto grid max-w-xl grid-cols-6">
           {MARKET_TABS.map(({ path, label, icon: Icon }) => {
             const active = isActive(relative, path);
             return (

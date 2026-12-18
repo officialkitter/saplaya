@@ -71,8 +71,8 @@ test('package prices come from the product, never from a public percentage', () 
   assert.equal(packagedPrice(product, 1900, 'classic'), 1900);
   assert.equal(packagedPrice(product, 1000, 'premium'), 1120);
   assert.equal(packagedPrice({ ...redA }, 2000, 'premium'), 2000);
-  assert.equal(lineCounts(999), false);
-  assert.equal(lineCounts(1000), true);
+  assert.equal(lineCounts(499), false);
+  assert.equal(lineCounts(500), true);
 });
 
 test('options admin adds become their own choice rows, with words not repeated', () => {

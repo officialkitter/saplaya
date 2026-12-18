@@ -318,12 +318,12 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       }
       const belowMinimum = minimumFailure(product, next);
       if (belowMinimum) return belowMinimum;
-      // Each basket line must be worth at least TZS 1,000, or it is left out of the order.
+      // Each basket line must be worth at least TZS 500, or it is left out of the order.
       const price = Number(product.retail_price);
-      if (price > 0 && price * next < 1000) {
+      if (price > 0 && price * next < 500) {
         const weighed = /^(kg|kilogram|kilo|l|litre|liter|ltr)$/i.test(String(product.unit).trim());
-        const smallest = weighed ? Math.max(0.5, Math.ceil((1000 / price) * 2) / 2) : Math.max(1, Math.ceil(1000 / price));
-        return fail(`Each item needs at least TZS 1,000. The smallest amount of ${labeledName(product)} is ${smallest} ${product.unit}. Ask whether to add that.`);
+        const smallest = weighed ? Math.max(0.25, Math.ceil((500 / price) * 4) / 4) : Math.max(1, Math.ceil(500 / price));
+        return fail(`Each item needs at least TZS 500. The smallest amount of ${labeledName(product)} is ${smallest} ${product.unit}. Ask whether to add that.`);
       }
       upsertLine(state, { product_id: product.id, qty: next, pkg: input.package ?? state.basket.find((line) => line.product_id === product.id)?.pkg, name: labeledName(product), unit: product.unit });
       ctx.emit({ type: 'action', action: { type: 'add', product: basketProduct(product), qty: input.qty, ...(input.package ? { pkg: input.package } : {}) } });

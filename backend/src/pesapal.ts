@@ -220,6 +220,7 @@ export async function submitOrder(order: {
   phone: string;
   name: string;
   deliveryAddress?: string;
+  description?: string;
 }): Promise<PesapalOrder> {
   if (amountInMinorUnits(order.amount, order.currency) === null || order.amount <= 0) {
     throw new Error(`The ${order.currency} payment amount has invalid precision.`);
@@ -237,7 +238,7 @@ export async function submitOrder(order: {
       id: order.reference,
       currency: order.currency,
       amount: order.amount,
-      description: 'Saplaya groceries checkout',
+      description: pesapalText(order.description, 100) || 'Saplaya groceries checkout',
       callback_url: order.callbackUrl,
       redirect_mode: 'TOP_WINDOW',
       notification_id: order.ipnId,

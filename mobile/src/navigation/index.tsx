@@ -14,6 +14,7 @@ import LocationPickerScreen from '../screens/LocationPickerScreen';
 import CheckoutScreen from '../screens/CheckoutScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
 import AssistantScreen from '../screens/AssistantScreen';
+import HighlightsScreen from '../screens/HighlightsScreen';
 import CartTabIcon from '../components/CartTabIcon';
 import { colors, glassElevated, TAB_BAR, volumeTheme } from '../theme';
 import { useStore } from '../store/StoreContext';
@@ -69,6 +70,7 @@ function Tabs() {
   const tierTheme = volumeTheme(mode);
   return (
     <Tab.Navigator
+      initialRouteName="Home"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: tierTheme.accent,
@@ -91,6 +93,11 @@ function Tabs() {
         },
       }}
     >
+      <Tab.Screen
+        name="Highlights"
+        component={HighlightsScreen}
+        options={{ tabBarIcon: ({ color, size, focused }) => <Ionicons name="sparkles" size={size} color={focused ? tierTheme.icon : color} />, tabBarLabel: 'Highlights' }}
+      />
       <Tab.Screen
         name="Home"
         component={HomeScreen}

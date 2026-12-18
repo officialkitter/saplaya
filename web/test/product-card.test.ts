@@ -29,13 +29,13 @@ test('basket button respects wholesale minimums and stock', () => {
   assert.equal(basketTarget({ stock: 0, wholesale_min_qty: 1, retail_price: 2000, unit: 'kg' }, 0, 'retail'), 0);
 });
 
-test('the first tap adds an amount worth at least TZS 1,000', () => {
-  // Bananas at TZS 200 a piece start at 5 pieces; rice at TZS 3,000 a kg starts at 1 kg.
-  assert.equal(basketTarget({ stock: 100, wholesale_min_qty: 50, retail_price: 200, unit: 'piece' }, 0, 'retail'), 5);
+test('the first tap adds an amount worth at least TZS 500', () => {
+  // Bananas at TZS 200 a piece start at 3 pieces; rice at TZS 3,000 a kg starts at 1 kg.
+  assert.equal(basketTarget({ stock: 100, wholesale_min_qty: 50, retail_price: 200, unit: 'piece' }, 0, 'retail'), 3);
   assert.equal(basketTarget({ stock: 100, wholesale_min_qty: 50, retail_price: 200, unit: 'piece' }, 5, 'retail'), 6);
   assert.equal(basketTarget({ stock: 100, wholesale_min_qty: 20, retail_price: 3000, unit: 'kg' }, 0, 'retail'), 1);
-  assert.equal(smallestWorthwhile({ retail_price: 800, unit: 'kg' }), 1.5);
-  assert.equal(smallestWorthwhile({ retail_price: 30000, unit: 'kg' }), 0.5);
+  assert.equal(smallestWorthwhile({ retail_price: 800, unit: 'kg' }), 0.75);
+  assert.equal(smallestWorthwhile({ retail_price: 30000, unit: 'kg' }), 0.25);
 });
 
 test('card descriptions are short sentences from catalog data', () => {
