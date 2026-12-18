@@ -470,6 +470,14 @@ Plain, professional pages for 400, 401, 402, 403, 404, 408, 429, 500, 502, 503 a
 - **Awaiting approval:** a bok choy photo (Wikimedia Commons, CC BY 2.5, credit saved) for Chinese greens, and the Pigeon peas photo for Pigeon peas - Essential.
 - **Still needed:** Ethiopian kale and Pumpkin leaves need photos uploaded.
 
+## Saplaya Intelligence: photos, settings and Pro (18 Dec 2026)
+
+- **Photos:** shoppers can attach up to 3 photos per message (shopping lists, a fridge, a dish, produce). The app shrinks them to about 1024 px JPEG first. Standard allows 5 photos a day (`ASSISTANT_STANDARD_DAILY_PHOTOS`); Pro has no limit. Photos are used for that answer only: the stored conversation keeps a note that a photo was sent, never the photo. Counted in `assistant_usage.images` by `claim_assistant_images`.
+- **Settings** (gear in the chat header, or Account > Saplaya Intelligence): Plan (usage today, Pro card, payment history), Voice (device voice with preview, speed, pitch, read aloud, Hey Saplaya, keep the conversation going, listening sound, vibration, keep screen on), Personal (name, what Saplaya should know, answer length, reply language, memory) and Privacy (bin icons: this conversation, chat history, each saved preference, everything). Settings live on the device; name, about, style and language are sent with each message.
+- **Pro members** see only Pro: no model menu, gold header, gold voice screen and launcher.
+- **New tools:** get_highlights (offers, trending, picks, combos), plan_meals (budget meal plans from real products), clear_basket.
+- **Voice screen:** market produce orbits the orb over a farm-field horizon; the screen stays on, the tab title shows the state, and phones vibrate on listening and answers (each can be turned off in settings).
+
 ## How the "secret supplier" design works
 - Customers read `storefront_products` (a view without `supplier_id`). The app's types have no supplier fields.
 - The mobile account migration revokes direct client execution of the legacy `place_order()` RPC. The backend verifies Pesapal status, then creates the order using the server-priced checkout snapshot in one transaction.

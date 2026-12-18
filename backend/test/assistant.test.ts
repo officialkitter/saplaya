@@ -504,3 +504,58 @@ test('speech in any language is written down as spoken, with its language', asyn
     assert.equal(wrong.status, 400);
   });
 });
+
+test('photos reach the model, are never stored, and Standard stops at the daily photo limit', async () => {
+  const { db, tables } = fakeDb();
+  const seen: any[] = [];
+  const photo = { mime: 'image/jpeg', data: 'A'.repeat(400) };
+  const fetchImpl = geminiFetch([[geminiText('<lang>en</lang>I see tomatoes. TZS 3,500 a kilo here.', 'STOP')]], seen);
+  const counted: number[] = [];
+  const access = {
+    proUntil: async () => null,
+    claim: async () => ({ allowed: true, messages: 1, voice: 0 }),
+    claimImages: async (_user: string, count: number) => { counted.push(count); return { allowed: counted.reduce((a, b) => a + b, 0) <= 5, images: count, limit: 5 }; },
+  };
+  await serve(createAssistantRouter({ db, requireUser: asUser('ph1'), client: null, model: 'm', standard: { apiKey: 'k', model: 'g', fetchImpl: fetchImpl as any }, access, shopApi: () => shopApi }), async (base) => {
+    const result = await turn(base, { images: [photo], nickname: "Asha", style: "short" });
+    assert.equal(result.status, 200);
+    assert.equal(result.events.find((event) => event.event === 'heard')?.data.text, 'Photo');
+    const parts = seen[0].contents.at(-1).parts;
+    assert.equal(parts[1].inlineData.mimeType, 'image/jpeg', 'the photo is sent to the model');
+    assert.match(parts[0].text, /Call the shopper: Asha\..*Reply style: short\..*Photos attached to this message: 1/);
+    assert.ok(!JSON.stringify(tables.assistant_sessions).includes('AAAA'), 'the photo is not stored');
+    assert.match(JSON.stringify(tables.assistant_sessions), /no longer available/);
+
+    const tooMany = await fetch(`${base}/assistant/turn`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test' }, body: JSON.stringify({ text: 'and these', images: [photo, photo, photo, photo, photo].slice(0, 3) }) });
+    assert.equal(tooMany.status, 200);
+    const over = await fetch(`${base}/assistant/turn`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test' }, body: JSON.stringify({ text: 'one more', images: [photo, photo] }) });
+    assert.equal(over.status, 429);
+    assert.equal((await over.json()).code, 'photo_limit');
+    const empty = await fetch(`${base}/assistant/turn`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test' }, body: JSON.stringify({ text: '' }) });
+    assert.equal(empty.status, 400, 'a message needs words or a photo');
+  });
+});
+
+test('new tools: clear the basket, plan meals from real products, and read today\'s highlights', async () => {
+  const { ctx, events } = context({ basket: [{ product_id: TOMATO, qty: 2 }] });
+  const cleared = await runTool('clear_basket', {}, ctx);
+  assert.deepEqual(JSON.parse(cleared.content), { cleared: 1 });
+  assert.deepEqual(ctx.state.basket, []);
+  assert.equal((events[0] as any).action.type, 'clear_basket');
+
+  const calls: any[] = [];
+  const api: ShopApi = async (path, init) => {
+    calls.push([path, init?.body]);
+    if (path === '/highlights/plan') return { status: 200, body: { total: 9800, meals: [{ name: 'Rice and beans', description: 'Simple' }], lines: [{ qty: 2, total: 7000, product: products[TOMATO] }] } };
+    if (path === '/highlights') return { status: 200, body: { sections: [{ id: 'trending', title: 'Trending', items: [products[TOMATO], { ...products[ONION], stock: 0 }] }], combos: [{ name: 'Pilau kit', total: 12000, lines: [{ qty: 1, product: products[TOMATO] }] }] } };
+    return shopApi(path, init);
+  };
+  const planned = JSON.parse((await runTool('plan_meals', { budget_tzs: 10000, people: 4, days: 2, likes: 'beans' }, { ...ctx, api })).content);
+  assert.deepEqual(calls[0], ['/highlights/plan', { budget: 10000, people: 4, days: 2, likes: 'beans', avoid: '', utensils: [] }]);
+  assert.equal(planned.total_tzs, 9800);
+  assert.equal(planned.lines[0].product_id, TOMATO);
+  const highlights = JSON.parse((await runTool('get_highlights', {}, { ...ctx, api })).content);
+  assert.equal(highlights.sections[0].items.length, 1, 'out of stock items are left out');
+  assert.equal(highlights.combos[0].total_tzs, 12000);
+  assert.equal((await runTool('plan_meals', { budget_tzs: 5 }, ctx)).isError, true, 'a tiny budget is refused');
+});

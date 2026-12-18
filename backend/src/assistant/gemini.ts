@@ -17,6 +17,8 @@ export type GeminiPart = {
   thoughtSignature?: string;
   functionCall?: { id?: string; name: string; args?: Record<string, unknown> };
   functionResponse?: { id?: string; name: string; response: Record<string, unknown> };
+  /** A photo sent with the shopper's message. */
+  inlineData?: { mimeType: string; data: string };
 };
 export type GeminiContent = { role: 'user' | 'model'; parts: GeminiPart[] };
 

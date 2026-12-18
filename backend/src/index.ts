@@ -9,7 +9,7 @@ import { City, Country, State } from 'country-state-city';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
-import { claimTurn, createProRouter, PRO_REF, proUntil, settleProPayment } from './pro.js';
+import { claimImages, claimTurn, createProRouter, PRO_REF, proUntil, settleProPayment } from './pro.js';
 import { finishPlan, geminiJson, MEAL_PLAN_SCHEMA, mealPlanInput, mealPlanPrompt, planCandidates } from './meal-plan.js';
 import { bestByGroup, budgetBasics, buildCombo, comboItems, groupKey, rankByOrders, resolvePicks, topUp, type HighlightListing, type OrderedLine } from './highlights.js';
 import { DEFAULT_PACKAGE_PERCENTAGES, MAX_PACKAGE_PERCENT, PACKAGE_IDS, packageOverridesFrom, withPackageOverrides, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
@@ -335,6 +335,8 @@ app.post('/api/v1/payments/paypal-webhook', rawWebhookBody, async (req, res) => 
   }
 });
 
+// Messages to Saplaya may carry up to three photos, made small by the app.
+app.use('/assistant/turn', express.json({ limit: '5mb' }));
 app.use(express.json());
 app.use(doorRewrite);
 app.use(locationSearchRouter);
@@ -1026,6 +1028,7 @@ app.use(createAssistantRouter({
   access: {
     proUntil: (userId) => proUntil(db, userId),
     claim: (userId, voice, pro) => claimTurn(db, userId, voice, pro),
+    claimImages: (userId, count, pro) => claimImages(db, userId, count, pro),
   },
 }));
 app.use(createProRouter({

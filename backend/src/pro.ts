@@ -24,6 +24,7 @@ export const proPrice = (env: NodeJS.ProcessEnv = process.env) => positiveInt(en
 export const standardLimits = (env: NodeJS.ProcessEnv = process.env) => ({
   messages: positiveInt(env.ASSISTANT_STANDARD_DAILY_MESSAGES, 30, 1, 10_000),
   voice: positiveInt(env.ASSISTANT_STANDARD_DAILY_VOICE, 5, 0, 10_000),
+  images: positiveInt(env.ASSISTANT_STANDARD_DAILY_PHOTOS, 5, 0, 10_000),
 });
 
 export type Usage = { allowed: boolean; messages: number; voice: number };
@@ -51,10 +52,19 @@ export async function claimTurn(db: SupabaseClient, userId: string, voice: boole
   return { allowed: result?.allowed === true, messages: Number(result?.messages ?? 0), voice: Number(result?.voice ?? 0) };
 }
 
+/** Counts photos for today unless they pass the Standard limit. Pro counts but is never limited. */
+export async function claimImages(db: SupabaseClient, userId: string, count: number, pro: boolean, now = new Date(), env = process.env) {
+  const limit = pro ? null : standardLimits(env).images;
+  const { data, error } = await db.rpc('claim_assistant_images', { p_user: userId, p_day: localDate(now), p_count: count, p_limit: limit });
+  if (error) throw new Error(error.message);
+  const result = data as { allowed?: boolean; images?: number } | null;
+  return { allowed: result?.allowed === true, images: Number(result?.images ?? 0), limit };
+}
+
 /** Today's use, for the plan card. */
 export async function usageToday(db: SupabaseClient, userId: string, now = new Date()) {
-  const { data } = await db.from('assistant_usage').select('messages, voice').eq('user_id', userId).eq('day', localDate(now)).maybeSingle();
-  return { messages: Number(data?.messages ?? 0), voice: Number(data?.voice ?? 0) };
+  const { data } = await db.from('assistant_usage').select('messages, voice, images').eq('user_id', userId).eq('day', localDate(now)).maybeSingle();
+  return { messages: Number(data?.messages ?? 0), voice: Number(data?.voice ?? 0), images: Number((data as { images?: unknown } | null)?.images ?? 0) };
 }
 
 type PaymentRow = { transaction_ref: string; user_id: string; provider: string; gateway_transaction_id: string | null; amount: number; currency: string; status: string };
@@ -127,6 +137,21 @@ export function createProRouter({ db, requireUser, provider, publicApiBase, retu
       console.error('Could not load the assistant plan:', error instanceof Error ? error.message : error);
       res.status(503).json({ error: 'Could not load your plan. Please try again.' });
     }
+  });
+
+  /** The shopper's Pro payments, newest first, for the subscription page. */
+  router.get('/me/pro/payments', requireUser, async (req: ProRequest, res) => {
+    const { data, error } = await db.from('subscription_payments')
+      .select('transaction_ref, amount, currency, days, status, created_at')
+      .eq('user_id', req.userId!)
+      .order('created_at', { ascending: false })
+      .limit(24);
+    if (error) {
+      console.error('Could not load Pro payments:', error.message);
+      return res.status(503).json({ error: 'Could not load your payments. Please try again.' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ items: (data ?? []).map((row) => ({ reference: String(row.transaction_ref).slice(4, 12).toUpperCase(), amount: Number(row.amount), currency: row.currency, days: row.days, status: row.status, created_at: row.created_at })) });
   });
 
   router.post('/me/pro/checkout', requireUser, async (req: ProRequest, res) => {

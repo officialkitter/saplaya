@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUp, AudioLines, Check, ChevronDown, Crown, Ear, EarOff, Mail, Maximize2, Mic, Minimize2, Minus, Phone, ShoppingBasket, MessageCircle, SquarePen, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Check, Crown, Ear, EarOff, ImagePlus, Mail, Maximize2, Mic, Minimize2, Minus, Phone, Settings2, ShoppingBasket, SquarePen, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useStorefrontCart } from '@/lib/cart';
@@ -15,6 +15,9 @@ import { marketHref, siteHref } from '@/lib/market-brand';
 import { IntelligenceMark } from './IntelligenceMark';
 import { VoiceStage, type VoiceState } from './VoiceStage';
 import { canCapture, captureUtterance } from './voice-capture';
+import { PHOTOS_PER_MESSAGE, shrinkPhoto, type ChatPhoto } from './photos';
+import { DEFAULT_SETTINGS, OPEN_SETTINGS_EVENT, buzz, parseSettings, pickVoice, type AssistantSettings } from './settings';
+import { SettingsPanel, type SettingsSection } from './SettingsPanel';
 
 type ConfirmCard = {
   lines: { name: string; qty: number; unit: string; unit_price: number; line_total: number; package?: string }[];
@@ -24,7 +27,7 @@ type ConfirmCard = {
 };
 type Handoff = { email: string; phone: string; summary: string };
 type Entry =
-  | { id: number; kind: 'user'; text: string }
+  | { id: number; kind: 'user'; text: string; photos?: string[] }
   | { id: number; kind: 'assistant'; text: string }
   | { id: number; kind: 'confirm'; card: ConfirmCard }
   | { id: number; kind: 'handoff'; handoff: Handoff }
@@ -39,8 +42,8 @@ type Plan = {
   price_tzs: number;
   days: number;
   can_buy: boolean;
-  limits: { messages: number; voice: number } | null;
-  used: { messages: number; voice: number };
+  limits: { messages: number; voice: number; images?: number } | null;
+  used: { messages: number; voice: number; images?: number };
 };
 type NewEntry = Entry extends infer E ? (E extends unknown ? Omit<E, 'id'> : never) : never;
 
@@ -74,8 +77,8 @@ function go(router: ReturnType<typeof useRouter>, href: string) {
   if (/^https?:\/\//.test(href) && !href.startsWith(window.location.origin)) window.location.assign(href);
   else router.push(href.replace(window.location.origin, ''));
 }
-const SUGGESTIONS = ['Plan a week of meals under TZS 50,000', 'Which fruits are rich in vitamin C?', 'What can I cook with beans?', 'Build me a basket for TZS 10,000'];
-const PRO_FEATURES = ['Unlimited chats and voice', 'Smarter, more detailed answers', 'Priority when Saplaya is busy'];
+const SUGGESTIONS = ['What is good on offer today?', 'Plan meals for 4 people for 3 days under TZS 40,000', 'Reorder my last order', 'Which fruits are rich in vitamin C?'];
+const PRO_FEATURES = ['Unlimited chats, voice and photos', 'The smartest Saplaya model', 'Priority speed when Saplaya is busy', 'Pro look and gold voice screen'];
 
 /** "Saplaya", "hey Saplaya" or "supplier", allowing for the usual mis-hearings. */
 const WAKE_WORD = /(?:^|[\s,.!?])(?:(?:hey|hi|ok|okay|hello|habari|hujambo)\s+)?(?:[sz]a[pb]{1,2}a?\s?l(?:ay(?:a|ah|er)?|ai(?:a|ya)?|ey(?:a|ah)|ya|ia)|s[au]p{1,2}\s?l(?:aya|ayer|ya|ier|yer|eya)s?|sa\s?playa|supply\s?a)(?=$|[\s,.!?])[\s,.!?]*/i;
@@ -123,21 +126,6 @@ function takeSentences(buffer: string): [string[], string] {
   return [sentences, rest];
 }
 
-/** A composed, low voice for English (British male where the device has one); the best match otherwise. */
-function pickVoice(language: string) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
-  const voices = window.speechSynthesis.getVoices();
-  const wanted = base(language);
-  const matching = voices.filter((voice) => base(voice.lang) === wanted);
-  if (!matching.length) return null;
-  if (wanted === 'en') {
-    return matching.find((voice) => /UK English Male|Daniel|Ryan|George|Arthur|Oliver|Thomas/i.test(voice.name))
-      ?? matching.find((voice) => voice.lang.toLowerCase() === 'en-gb')
-      ?? matching[0];
-  }
-  return matching.find((voice) => voice.lang.toLowerCase() === language.toLowerCase()) ?? matching.find((voice) => /Google|Natural|Online/i.test(voice.name)) ?? matching[0];
-}
-
 /** A short rising tone so people know Saplaya is listening. */
 function chime() {
   try {
@@ -178,6 +166,24 @@ export function AssistantWidget() {
   const [open, setOpen] = useState(false);
   const [memory, setMemory] = useState(false);
   const [speak, setSpeak] = useState(true);
+  /** Voice, personal and conversation settings (speak, hands-free and memory have their own state). */
+  const [prefs, setPrefs] = useState<AssistantSettings>(DEFAULT_SETTINGS);
+  const prefsRef = useRef(prefs);
+  useEffect(() => { prefsRef.current = prefs; }, [prefs]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('plan');
+  /** Photos waiting to be sent with the next message. */
+  const [photos, setPhotos] = useState<ChatPhoto[]>([]);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const lastDing = useRef(0);
+  /** The listening tone and a short buzz, once, however many paths ask for it at the same moment. */
+  const ding = useCallback(() => {
+    const now = Date.now();
+    if (now - lastDing.current < 1500) return;
+    lastDing.current = now;
+    if (prefsRef.current.chime) chime();
+    buzz(prefsRef.current.haptics, 15);
+  }, []);
   /** Listen for "Saplaya" while a page is open. On for everyone unless switched off. */
   const [handsFree, setHandsFree] = useState(true);
   /** Voice mode: off, the full dark stage, or a small bar while the person keeps browsing. */
@@ -261,14 +267,16 @@ export function AssistantWidget() {
       window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
     }
     try {
-      const prefs = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}');
-      if (prefs.memory === true) setMemory(true);
-      if (prefs.speak === false) setSpeak(false);
-      if (typeof prefs.handsFree === 'boolean') {
+      const saved = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}');
+      const loaded = parseSettings(saved);
+      setMemory(loaded.memory);
+      setSpeak(loaded.speak);
+      if (loaded.handsFreeChosen) {
         handsFreeChosen.current = true;
-        setHandsFree(prefs.handsFree);
+        setHandsFree(loaded.handsFree);
       }
-      if (typeof prefs.lang === 'string') languageRef.current = prefs.lang;
+      setPrefs(loaded);
+      if (typeof saved.lang === 'string') languageRef.current = saved.lang;
     } catch { /* first visit */ }
     // The conversation carries over when the person (or Saplaya) moves to another page.
     try {
@@ -307,13 +315,14 @@ export function AssistantWidget() {
       setPlan(body);
       // Pro members start on Pro; everyone else stays on the everyday model.
       setTier(body.plan === 'pro' ? 'pro' : 'standard');
+      // Pro members only ever see Pro.
     } catch { /* the plan card is optional */ }
   }, []);
   // Loaded on every page, so a Pro member's wake word works without opening the chat first.
   useEffect(() => { if (available) void loadPlan(); }, [available, loadPlan, session.status]);
   useEffect(() => { if (open) void loadPlan(); }, [loadPlan, open]);
   useEffect(() => {
-    try { window.sessionStorage.setItem(ENTRIES_KEY, JSON.stringify(entries.slice(-60))); } catch { /* storage full */ }
+    try { window.sessionStorage.setItem(ENTRIES_KEY, JSON.stringify(entries.slice(-60).map((entry) => (entry.kind === 'user' && entry.photos ? { ...entry, photos: undefined } : entry)))); } catch { /* storage full */ }
   }, [entries]);
   // Ready to type as soon as the chat opens on a computer (phones wait for a tap, so the keyboard stays down).
   useEffect(() => {
@@ -325,9 +334,9 @@ export function AssistantWidget() {
 
   const savePrefs = useCallback(() => {
     try {
-      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ memory, speak, handsFree: handsFreeChosen.current ? handsFree : undefined, lang: languageRef.current ?? undefined }));
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify({ ...prefs, memory, speak, handsFree: handsFreeChosen.current ? handsFree : undefined, lang: languageRef.current ?? undefined }));
     } catch { /* storage full or blocked */ }
-  }, [handsFree, memory, speak]);
+  }, [handsFree, memory, prefs, speak]);
   useEffect(savePrefs, [savePrefs]);
 
   useEffect(() => {
@@ -371,11 +380,11 @@ export function AssistantWidget() {
     if (!speak || typeof window === 'undefined' || !('speechSynthesis' in window) || !sentence) return;
     const language = languageRef.current ?? (navigator.language || 'en-US');
     const utterance = new SpeechSynthesisUtterance(sentence);
-    const voice = pickVoice(language);
+    const voice = pickVoice(language, prefsRef.current.voiceURI);
     if (voice) utterance.voice = voice;
     utterance.lang = voice?.lang ?? language;
-    utterance.rate = 1.02;
-    utterance.pitch = base(language) === 'en' ? 0.92 : 1;
+    utterance.rate = prefsRef.current.rate;
+    utterance.pitch = prefsRef.current.pitch;
     let done = false;
     const finished = () => {
       if (done) return;
@@ -403,6 +412,8 @@ export function AssistantWidget() {
       cart.add(action.product, { qty: Number(action.qty), ...(isPackageId(action.pkg) ? { pkg: action.pkg } : {}) });
     } else if (action?.type === 'set_quantity' && typeof action.product_id === 'string') {
       cart.setQuantity(action.product_id, Number(action.qty));
+    } else if (action?.type === 'clear_basket') {
+      cart.clear();
     } else if (action?.type === 'checkout') {
       router.push('/checkout');
     } else if (action?.type === 'handoff') {
@@ -421,9 +432,9 @@ export function AssistantWidget() {
     }
   }, [cart, push, router]);
 
-  const send = useCallback(async (raw: string, viaVoice = false, spokenLanguage?: string) => {
+  const send = useCallback(async (raw: string, viaVoice = false, spokenLanguage?: string, attached: ChatPhoto[] = []) => {
     const text = raw.trim();
-    if (!text) return;
+    if (!text && !attached.length) return;
     // Speak the answer in the language the person used.
     if (spokenLanguage) languageRef.current = spokenLanguage;
     stopSpeaking();
@@ -436,7 +447,7 @@ export function AssistantWidget() {
     setDraft('');
     setInterim('');
     setBusy(true);
-    const userEntry = push({ kind: 'user', text });
+    const userEntry = push({ kind: 'user', text, ...(attached.length ? { photos: attached.map((photo) => photo.preview) } : {}) });
     let replyId: number | null = null;
     let replyText = '';
     let speechBuffer = '';
@@ -468,13 +479,18 @@ export function AssistantWidget() {
           memory,
           ...(tiers.length ? { tier: plan?.plan === 'pro' ? tier : 'standard' } : {}),
           voice: viaVoice,
+          ...(attached.length ? { images: attached.map((photo) => ({ mime: photo.mime, data: photo.data })) } : {}),
+          ...(prefsRef.current.nickname.trim() ? { nickname: prefsRef.current.nickname.trim() } : {}),
+          ...(prefsRef.current.about.trim() ? { about: prefsRef.current.about.trim() } : {}),
+          style: prefsRef.current.style,
+          ...(prefsRef.current.replyLanguage ? { reply_language: prefsRef.current.replyLanguage } : {}),
           session_id: window.sessionStorage.getItem(SESSION_KEY) ?? undefined,
           basket: cart.lines.map((line) => ({ product_id: line.product.id, qty: line.qty, ...(line.pkg ? { pkg: line.pkg } : {}), name: labeledName(line.product), unit: line.product.unit })),
         }),
       });
       if (!response.ok || !response.body) {
         const body = await response.json().catch(() => null);
-        if (body?.code === 'daily_limit' || body?.code === 'pro_required') {
+        if (body?.code === 'daily_limit' || body?.code === 'pro_required' || body?.code === 'photo_limit') {
           push({ kind: 'upgrade', text: String(body.error) });
           setLimitReached(true);
           // A spoken question always gets a spoken answer, even when it is a limit.
@@ -517,10 +533,10 @@ export function AssistantWidget() {
         }
       }
       if (speechBuffer.trim()) say(speechBuffer.trim());
-      setPlan((current) => (current && current.plan === 'standard' ? { ...current, used: { messages: current.used.messages + 1, voice: current.used.voice + (viaVoice ? 1 : 0) } } : current));
+      setPlan((current) => (current && current.plan === 'standard' ? { ...current, used: { messages: current.used.messages + 1, voice: current.used.voice + (viaVoice ? 1 : 0), images: (current.used.images ?? 0) + attached.length } } : current));
       // Like a conversation: when Saplaya asks a question by voice, listen for the answer.
       // In voice mode the conversation simply continues, like a call.
-      followUpRef.current = viaVoice && (voiceModeRef.current !== 'off' || /[?？]\s*$/.test(replyText.trim()));
+      followUpRef.current = viaVoice && ((voiceModeRef.current !== 'off' && prefsRef.current.conversation) || /[?？]\s*$/.test(replyText.trim()));
     } catch (error) {
       if (!controller.signal.aborted) {
         const message = error instanceof Error ? error.message : 'Something went wrong.';
@@ -572,7 +588,7 @@ export function AssistantWidget() {
     commandRef.current = recognition;
     setListening(true);
     if (voiceModeRef.current === 'off') setOpen(true);
-    chime();
+    ding();
     // Give the wake listener a moment to release the microphone.
     window.setTimeout(() => {
       try { recognition.start(); } catch { setListening(false); }
@@ -588,7 +604,7 @@ export function AssistantWidget() {
     setListening(true);
     setInterim('');
     if (voiceModeRef.current === 'off') setOpen(true);
-    chime();
+    ding();
     const tokenReady = getCheckoutToken();
     // Live words on computers, where the browser's recogniser can share the microphone. A guess only:
     // the recording decides what was said.
@@ -748,6 +764,8 @@ export function AssistantWidget() {
     let failures = 0;
     /** Waking up opens the voice stage at once, wherever the person is on the site. */
     const showStage = () => {
+      // Answer the name at once, like Siri: tone, buzz and the voice screen, before anything else.
+      ding();
       if (voiceModeRef.current === 'off') voiceModeRef.current = 'full';
       setVoiceMode(voiceModeRef.current);
     };
@@ -786,7 +804,7 @@ export function AssistantWidget() {
           if (request.length > 1 && (typeof confidence !== 'number' || confidence === 0 || confidence >= 0.6)) {
             stopWake();
             showStage();
-            chime();
+            ding();
             void sendRef.current(request, true, recognition.lang);
           } else {
             // Just the name, or words it could not make out (perhaps another language): record and transcribe.
@@ -826,6 +844,54 @@ export function AssistantWidget() {
     stopSpeaking();
   }, [stopSpeaking]);
 
+  // Other pages (for example the account page) can open Saplaya's settings.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const section = (event as CustomEvent<{ section?: SettingsSection }>).detail?.section;
+      setOpen(true);
+      setSettingsSection(section ?? 'plan');
+      setSettingsOpen(true);
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, []);
+
+  const authed = useCallback(async (path: string, init?: RequestInit) => {
+    const token = await getCheckoutToken();
+    return fetch(`${apiUrl()}${path}`, { ...init, headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${token}` }, cache: 'no-store' });
+  }, []);
+
+  const changeSettings = useCallback((patch: Partial<AssistantSettings>) => {
+    if (patch.speak !== undefined) { setSpeak(patch.speak); if (!patch.speak) stopSpeaking(); }
+    if (patch.handsFree !== undefined) { handsFreeChosen.current = true; setMicBlocked(false); setHandsFree(patch.handsFree); if (patch.handsFree) setWakeConsent(true); }
+    if (patch.memory !== undefined) setMemory(patch.memory);
+    setPrefs((current) => ({ ...current, ...patch }));
+  }, [stopSpeaking]);
+
+  /** Adds chosen or pasted photos, within the per-message and daily limits. */
+  const addPhotos = useCallback(async (files: File[]) => {
+    const images = files.filter((file) => file.type.startsWith('image/'));
+    if (!images.length) return;
+    const current = planRef.current;
+    const leftToday = current?.plan === 'standard' && current.limits?.images !== undefined ? Math.max(0, current.limits.images - (current.used.images ?? 0)) : Infinity;
+    const room = Math.min(PHOTOS_PER_MESSAGE - photos.length, leftToday - photos.length);
+    if (room <= 0) {
+      if (leftToday <= photos.length) {
+        push({ kind: 'upgrade', text: 'You have used today’s free photos. Get Pro to send as many as you like.' });
+        setLimitReached(true);
+      } else {
+        push({ kind: 'error', text: `Up to ${PHOTOS_PER_MESSAGE} photos per message.` });
+      }
+      return;
+    }
+    try {
+      const ready = await Promise.all(images.slice(0, room).map((file) => shrinkPhoto(file)));
+      setPhotos((existing) => [...existing, ...ready].slice(0, PHOTOS_PER_MESSAGE));
+    } catch (error) {
+      push({ kind: 'error', text: error instanceof Error ? error.message : 'This photo could not be read.' });
+    }
+  }, [photos.length, push]);
+
   const newChat = useCallback(() => {
     abortRef.current?.abort();
     stopSpeaking();
@@ -859,25 +925,21 @@ export function AssistantWidget() {
     }
   }, [payPhone, session.profile?.full_name]);
 
-  const forgetEverything = useCallback(async () => {
-    try {
-      const token = await getCheckoutToken();
-      await fetch(`${apiUrl()}/me/assistant/memory`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-    } catch { /* cleared locally either way */ }
-    window.sessionStorage.removeItem(SESSION_KEY);
-    setEntries([]);
-    setMemory(false);
-  }, []);
-
   if (!available || hidden) return null;
 
   const estimate = cart.lines.reduce((sum, line) => {
     const total = Math.round(packagedPrice(line.product, line.product.retail_price, line.pkg ?? 'essential') * line.qty);
     return lineCounts(total) ? sum + total : sum;
   }, 0);
+  const submit = () => {
+    if (!draft.trim() && !photos.length) return;
+    const attached = photos;
+    setPhotos([]);
+    void send(draft, false, undefined, attached);
+  };
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    void send(draft);
+    submit();
   };
   const close = () => { setOpen(false); setMenuOpen(false); stopSpeaking(); commandRef.current?.abort(); };
   /** Hides the panel but keeps the reply streaming and speaking, so the person can carry on browsing. */
@@ -904,6 +966,7 @@ export function AssistantWidget() {
   const voiceLeft = plan?.limits ? Math.max(0, plan.limits.voice - plan.used.voice) : null;
   const working = busy || speaking || listening;
   const iconButton = 'grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-milk hover:text-ink';
+  const headerButton = cn(iconButton, isPro && 'text-white/80 hover:bg-white/10 hover:text-white');
   const proReady = tiers.some((option) => option.id === 'pro' && option.available);
   const messagesLeft = plan?.limits ? Math.max(0, plan.limits.messages - plan.used.messages) : null;
   const signedIn = session.status === 'signed_in';
@@ -944,33 +1007,34 @@ export function AssistantWidget() {
             transition={{ duration: 0.22, ease: 'easeOut' }}
             className={cn('fixed inset-0 z-50 flex flex-col bg-white sm:overflow-hidden sm:rounded-3xl sm:border sm:border-line sm:shadow-[0_30px_80px_-24px_rgba(20,40,20,0.45)]', maximized ? 'sm:inset-6 lg:inset-x-[max(1.5rem,calc(50vw-32rem))]' : 'sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[min(44rem,calc(100dvh-3rem))] sm:w-[27rem]')}
           >
-            <header className="flex items-center gap-1 border-b border-line px-3 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+            <header className={cn('flex items-center gap-1 px-3 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]', isPro ? 'bg-[#06180C] text-white' : 'border-b border-line')}>
               <IntelligenceMark size={30} active={listening || speaking} />
               <h2 className="ml-1.5 flex min-w-0 flex-1 items-center gap-1.5 truncate font-display text-[15px] font-extrabold tracking-tight">
                 {NAME}
-                {isPro && <span className="rounded-full bg-leaf-deep px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-sun">Pro</span>}
+                {isPro && <span className="flex items-center gap-1 rounded-full bg-gradient-to-r from-[#FFE082] to-[#FFB300] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#2B1D00]"><Crown size={11} aria-hidden />Pro</span>}
               </h2>
-              <button type="button" onClick={newChat} aria-label="New chat" title="New chat" className={iconButton}><SquarePen size={17} aria-hidden /></button>
+              <button type="button" onClick={newChat} aria-label="New chat" title="New chat" className={headerButton}><SquarePen size={17} aria-hidden /></button>
               {canWake && (
                 <button
                   type="button"
-                  onClick={() => { handsFreeChosen.current = true; setMicBlocked(false); setHandsFree((value) => !value); }}
+                  onClick={() => changeSettings({ handsFree: !handsFree })}
                   aria-pressed={handsFree}
-                  aria-label={handsFree ? 'Turn off hands-free' : 'Turn on hands-free: say "Saplaya" to talk'}
-                  title={handsFree ? 'Hands-free on' : 'Hands-free'}
-                  className={cn(iconButton, handsFree && 'bg-sun text-ink hover:bg-sun')}
+                  aria-label={handsFree ? 'Turn off “Hey Saplaya”' : 'Turn on “Hey Saplaya”'}
+                  title={handsFree ? '“Hey Saplaya” on' : '“Hey Saplaya” off'}
+                  className={cn(headerButton, handsFree && (isPro ? 'bg-[#FFD54F] text-[#2B1D00] hover:bg-[#FFD54F]' : 'bg-sun text-ink hover:bg-sun'))}
                 >
                   {handsFree ? <Ear size={17} aria-hidden /> : <EarOff size={17} aria-hidden />}
                 </button>
               )}
-              <button type="button" onClick={() => { setSpeak((value) => !value); stopSpeaking(); }} aria-label={speak ? 'Mute voice' : 'Turn voice on'} title={speak ? 'Mute voice' : 'Voice off'} className={iconButton}>
+              <button type="button" onClick={() => changeSettings({ speak: !speak })} aria-label={speak ? 'Mute voice' : 'Turn voice on'} title={speak ? 'Mute voice' : 'Voice off'} className={headerButton}>
                 {speak ? <Volume2 size={17} aria-hidden /> : <VolumeX size={17} aria-hidden />}
               </button>
-              <button type="button" onClick={() => setMaximized((value) => !value)} aria-label={maximized ? 'Make smaller' : 'Make larger'} title={maximized ? 'Make smaller' : 'Make larger'} className={cn(iconButton, 'hidden sm:grid')}>
+              <button type="button" onClick={() => { setSettingsSection('plan'); setSettingsOpen(true); }} aria-label="Settings" title="Settings" className={headerButton}><Settings2 size={17} aria-hidden /></button>
+              <button type="button" onClick={() => setMaximized((value) => !value)} aria-label={maximized ? 'Make smaller' : 'Make larger'} title={maximized ? 'Make smaller' : 'Make larger'} className={cn(headerButton, 'hidden sm:grid')}>
                 {maximized ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
               </button>
-              <button type="button" onClick={minimize} aria-label="Minimize (keeps working)" title="Minimize" className={iconButton}><Minus size={18} aria-hidden /></button>
-              <button type="button" onClick={close} aria-label={`Close ${NAME}`} className={iconButton}><X size={18} aria-hidden /></button>
+              <button type="button" onClick={minimize} aria-label="Minimize (keeps working)" title="Minimize" className={headerButton}><Minus size={18} aria-hidden /></button>
+              <button type="button" onClick={close} aria-label={`Close ${NAME}`} className={headerButton}><X size={18} aria-hidden /></button>
             </header>
             {isPro && handsFree && micBlocked && <p className="bg-sun-soft px-4 py-1.5 text-[11px] font-semibold text-ink">Allow the microphone to use hands-free.</p>}
 
@@ -994,6 +1058,7 @@ export function AssistantWidget() {
                         </button>
                       ))}
                     </div>
+                    <p className="mt-4 flex items-center gap-1.5 text-xs text-ink-soft"><ImagePlus size={14} aria-hidden className="text-leaf" />Send a photo of a shopping list, your fridge or a dish.</p>
                     {canWake && !micGranted && !wakeConsent && (
                       <button
                         type="button"
@@ -1009,7 +1074,19 @@ export function AssistantWidget() {
                   </div>
                 )}
                 {entries.map((entry) => {
-                  if (entry.kind === 'user') return <p key={entry.id} className="ml-auto max-w-[85%] whitespace-pre-line rounded-3xl bg-milk px-4 py-2.5 text-ink ring-1 ring-line">{entry.text}</p>;
+                  if (entry.kind === 'user') {
+                    return (
+                      <div key={entry.id} className="ml-auto flex max-w-[85%] flex-col items-end gap-1.5">
+                        {entry.photos?.length ? (
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            {entry.photos.map((src, index) => <img key={index} src={src} alt="Your photo" className="h-24 w-24 rounded-2xl object-cover ring-1 ring-line" />)}
+                          </div>
+                        ) : null}
+                        {entry.text && <p className="whitespace-pre-line rounded-3xl bg-milk px-4 py-2.5 text-ink ring-1 ring-line">{entry.text}</p>}
+                      </div>
+                    );
+                  }
                   if (entry.kind === 'assistant') {
                     return (
                       <div key={entry.id} className="flex gap-3">
@@ -1079,68 +1156,43 @@ export function AssistantWidget() {
                   <span className="ml-auto shrink-0 font-bold text-ink">≈ {formatTZS(estimate)}</span>
                 </p>
               )}
-              <form onSubmit={onSubmit} className="relative rounded-[26px] border border-line bg-white p-2 shadow-[0_6px_24px_-12px_rgba(20,40,20,0.35)] focus-within:border-leaf/50">
+              <form onSubmit={onSubmit} className={cn('relative rounded-[26px] border bg-white p-2 shadow-[0_6px_24px_-12px_rgba(20,40,20,0.35)]', isPro ? 'border-[#FFB300]/50 focus-within:border-[#FFB300]' : 'border-line focus-within:border-leaf/50')}>
+                {photos.length > 0 && (
+                  <div className="flex gap-2 px-1.5 pt-1">
+                    {photos.map((photo, index) => (
+                      <span key={index} className="relative">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={photo.preview} alt={`Photo ${index + 1}`} className="h-16 w-16 rounded-2xl object-cover ring-1 ring-line" />
+                        <button type="button" aria-label={`Remove photo ${index + 1}`} onClick={() => setPhotos((list) => list.filter((_, at) => at !== index))} className="absolute -right-1.5 -top-1.5 grid h-6 w-6 place-items-center rounded-full bg-ink text-white"><X size={12} aria-hidden /></button>
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <textarea
                   ref={composerRef}
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); } }}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); } }}
+                  onPaste={(event) => {
+                    const files = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
+                    if (files.length) { event.preventDefault(); void addPhotos(files); }
+                  }}
                   rows={1}
                   maxLength={1000}
-                  placeholder={`Message ${NAME}`}
+                  placeholder={photos.length ? 'Ask about your photo' : `Message ${NAME}`}
                   aria-label={`Message ${NAME}`}
-                  className="max-h-32 min-h-[2.5rem] w-full resize-none bg-transparent px-2.5 py-2 text-[15px] outline-none [field-sizing:content]"
+                  className="max-h-32 min-h-[2.5rem] w-full resize-none bg-transparent px-2.5 py-2 text-[15px] outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 [field-sizing:content]"
                 />
                 <div className="flex items-center gap-1.5">
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setMenuOpen((value) => !value)}
-                      aria-haspopup="menu"
-                      aria-expanded={menuOpen}
-                      aria-label={isPro ? `Model: ${tier === 'pro' ? 'Pro' : 'everyday'}` : 'Choose a model or upgrade'}
-                      className="inline-flex h-9 items-center gap-1 rounded-full px-2.5 text-xs font-extrabold text-ink-soft transition hover:bg-milk hover:text-ink"
-                    >
-                      {isPro && tier === 'pro' ? <><Crown size={15} aria-hidden className="text-sun-deep" /> Pro</> : <MessageCircle size={16} aria-hidden />}
-                      <ChevronDown size={14} aria-hidden />
+                  <button type="button" onClick={() => photoInputRef.current?.click()} aria-label="Add photos" title="Add photos" className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-milk hover:text-ink"><ImagePlus size={18} aria-hidden /></button>
+                  <input ref={photoInputRef} type="file" accept="image/*" multiple hidden onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void addPhotos(files); }} />
+                  {isPro ? (
+                    <span className="inline-flex h-8 items-center gap-1 rounded-full bg-gradient-to-r from-[#FFE082] to-[#FFB300] px-2.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-[#2B1D00]"><Crown size={13} aria-hidden />Pro</span>
+                  ) : (
+                    <button type="button" onClick={() => setUpgradeOpen(true)} className="inline-flex h-9 items-center gap-1 rounded-full px-2.5 text-xs font-extrabold text-ink-soft transition hover:bg-milk hover:text-ink">
+                      <Crown size={14} aria-hidden className="text-sun-deep" />{messagesLeft !== null && messagesLeft <= 5 ? `${messagesLeft} left today` : 'Get Pro'}
                     </button>
-                    {menuOpen && (
-                      <div role="menu" className="absolute bottom-11 left-0 z-10 w-72 rounded-2xl border border-line bg-white p-1.5 shadow-xl">
-                        <button type="button" role="menuitemradio" aria-checked={tier !== 'pro' || !isPro} onClick={() => { setTier('standard'); setMenuOpen(false); }} className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-milk">
-                          <MessageCircle size={17} aria-hidden className="mt-0.5 shrink-0 text-leaf" />
-                          <span className="flex-1">
-                            <span className="block text-sm font-extrabold text-ink">{NAME}</span>
-                            <span className="block text-xs text-ink-soft">{messagesLeft === null ? 'Everyday help' : `Everyday help · ${messagesLeft} messages left today`}</span>
-                          </span>
-                          {(tier !== 'pro' || !isPro) && <Check size={16} aria-hidden className="mt-0.5 text-leaf" />}
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={isPro && tier === 'pro'}
-                          onClick={() => { setMenuOpen(false); if (isPro) setTier('pro'); else setUpgradeOpen(true); }}
-                          className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-milk"
-                        >
-                          <Crown size={17} aria-hidden className="mt-0.5 shrink-0 text-sun-deep" />
-                          <span className="flex-1">
-                            <span className="block text-sm font-extrabold text-ink">{NAME} Pro</span>
-                            <span className="block text-xs text-ink-soft">Unlimited chats and voice, smarter answers</span>
-                          </span>
-                          {isPro ? (tier === 'pro' && <Check size={16} aria-hidden className="mt-0.5 text-leaf" />) : <span className="rounded-full bg-sun px-2 py-0.5 text-[11px] font-extrabold text-ink">Upgrade</span>}
-                        </button>
-                        <div className="mt-1 border-t border-line px-3 pb-1 pt-2 text-[11px] text-ink-mute">
-                          {session.status === 'signed_in' && (
-                            <label className="flex items-center gap-2 py-1">
-                              <input type="checkbox" checked={memory} onChange={(event) => setMemory(event.target.checked)} />
-                              <span className="font-bold text-ink">Remember my preferences</span>
-                            </label>
-                          )}
-                          <button type="button" onClick={() => { setMenuOpen(false); void forgetEverything(); }} className="inline-flex items-center gap-1 py-1 font-bold text-red-700 hover:underline"><Trash2 size={12} aria-hidden />Delete my chats</button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  {messagesLeft !== null && messagesLeft <= 5 && <span className="text-[11px] font-semibold text-ink-mute">{messagesLeft} left today</span>}
+                  )}
                   <span className="flex-1" />
                   {canListen && (
                     <button type="button" onClick={toggleListening} aria-pressed={listening} aria-label={listening ? 'Stop listening' : 'Speak'} className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-full transition', listening ? 'animate-pulse bg-red-600 text-white' : 'text-ink-soft hover:bg-milk hover:text-ink')}>
@@ -1150,11 +1202,31 @@ export function AssistantWidget() {
                   {canListen && (
                     <button type="button" onClick={startVoice} aria-label="Voice mode" title="Voice mode" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink text-sun transition hover:bg-leaf-deep"><AudioLines size={17} aria-hidden /></button>
                   )}
-                  <button type="submit" disabled={!draft.trim() || busy} aria-label="Send" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-leaf text-white transition hover:bg-leaf-deep disabled:bg-line disabled:text-ink-mute"><ArrowUp size={18} aria-hidden /></button>
+                  <button type="submit" disabled={(!draft.trim() && !photos.length) || busy} aria-label="Send" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-leaf text-white transition hover:bg-leaf-deep disabled:bg-line disabled:text-ink-mute"><ArrowUp size={18} aria-hidden /></button>
                 </div>
               </form>
               <p className="mt-1.5 text-center text-[10px] text-ink-mute">{NAME} can make mistakes. Check prices and amounts before you pay.</p>
             </div>
+            <AnimatePresence>
+              {settingsOpen && (
+                <SettingsPanel
+                  settings={{ ...prefs, speak, handsFree, memory }}
+                  onChange={changeSettings}
+                  section={settingsSection}
+                  onSection={setSettingsSection}
+                  onClose={() => setSettingsOpen(false)}
+                  plan={plan}
+                  isPro={isPro}
+                  signedIn={signedIn}
+                  canWake={canWake}
+                  language={languageRef.current ?? (typeof navigator !== 'undefined' ? navigator.language : 'en')}
+                  onGetPro={() => { setSettingsOpen(false); setUpgradeOpen(true); }}
+                  onLogin={() => session.openAuth('Log in to get Saplaya Pro.')}
+                  onClearChat={newChat}
+                  authed={authed}
+                />
+              )}
+            </AnimatePresence>
           </motion.section>
         )}
       </AnimatePresence>
@@ -1179,6 +1251,10 @@ export function AssistantWidget() {
             onMinimize={() => setVoiceMode('mini')}
             onExpand={() => setVoiceMode('full')}
             onUpgrade={() => { endVoice(); setOpen(true); setUpgradeOpen(true); }}
+            keepAwake={prefs.keepAwake}
+            haptics={prefs.haptics}
+            nickname={prefs.nickname.trim() || undefined}
+            onSettings={() => { endVoice(); setOpen(true); setSettingsSection('voice'); setSettingsOpen(true); }}
           />
         )}
       </AnimatePresence>
@@ -1197,6 +1273,7 @@ export function AssistantWidget() {
           className={cn(
             'fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 z-50 flex items-center gap-2.5 rounded-full font-display font-extrabold tracking-tight text-ink shadow-[0_12px_28px_-10px_rgba(18,63,22,0.75)] sm:left-6 sm:border sm:border-sun sm:bg-white sm:py-1.5 sm:pl-1.5 sm:pr-5 xl:bottom-8',
             listening && 'sm:border-red-300',
+            isPro && 'sm:border-[#FFB300] sm:bg-[#06180C] sm:text-[#FFE082]',
           )}
         >
           <span className="relative">
@@ -1205,7 +1282,7 @@ export function AssistantWidget() {
             {!listening && working && <span aria-hidden className="absolute -right-0.5 -top-0.5 h-3.5 w-3.5 animate-pulse rounded-full bg-sun ring-2 ring-white" />}
             {listening && <span aria-hidden className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-red-600 text-white ring-2 ring-white"><Mic size={11} /></span>}
           </span>
-          <span className="hidden sm:inline">{NAME}</span>
+          <span className="hidden sm:inline">{NAME}{isPro ? ' Pro' : ''}</span>
         </motion.button>
       )}
     </>

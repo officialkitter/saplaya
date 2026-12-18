@@ -27,6 +27,8 @@ type Deps = {
   access?: {
     proUntil: (userId: string) => Promise<string | null>;
     claim: (userId: string, voice: boolean, pro: boolean) => Promise<{ allowed: boolean; messages: number; voice: number }>;
+    /** Counts photos for today; Standard has a daily limit. */
+    claimImages?: (userId: string, count: number, pro: boolean) => Promise<{ allowed: boolean; images: number; limit: number | null }>;
   };
   now?: () => number;
 };
@@ -37,7 +39,17 @@ const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const turnInput = z.object({
   session_id: z.string().uuid().optional(),
-  text: z.string().trim().min(1).max(1000),
+  text: z.string().trim().max(1000).default(''),
+  /** Photos with the message, already made small by the app (JPEG, PNG or WebP, base64). */
+  images: z.array(z.object({
+    mime: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+    data: z.string().min(100).max(1_400_000).regex(/^[A-Za-z0-9+/]+=*$/),
+  })).max(3).default([]),
+  /** Personal settings: how to address the shopper, what they said about themselves, answer length and language. */
+  nickname: z.string().trim().max(40).optional().catch(undefined),
+  about: z.string().trim().max(400).optional().catch(undefined),
+  style: z.enum(['short', 'balanced', 'detailed']).optional().catch(undefined),
+  reply_language: z.string().trim().max(35).regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/).optional().catch(undefined),
   /** The browser or device language (BCP 47), a hint only. Replies follow the language the person uses. */
   language: z.string().trim().max(35).regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/).optional().catch(undefined),
   memory: z.boolean().default(false),
@@ -195,6 +207,7 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
     const parsed = turnInput.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid message.' });
     const input = parsed.data;
+    if (!input.text && !input.images.length) return res.status(400).json({ error: 'Invalid message.' });
     let isPro = !access;
     if (access) {
       try {
@@ -209,6 +222,20 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
     const tier: Tier = input.tier ?? (standard ? 'standard' : 'pro');
     if (tier === 'pro' && !isPro) return res.status(402).json({ error: `${TIER_NAMES.pro} is for Pro members.`, code: 'pro_required' });
     if (!tierAvailable(tier)) return res.status(503).json({ error: 'The assistant is not available right now.' });
+    if (access?.claimImages && input.images.length) {
+      try {
+        const photos = await access.claimImages(userId, input.images.length, isPro);
+        if (!photos.allowed) {
+          return res.status(429).json({
+            error: `You have sent today’s ${photos.limit ?? ''} free photos. Get Pro to send more, or describe it in words.`.replace('  ', ' '),
+            code: 'photo_limit',
+          });
+        }
+      } catch (error) {
+        console.error('Could not count assistant photos:', error instanceof Error ? error.message : error);
+        return res.status(503).json({ error: 'The assistant is not available right now.' });
+      }
+    }
     if (access) {
       let usage;
       try {
@@ -277,12 +304,22 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
     };
 
     const heard = redactSensitive(input.text);
+    /** What the model reads when only photos were sent. */
+    const asked = heard || 'Here is a photo. Tell me briefly what you see and how you can help with it.';
     const basket: BasketLine[] = input.basket.map((line) => ({ ...line }));
     const state: ToolState = { turn: (stored.turn ?? 0) + 1, basket, lastQuote: stored.lastQuote ?? null, latestUserText: heard };
-    const note = contextNote({ basket, signedIn, memoryEnabled, memory, language: input.language, place: input.place ? redactSensitive(input.place) : undefined, timeZone: input.time_zone, now: new Date(started) });
-    const messages: unknown[] = tier === 'pro'
-      ? [...history, { role: 'user', content: [{ type: 'text', text: note }, { type: 'text', text: heard }] } satisfies BetaMessageParam]
-      : [...history, { role: 'user', parts: [{ text: note }, { text: heard }] } satisfies GeminiContent];
+    const note = contextNote({
+      basket, signedIn, memoryEnabled, memory, language: input.language, place: input.place ? redactSensitive(input.place) : undefined, timeZone: input.time_zone, now: new Date(started),
+      nickname: input.nickname ? redactSensitive(input.nickname) : undefined,
+      about: input.about ? redactSensitive(input.about) : undefined,
+      style: input.style,
+      replyLanguage: input.reply_language,
+      photos: input.images.length,
+    });
+    const userMessage = tier === 'pro'
+      ? { role: 'user', content: [{ type: 'text', text: note }, ...input.images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mime, data: image.data } })), { type: 'text', text: asked }] } as BetaMessageParam
+      : { role: 'user', parts: [{ text: note }, ...input.images.map((image) => ({ inlineData: { mimeType: image.mime, data: image.data } })), { text: asked }] } as GeminiContent;
+    const messages: unknown[] = [...history, userMessage];
 
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -295,7 +332,7 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
     const abort = new AbortController();
     res.on('close', () => { if (!res.writableEnded) abort.abort(); });
 
-    send('heard', { text: heard });
+    send('heard', { text: heard || (input.images.length === 1 ? 'Photo' : `${input.images.length} photos`) });
     const stream = languageTagFilter(
       (delta) => {
         if (firstTextMs === null) firstTextMs = now() - started;
@@ -339,6 +376,15 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
       }
     }
 
+    // Photos are not kept: the stored conversation only notes that they were sent.
+    const photoNote = { text: `[The shopper sent ${input.images.length === 1 ? 'a photo' : `${input.images.length} photos`} here; it is no longer available.]` };
+    if (input.images.length) {
+      if ('content' in userMessage && Array.isArray(userMessage.content)) {
+        userMessage.content = (userMessage.content as { type: string }[]).map((block) => (block.type === 'image' ? { type: 'text', text: photoNote.text } : block)) as BetaMessageParam['content'];
+      } else if ('parts' in userMessage) {
+        userMessage.parts = userMessage.parts.map((part) => (part.inlineData ? photoNote : part));
+      }
+    }
     const savedState: StoredState = { turn: state.turn, lastQuote: state.lastQuote, engine: tier };
     const record = { user_id: userId, messages, state: savedState, updated_at: new Date(now()).toISOString() };
     const saved = sessionId
@@ -360,6 +406,21 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
     const { data, error } = await db.from('assistant_memory').select('key, value, updated_at').eq('user_id', req.userId!).order('key');
     if (error) return res.status(500).json({ error: 'Could not load saved preferences.' });
     res.json({ items: data ?? [] });
+  });
+
+  /** Deletes one saved preference. */
+  router.delete('/me/assistant/memory/:key', requireUser, async (req: AssistantRequest, res) => {
+    const key = String(req.params.key ?? '').slice(0, 40);
+    const { error } = await db.from('assistant_memory').delete().eq('user_id', req.userId!).eq('key', key);
+    if (error) return res.status(500).json({ error: 'Could not delete it. Please try again.' });
+    res.json({ deleted: key });
+  });
+
+  /** Deletes stored conversations only; saved preferences stay. */
+  router.delete('/me/assistant/sessions', requireUser, async (req: AssistantRequest, res) => {
+    const { error } = await db.from('assistant_sessions').delete().eq('user_id', req.userId!);
+    if (error) return res.status(500).json({ error: 'Could not delete your chats. Please try again.' });
+    res.json({ deleted: true });
   });
 
   /** Deletes saved preferences and every stored conversation for this shopper. */

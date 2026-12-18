@@ -7,8 +7,8 @@ test('Pro price and Standard limits come from settings, with safe defaults', () 
   assert.equal(proPrice({ ASSISTANT_PRO_PRICE_TZS: '15000' }), 15000);
   assert.equal(proPrice({ ASSISTANT_PRO_PRICE_TZS: 'abc' }), 10000);
   assert.equal(proPrice({ ASSISTANT_PRO_PRICE_TZS: '10' }), 10000);
-  assert.deepEqual(standardLimits({}), { messages: 30, voice: 5 });
-  assert.deepEqual(standardLimits({ ASSISTANT_STANDARD_DAILY_MESSAGES: '50', ASSISTANT_STANDARD_DAILY_VOICE: '0' }), { messages: 50, voice: 0 });
+  assert.deepEqual(standardLimits({}), { messages: 30, voice: 5, images: 5 });
+  assert.deepEqual(standardLimits({ ASSISTANT_STANDARD_DAILY_MESSAGES: '50', ASSISTANT_STANDARD_DAILY_VOICE: '0', ASSISTANT_STANDARD_DAILY_PHOTOS: '9' }), { messages: 50, voice: 0, images: 9 });
 });
 
 /** A tiny stand-in for the Supabase client: one stored row per table and recorded RPC calls. */

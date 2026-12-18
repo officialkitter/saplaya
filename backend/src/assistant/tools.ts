@@ -28,7 +28,8 @@ export type AssistantAction =
   | { type: 'checkout' }
   | { type: 'handoff'; email: string; phone: string; summary: string }
   | { type: 'open_product'; product_id: string; product: Record<string, unknown> }
-  | { type: 'navigate'; page: AssistantPage; query?: string };
+  | { type: 'navigate'; page: AssistantPage; query?: string }
+  | { type: 'clear_basket' };
 
 /** Pages the assistant can open for the shopper. */
 export const ASSISTANT_PAGES = ['home', 'market', 'highlights', 'basket', 'orders', 'lists', 'help', 'contact', 'account', 'how_it_works'] as const;
@@ -97,6 +98,16 @@ const inputs = {
   handoff_to_human: z.object({ summary: z.string().trim().min(1).max(600) }),
   remember_preference: z.object({ key: z.string().trim().min(1).max(40), value: z.string().trim().min(1).max(200) }),
   forget_preferences: z.object({ key: z.string().trim().min(1).max(40).optional() }),
+  get_highlights: z.object({ section: z.enum(['recommended', 'special', 'trending', 'picked', 'budget', 'combos']).optional() }),
+  plan_meals: z.object({
+    budget_tzs: z.number().int().min(500).max(1_000_000_000),
+    people: z.number().int().min(1).max(50).optional(),
+    days: z.number().int().min(1).max(14).optional(),
+    likes: z.string().trim().max(400).optional(),
+    avoid: z.string().trim().max(200).optional(),
+    utensils: z.array(z.string().trim().min(1).max(40)).max(24).optional(),
+  }),
+  clear_basket: z.object({}),
 } as const;
 
 export type ToolName = keyof typeof inputs;
@@ -178,6 +189,29 @@ const definitions: Record<ToolName, { description: string; input_schema: JsonSch
   forget_preferences: {
     description: 'Delete one saved preference by key, or all of them when key is left out.',
     input_schema: { type: 'object', properties: { key: { type: 'string' } } },
+  },
+  get_highlights: {
+    description: 'Today\'s offers and picks: recommended staples, specials, trending (what people order most), picked for this shopper (from their orders), budget basics, and ready-made combos with their prices. Use for "what is good today", "any offers", "what do people buy", "suggest something", or ideas for a new shopper.',
+    input_schema: { type: 'object', properties: { section: { type: 'string', enum: ['recommended', 'special', 'trending', 'picked', 'budget', 'combos'], description: 'Leave out for a short summary of every section.' } } },
+  },
+  plan_meals: {
+    description: 'Plan meals and a matching shopping list from real Saplaya products within a budget, for a number of people and days, with likes, dislikes and kitchen utensils. Returns meal ideas and priced lines (product ids) that fit the budget. Use for meal plans, weekly shopping and "what can I cook with TZS X". Afterwards offer to add the list to the basket with add_to_basket.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        budget_tzs: { type: 'number', description: 'Total budget in TZS.' },
+        people: { type: 'number' },
+        days: { type: 'number', description: '1 to 14.' },
+        likes: { type: 'string', description: 'Dishes or foods they like, e.g. "pilau, beans, fish".' },
+        avoid: { type: 'string', description: 'Foods to avoid, e.g. "pork, peanuts".' },
+        utensils: { type: 'array', items: { type: 'string' }, description: 'Kitchen tools they have, e.g. "gas cooker", "oven", "blender".' },
+      },
+      required: ['budget_tzs'],
+    },
+  },
+  clear_basket: {
+    description: 'Empty the whole basket. Only when the shopper clearly asks to clear, empty or start the basket again.',
+    input_schema: { type: 'object', properties: {} },
   },
 };
 
@@ -466,6 +500,47 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
     case 'forget_preferences': {
       await ctx.memory.forget(input.key);
       return json({ forgotten: input.key ?? 'all' });
+    }
+    case 'get_highlights': {
+      const { status, body } = await api('/highlights');
+      if (status >= 400) return fail('Highlights could not be loaded right now.');
+      const brief = (items: any[], count: number) => (Array.isArray(items) ? items : []).filter((item) => Number(item?.stock) > 0).slice(0, count).map(productSummary);
+      const combos = (Array.isArray(body?.combos) ? body.combos : []).slice(0, 6).map((combo: any) => ({
+        name: combo.name, description: combo.description || undefined,
+        total_tzs: money(combo.total),
+        items: (combo.lines ?? []).slice(0, 10).map((line: any) => ({ product_id: line.product?.id, name: line.product ? labeledName(line.product) : 'Item', qty: Number(line.qty), unit: line.product?.unit })),
+      }));
+      const sections = Array.isArray(body?.sections) ? body.sections : [];
+      if (input.section === 'combos') return json({ combos });
+      if (input.section) {
+        const section = sections.find((item: any) => item.id === input.section);
+        return json({ section: input.section, title: section?.title, items: brief(section?.items, 8) });
+      }
+      return json({
+        sections: sections.map((section: any) => ({ id: section.id, title: section.title, items: brief(section.items, 3) })),
+        combos: combos.slice(0, 3),
+      });
+    }
+    case 'plan_meals': {
+      const { status, body } = await api('/highlights/plan', {
+        method: 'POST',
+        body: { budget: input.budget_tzs, people: input.people ?? 1, days: input.days ?? 1, likes: input.likes ?? '', avoid: input.avoid ?? '', utensils: input.utensils ?? [] },
+      });
+      if (status === 429) return fail('Too many plans were asked for just now. Suggest a few dishes from search_products instead.');
+      if (status >= 400) return fail(String(body?.error ?? 'A plan could not be made right now.'));
+      return json({
+        budget_tzs: input.budget_tzs,
+        total_tzs: money(body?.total),
+        meals: (body?.meals ?? []).map((meal: any) => ({ name: meal.name, description: meal.description })),
+        note: body?.note ?? undefined,
+        lines: (body?.lines ?? []).map((line: any) => ({ product_id: line.product?.id, name: line.product ? labeledName(line.product) : 'Item', qty: Number(line.qty), unit: line.product?.unit, total_tzs: money(line.total) })),
+      });
+    }
+    case 'clear_basket': {
+      const count = state.basket.length;
+      state.basket = [];
+      ctx.emit({ type: 'action', action: { type: 'clear_basket' } });
+      return json({ cleared: count });
     }
   }
   return fail(`Unknown tool ${name}.`);

@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { Bell, Camera, ChevronRight, ListChecks, LogOut, MapPin, Package, Settings, UserRound } from 'lucide-react';
+import { AudioLines, Bell, Camera, ChevronRight, Crown, ListChecks, LogOut, MapPin, Package, Settings, Shield, UserRound } from 'lucide-react';
+import { IntelligenceMark } from '@/components/assistant/IntelligenceMark';
+import { openAssistantSettings } from '@/components/assistant/settings';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { initialsFor, useCustomerSession } from '@/lib/customer-session';
 import { useMarketPath } from '@/lib/market-base';
@@ -120,6 +122,23 @@ export function AccountView() {
           {message && <p role={message.kind === 'error' ? 'alert' : 'status'} className={message.kind === 'error' ? 'text-sm font-semibold text-red-700' : 'text-sm font-semibold text-leaf-deep'}>{message.text}</p>}
         </div>
       </form>
+
+      <section aria-labelledby="saplaya-settings" className="mt-6 overflow-hidden rounded-3xl border border-line bg-white">
+        <div className="flex items-center gap-3 bg-[#06180C] px-5 py-4 text-white">
+          <IntelligenceMark size={36} />
+          <div className="min-w-0 flex-1">
+            <h2 id="saplaya-settings" className="font-display text-lg font-extrabold">Saplaya Intelligence</h2>
+            <p className="text-sm text-white/70">Your assistant: plan, voice, personal touches and privacy.</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
+          {([['plan', 'Plan', Crown], ['voice', 'Voice', AudioLines], ['personal', 'Personal', UserRound], ['privacy', 'Privacy', Shield]] as const).map(([section, label, Icon]) => (
+            <button key={section} type="button" onClick={() => openAssistantSettings(section)} className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-2xl border border-line text-sm font-bold text-ink transition hover:border-leaf/40 hover:bg-leaf-soft">
+              <Icon size={19} aria-hidden className="text-leaf-deep" />{label}
+            </button>
+          ))}
+        </div>
+      </section>
 
       <ul className="mt-6 divide-y divide-line overflow-hidden rounded-3xl border border-line bg-white">
         <Row href={marketPath('/orders')} icon={<Package size={19} aria-hidden />}>Orders</Row>
