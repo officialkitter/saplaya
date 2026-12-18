@@ -543,6 +543,10 @@ export function AssistantWidget() {
     // Live words on computers, where the browser's recogniser can share the microphone. A guess only:
     // the recording decides what was said.
     let liveText = '';
+    /** Words the recogniser is sure of: lets Saplaya answer without waiting for the transcript. */
+    let sureText = '';
+    let sureCount = 0;
+    let finalCount = 0;
     const Constructor = recognitionConstructor();
     let live: Recognition | null = null;
     if (Constructor && window.matchMedia('(pointer: fine)').matches) {
@@ -552,8 +556,22 @@ export function AssistantWidget() {
       live.continuous = true;
       live.onresult = (event) => {
         let heard = '';
-        for (let i = 0; i < event.results.length; i += 1) heard += event.results[i][0].transcript;
+        let sure = '';
+        let sureParts = 0;
+        let finals = 0;
+        for (let i = 0; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          heard += result[0].transcript;
+          if (result.isFinal) {
+            finals += 1;
+            // Chrome and Edge report confidence; speech in another language scores low.
+            if (typeof result[0].confidence === 'number' && result[0].confidence >= 0.8) { sure += result[0].transcript; sureParts += 1; }
+          }
+        }
         liveText = heard.trim();
+        sureText = sure.trim();
+        sureCount = sureParts;
+        finalCount = finals;
         setInterim(liveText);
       };
       live.onerror = () => {};
@@ -561,9 +579,17 @@ export function AssistantWidget() {
     }
     try {
       const result = await captureUtterance({ onLevel: setMicLevel, signal: cancel.signal, endSignal: end.signal });
+      // The recogniser usually settles its last words a moment after the speech ends.
+      for (let wait = 0; live && wait < 5 && liveText && finalCount === 0; wait += 1) await new Promise((resolve) => window.setTimeout(resolve, 100));
       live?.abort();
       setListening(false);
       if (!result || cancel.signal.aborted) { setInterim(''); return; }
+      // Fast path: the recogniser understood every part with confidence, in the language it listened in.
+      if (live && sureText && sureCount === finalCount && sureText.length >= liveText.length * 0.9) {
+        setInterim('');
+        void send(sureText, true, live.lang);
+        return;
+      }
       setTranscribing(true);
       const token = await tokenReady;
       const response = await fetch(`${apiUrl()}/assistant/transcribe`, {

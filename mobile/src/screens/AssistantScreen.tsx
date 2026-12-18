@@ -67,6 +67,8 @@ export default function AssistantScreen({ navigation }: any) {
   const finalTextRef = useRef('');
   /** The recorded sentence (when the phone can save it), written down in any language by the server. */
   const audioUriRef = useRef<string | null>(null);
+  /** The recogniser's confidence in its final words (speech in another language scores low). */
+  const confidenceRef = useRef(0);
   const followUpRef = useRef(false);
   const speechQueue = useRef(0);
   const voiceRef = useRef<Record<string, string | undefined>>({});
@@ -285,6 +287,7 @@ export default function AssistantScreen({ navigation }: any) {
     try { ExpoSpeechRecognitionModule.abort(); } catch { /* idle */ }
     modeRef.current = 'command';
     finalTextRef.current = '';
+    confidenceRef.current = 0;
     audioUriRef.current = null;
     setListening(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -301,7 +304,10 @@ export default function AssistantScreen({ navigation }: any) {
   useSpeechRecognitionEvent('result', (event) => {
     const transcript = event.results[0]?.transcript ?? '';
     if (modeRef.current === 'command') {
-      if (event.isFinal) finalTextRef.current = transcript;
+      if (event.isFinal) {
+        finalTextRef.current = transcript;
+        confidenceRef.current = typeof event.results[0]?.confidence === 'number' ? event.results[0].confidence : 0;
+      }
       setInterim(transcript);
     } else if (modeRef.current === 'wake') {
       const match = WAKE_WORD.exec(transcript);
@@ -337,6 +343,14 @@ export default function AssistantScreen({ navigation }: any) {
     if (mode === 'command') {
       const heard = finalTextRef.current.trim();
       finalTextRef.current = '';
+      // Fast path: the phone understood it with confidence in the language it listened in.
+      if (heard && confidenceRef.current >= 0.8) {
+        audioUriRef.current = null;
+        setListening(false);
+        setInterim('');
+        void send(heard, true, listenLanguage());
+        return;
+      }
       void (async () => {
         // The file is ready shortly after the recogniser stops.
         for (let wait = 0; wait < 6 && !audioUriRef.current; wait += 1) await new Promise((resolve) => setTimeout(resolve, 100));
