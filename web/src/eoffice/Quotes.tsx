@@ -1,0 +1,158 @@
+'use client';
+
+import { motion } from 'framer-motion';
+import { Phone } from 'lucide-react';
+import { useState } from 'react';
+import { cn } from '@/lib/format';
+import { qtyText, send, tzs, useCached, type Hub, type Me, type Perm } from './api';
+import s from './eoffice.module.css';
+import { Btn, Card, Chip, Empty, listItem, Notice, Seg, Sheet, Title } from './ui';
+
+type QuoteRow = {
+  id: string; code: string; status: string; customer_name: string; customer_phone: string; delivery_area: string;
+  delivery_window: string; delivery_date: string; subtotal: number; delivery_fee: number; source: string; created_at: string; created_by_name: string;
+  eoffice_quote_lines?: { count: number }[];
+};
+type QuoteDetail = QuoteRow & { delivery_address: string | null; notes: string | null; lines: { id: string; name: string; unit: string; grade: string | null; qty: number; line_total: number; micro: boolean; off_catalog: boolean }[] };
+
+export const STATUS: Record<string, { label: string; tone: 'plain' | 'green' | 'sun' | 'red' | 'ink' }> = {
+  quoted: { label: 'Quoted', tone: 'plain' },
+  accepted: { label: 'Accepted', tone: 'sun' },
+  procuring: { label: 'At the market', tone: 'sun' },
+  procured: { label: 'Bought', tone: 'green' },
+  packed: { label: 'Packed', tone: 'green' },
+  dispatched: { label: 'On the road', tone: 'ink' },
+  delivered: { label: 'Delivered', tone: 'green' },
+  cancelled: { label: 'Cancelled', tone: 'red' },
+};
+
+const FILTERS = {
+  open: { label: 'Open', statuses: 'quoted,accepted' },
+  moving: { label: 'In progress', statuses: 'procuring,procured,packed,dispatched' },
+  done: { label: 'Done', statuses: 'delivered,cancelled' },
+};
+
+/** The next steps a person may take on a quotation, by status and role. */
+export function nextActions(status: string, perms: Perm[]) {
+  const can = (perm: Perm) => perms.includes(perm);
+  const actions: { to: string; label: string; tone: 'green' | 'ghost' | 'danger' | 'sun' }[] = [];
+  if (status === 'quoted' && can('eoffice.intake')) actions.push({ to: 'accepted', label: 'Customer agreed', tone: 'green' });
+  if ((status === 'quoted' || status === 'accepted') && can('eoffice.intake')) actions.push({ to: 'cancelled', label: 'Cancel', tone: 'danger' });
+  if (status === 'procured' && can('eoffice.dispatch')) actions.push({ to: 'packed', label: 'Packed', tone: 'green' });
+  if (status === 'packed' && can('eoffice.dispatch')) actions.push({ to: 'dispatched', label: 'Out for delivery', tone: 'sun' });
+  if (status === 'dispatched' && can('eoffice.dispatch')) actions.push({ to: 'delivered', label: 'Delivered', tone: 'green' });
+  return actions;
+}
+
+export function Quotes({ me, hub }: { me: Me; hub: Hub }) {
+  const [filter, setFilter] = useState<keyof typeof FILTERS>('open');
+  const [refresh, setRefresh] = useState(0);
+  const list = useCached<{ quotes: QuoteRow[] }>(`/eoffice/quotes?hub_id=${hub.id}&status=${FILTERS[filter].statuses}`, refresh);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const quotes = list.data?.quotes ?? [];
+
+  return (
+    <div>
+      <Title kicker={hub.name}>Quotations</Title>
+      <Seg label="Show" value={filter} onChange={setFilter} options={Object.entries(FILTERS).map(([value, f]) => ({ value: value as keyof typeof FILTERS, label: f.label }))} />
+      <div className="mt-4 space-y-3">
+        {list.stale && <Notice tone="sun">Offline: this is the list saved on this phone.</Notice>}
+        {list.error && <Notice tone="red">{list.error}</Notice>}
+        {!list.loading && !quotes.length && !list.error && <Empty title="Nothing here">New orders taken in Intake show up here.</Empty>}
+        {quotes.map((quote, index) => (
+          <motion.button
+            key={quote.id}
+            type="button"
+            custom={index}
+            variants={listItem}
+            initial="hidden"
+            animate="show"
+            onClick={() => setOpenId(quote.id)}
+            className={cn(s.card, 'block w-full p-4 text-left active:scale-[0.99]')}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[13px] font-extrabold tracking-wider text-[#1B5E20]">{quote.code}</p>
+                <p className="truncate text-[19px] font-extrabold">{quote.customer_name}</p>
+                <p className="text-[14px] text-[#3D4A42]">{quote.delivery_area} · {quote.delivery_date} {quote.delivery_window}</p>
+              </div>
+              <div className="shrink-0 text-right">
+                <Chip tone={STATUS[quote.status]?.tone}>{STATUS[quote.status]?.label ?? quote.status}</Chip>
+                <p className={cn(s.serif, 'mt-1 text-[22px] font-bold')}>{tzs(quote.subtotal + quote.delivery_fee)}</p>
+              </div>
+            </div>
+          </motion.button>
+        ))}
+      </div>
+      <QuoteSheet id={openId} perms={me.perms} onClose={() => setOpenId(null)} onChanged={() => setRefresh((value) => value + 1)} />
+    </div>
+  );
+}
+
+export function QuoteSheet({ id, perms, onClose, onChanged }: { id: string | null; perms: Perm[]; onClose: () => void; onChanged: () => void }) {
+  const detail = useCached<{ quote: QuoteDetail }>(id ? `/eoffice/quotes/${id}` : null);
+  const [busy, setBusy] = useState('');
+  const [message, setMessage] = useState<{ tone: 'green' | 'red' | 'sun'; text: string } | null>(null);
+  const quote = detail.data?.quote;
+
+  const move = async (to: string, label: string) => {
+    if (!quote) return;
+    if (to === 'cancelled' && !window.confirm(`Cancel ${quote.code}? It stays on record as cancelled.`)) return;
+    setBusy(to);
+    setMessage(null);
+    try {
+      const result = await send(`${quote.code}: ${label}`, `/eoffice/quotes/${quote.id}/status`, 'POST', { status: to });
+      setMessage(result.sent ? { tone: 'green', text: `${quote.code} marked ${label.toLowerCase()}.` } : { tone: 'sun', text: 'Saved on this phone. It will be sent when you are back online.' });
+      onChanged();
+      if (result.sent) setTimeout(onClose, 700);
+    } catch (error) {
+      setMessage({ tone: 'red', text: (error as Error).message });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <Sheet open={Boolean(id)} onClose={() => { setMessage(null); onClose(); }} title={quote?.code ?? 'Quotation'}>
+      {!quote && detail.loading && <p className="py-6 text-center font-semibold text-[#3D4A42]">Opening…</p>}
+      {detail.error && <Notice tone="red">{detail.error}</Notice>}
+      {quote && (
+        <div className="space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-[20px] font-extrabold">{quote.customer_name}</p>
+              <p className="text-[15px] text-[#3D4A42]">{quote.delivery_area}{quote.delivery_address ? ` · ${quote.delivery_address}` : ''}</p>
+              <p className="text-[15px] text-[#3D4A42]">{quote.delivery_date}, {quote.delivery_window}</p>
+            </div>
+            <a href={`tel:${quote.customer_phone}`} className="inline-flex min-h-[48px] items-center gap-2 rounded-[14px] border-[1.5px] border-[#2E7D32]/40 px-4 font-bold text-[#1B5E20]"><Phone size={18} /> Call</a>
+          </div>
+          <Chip tone={STATUS[quote.status]?.tone}>{STATUS[quote.status]?.label ?? quote.status}</Chip>
+          <ul className="divide-y divide-[#13201A]/10 rounded-[14px] border border-[#13201A]/12 bg-[#FCFBF7]">
+            {quote.lines.map((line) => (
+              <li key={line.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <span>
+                  <span className="font-bold">{line.name}</span>
+                  <span className="text-[#3D4A42]"> · {qtyText(Number(line.qty))} {line.unit}</span>
+                  {line.off_catalog && <span className="ml-2"><Chip tone="sun">Off-catalog</Chip></span>}
+                  {line.micro && <span className="ml-2"><Chip tone="green">Micro</Chip></span>}
+                </span>
+                <span className="shrink-0 font-bold">{tzs(line.line_total)}</span>
+              </li>
+            ))}
+            <li className="flex justify-between px-4 py-3 text-[#3D4A42]"><span>Delivery</span><span className="font-bold">{tzs(quote.delivery_fee)}</span></li>
+            <li className="flex justify-between px-4 py-3"><span className="font-extrabold">Total</span><span className={cn(s.serif, 'text-[24px] font-bold')}>{tzs(quote.subtotal + quote.delivery_fee)}</span></li>
+          </ul>
+          {quote.notes && <p className="rounded-[14px] bg-[#FFF8E1] px-4 py-3 text-[15px]">{quote.notes}</p>}
+          <p className="text-[13px] text-[#3D4A42]">Taken by {quote.created_by_name} · {new Date(quote.created_at).toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam' })}</p>
+          {message && <Notice tone={message.tone}>{message.text}</Notice>}
+          <div className="grid gap-2 sm:grid-cols-2">
+            {nextActions(quote.status, perms).map((action) => (
+              <Btn key={action.to} tone={action.tone} busy={busy === action.to} onClick={() => move(action.to, action.label)}>{action.label}</Btn>
+            ))}
+          </div>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+

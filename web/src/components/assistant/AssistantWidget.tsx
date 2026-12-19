@@ -49,7 +49,7 @@ type NewEntry = Entry extends infer E ? (E extends unknown ? Omit<E, 'id'> : nev
 
 /** The assistant's everyday name. The product is Saplaya Intelligence; people simply call it Saplaya. */
 const NAME = 'Saplaya';
-const HIDDEN_PREFIXES = ['/admin', '/staff', '/login', '/auth', '/checkout', '/farmers', '/for-farmers', '/401', '/403', '/server-error'];
+const HIDDEN_PREFIXES = ['/admin', '/staff', '/login', '/auth', '/checkout', '/farmers', '/for-farmers', '/401', '/403', '/server-error', '/e-office'];
 const SESSION_KEY = 'saplaya.assistant.session';
 const PREFS_KEY = 'saplaya.assistant.prefs';
 /** The conversation on screen, kept while the person moves between pages. */

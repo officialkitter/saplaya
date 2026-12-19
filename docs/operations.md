@@ -509,3 +509,19 @@ Plain, professional pages for 400, 401, 402, 403, 404, 408, 429, 500, 502, 503 a
   and dried foods including a new Dried sardines / Dagaa family) were added as "Needs approval" with recommended
   prices; they show in the shop only after approval and once a farm adds stock. Matching open-licence photos
   wait in Photo review.
+
+## Saplaya e-Office
+
+Staff office at /e-office (footer link "Saplaya e-Office"): Smart intake (paste, photo or by hand), quotations,
+the morning market run with buy-vs-sell margins and supervisor approval, packing slips and delivery queues,
+and the ledger with a tamper-evident audit trail. Works offline on a phone and sends saved changes when the
+signal returns. Who can do what is set by the six e-Office permissions in Admin, Team, Roles; which hubs a person
+sees follows their operation scope. Hub rules (margin floor, morning cutoff, usual delivery fee) are in
+e-Office, Ledger, for people with e-Office manage. Full details: eoffice/README.md.
+
+## Logo
+
+The Saplaya logo is never redrawn. Inside the platform it is the square logo; browser tabs and the app icon use the
+same logo in a round frame. On holidays a small accessory (for example a Santa hat) sits beside the logo, never in it.
+Motto: You order, We deliver.
+

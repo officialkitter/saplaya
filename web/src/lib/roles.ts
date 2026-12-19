@@ -130,6 +130,12 @@ export const PERM_ROWS: { perm: Perm; label: string }[] = [
   { perm: 'management.manage', label: 'Manage employee scopes, order assignments and commission targets' },
   { perm: 'claims.view', label: 'View order claims and claim history' },
   { perm: 'claims.claim', label: 'Claim and release employee orders' },
+  { perm: 'eoffice.intake', label: 'e-Office: take orders and make quotations' },
+  { perm: 'eoffice.procure', label: 'e-Office: buy at the market and log prices' },
+  { perm: 'eoffice.approve', label: 'e-Office: approve low-margin purchases' },
+  { perm: 'eoffice.dispatch', label: 'e-Office: pack and dispatch orders' },
+  { perm: 'eoffice.ledger', label: 'e-Office: see the margin ledger and audit log' },
+  { perm: 'eoffice.manage', label: 'e-Office: manage hubs and margin rules' },
 ];
 
 /** Which roles a person is allowed to hand out. Nobody can create a role above their own. */

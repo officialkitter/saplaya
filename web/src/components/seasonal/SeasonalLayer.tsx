@@ -57,7 +57,7 @@ function confettiPieces(count: number) {
  */
 export function SeasonalLayer() {
   const pathname = usePathname() ?? '/';
-  const staff = /^\/(admin|staff|farmer)(\/|$)/.test(pathname);
+  const staff = /^\/(admin|staff|farmer|e-office)(\/|$)/.test(pathname);
   const occasion = useOccasion();
   const [hidden, setHidden] = useState(true);
   const [burst, setBurst] = useState(false);

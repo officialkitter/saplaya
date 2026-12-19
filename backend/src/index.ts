@@ -52,6 +52,8 @@ import { publicErrorMessage } from './middleware.js';
 import { createMeRouter } from './me.js';
 import { createProductFeedbackRouter } from './product-feedback.js';
 import { createOccasionsRouter } from './occasions.js';
+import { createEofficeRouter } from './eoffice/router.js';
+import { createServices as createEofficeServices } from './eoffice/services.js';
 import { createPhotoRouter } from './photo-routes.js';
 import { photoFit, photoFrame, type PhotoBox, type PhotoFit, type PhotoFitChoice, type PhotoFrame } from './photos.js';
 import { createListsRouter } from './lists.js';
@@ -338,6 +340,8 @@ app.post('/api/v1/payments/paypal-webhook', rawWebhookBody, async (req, res) => 
 
 // Messages to Saplaya may carry up to three photos, made small by the app.
 app.use('/assistant/turn', express.json({ limit: '5mb' }));
+// e-Office Smart Intake accepts a photo of a handwritten order.
+app.use('/eoffice/intake', express.json({ limit: '8mb' }));
 app.use(express.json());
 app.use(doorRewrite);
 app.use(locationSearchRouter);
@@ -380,7 +384,8 @@ type Perm =
   | 'team.view' | 'team.manage' | 'settings.manage'
   | 'finance.view' | 'marketing.view' | 'stores.view' | 'system.view' | 'team.roles.manage'
   | 'management.view' | 'management.manage'
-  | 'claims.view' | 'claims.claim';
+  | 'claims.view' | 'claims.claim'
+  | 'eoffice.intake' | 'eoffice.procure' | 'eoffice.approve' | 'eoffice.dispatch' | 'eoffice.ledger' | 'eoffice.manage';
 
 const ALL: Perm[] = [
   'dashboard.view', 'orders.view', 'orders.update_status', 'products.view', 'products.edit',
@@ -388,6 +393,7 @@ const ALL: Perm[] = [
   'team.view', 'team.manage', 'settings.manage', 'finance.view', 'marketing.view',
   'stores.view', 'system.view', 'team.roles.manage', 'management.view', 'management.manage',
   'claims.view', 'claims.claim',
+  'eoffice.intake', 'eoffice.procure', 'eoffice.approve', 'eoffice.dispatch', 'eoffice.ledger', 'eoffice.manage',
 ];
 
 // A driver may only move an order along the road; they cannot pack or cancel.
@@ -1009,6 +1015,22 @@ app.use(createOccasionsRouter({
   db,
   requireManager: requirePerm('settings.manage') as unknown as express.RequestHandler,
   userId: (req) => (req as AuthedRequest).userId,
+}));
+
+// Saplaya e-Office (staff): intake, market runs, packing and the audited ledger.
+// The Go, Python and Java services in eoffice/ are optional; without them the gateway does the work.
+app.use(createEofficeRouter({
+  db,
+  requireTeam: requirePerm() as unknown as express.RequestHandler,
+  member: (req) => (req as AuthedRequest).member,
+  services: createEofficeServices({
+    procurementUrl: process.env.EOFFICE_PROCUREMENT_URL?.trim() || undefined,
+    intakeUrl: process.env.EOFFICE_INTAKE_URL?.trim() || undefined,
+    ledgerUrl: process.env.EOFFICE_LEDGER_URL?.trim() || undefined,
+    serviceKey: process.env.EOFFICE_SERVICE_KEY?.trim() || undefined,
+    anthropic: process.env.ANTHROPIC_API_KEY ? new Anthropic() : null,
+    intakeModel: process.env.EOFFICE_INTAKE_MODEL?.trim() || 'claude-opus-5-5',
+  }),
 }));
 
 app.use(createProductFeedbackRouter({

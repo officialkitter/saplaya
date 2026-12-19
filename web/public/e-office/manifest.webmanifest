@@ -1,0 +1,15 @@
+{
+  "name": "Saplaya e-Office",
+  "short_name": "e-Office",
+  "description": "Saplaya staff office: order intake, market buying, packing and the ledger.",
+  "start_url": "/e-office",
+  "scope": "/e-office",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF8F1",
+  "theme_color": "#1B5E20",
+  "icons": [
+    { "src": "/saplaya-round.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

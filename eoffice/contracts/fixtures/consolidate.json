@@ -1,0 +1,181 @@
+{
+  "input": {
+    "date": "2026-12-20",
+    "run": "morning",
+    "cutoff": "10:00",
+    "zones": {
+      "Vegetables": "Fresh produce",
+      "Grains": "Grains and flour",
+      "Fruit": "Fruit"
+    },
+    "lines": [
+      {
+        "line_id": "l1",
+        "quote_id": "q1",
+        "quote_code": "EQ-1001",
+        "customer_name": "Amina",
+        "created_at": "2026-12-19T15:00:00Z",
+        "catalog_product_id": "aaaaaaaa-0000-4000-8000-000000000001",
+        "name": "Tomatoes",
+        "unit": "kg",
+        "grade": null,
+        "category": "Vegetables",
+        "qty": 2.5,
+        "line_total": 7500
+      },
+      {
+        "line_id": "l2",
+        "quote_id": "q2",
+        "quote_code": "EQ-1002",
+        "customer_name": "Baraka",
+        "created_at": "2026-12-20T06:30:00Z",
+        "catalog_product_id": "aaaaaaaa-0000-4000-8000-000000000001",
+        "name": "Tomatoes",
+        "unit": "kg",
+        "grade": null,
+        "category": "Vegetables",
+        "qty": 0.5,
+        "line_total": 1500
+      },
+      {
+        "line_id": "l3",
+        "quote_id": "q2",
+        "quote_code": "EQ-1002",
+        "customer_name": "Baraka",
+        "created_at": "2026-12-20T06:30:00Z",
+        "catalog_product_id": null,
+        "name": "Coriander ",
+        "unit": "bunch",
+        "grade": null,
+        "category": "Herbs",
+        "qty": 1,
+        "line_total": 200
+      },
+      {
+        "line_id": "l4",
+        "quote_id": "q3",
+        "quote_code": "EQ-1003",
+        "customer_name": "Chausiku",
+        "created_at": "2026-12-20T06:59:59Z",
+        "catalog_product_id": "aaaaaaaa-0000-4000-8000-000000000002",
+        "name": "Sembe maize flour",
+        "unit": "kg",
+        "grade": "Azam",
+        "category": "Grains",
+        "qty": 5,
+        "line_total": 12500
+      },
+      {
+        "line_id": "l5",
+        "quote_id": "q4",
+        "quote_code": "EQ-1004",
+        "customer_name": "Daudi",
+        "created_at": "2026-12-20T07:00:00Z",
+        "catalog_product_id": "aaaaaaaa-0000-4000-8000-000000000001",
+        "name": "Tomatoes",
+        "unit": "kg",
+        "grade": null,
+        "category": "Vegetables",
+        "qty": 1,
+        "line_total": 3000
+      },
+      {
+        "line_id": "l6",
+        "quote_id": "q1",
+        "quote_code": "EQ-1001",
+        "customer_name": "Amina",
+        "created_at": "2026-12-19T15:00:00Z",
+        "catalog_product_id": null,
+        "name": "coriander",
+        "unit": "Bunch",
+        "grade": null,
+        "category": "Herbs",
+        "qty": 2,
+        "line_total": 400
+      },
+      {
+        "line_id": "l7",
+        "quote_id": "q1",
+        "quote_code": "EQ-1001",
+        "customer_name": "Amina",
+        "created_at": "2026-12-19T15:00:00Z",
+        "catalog_product_id": "aaaaaaaa-0000-4000-8000-000000000003",
+        "name": "Bananas",
+        "unit": "bunch",
+        "grade": null,
+        "category": "Fruit",
+        "qty": 0.333,
+        "line_total": 1000
+      }
+    ]
+  },
+  "output": {
+    "items": [
+      {
+        "item_key": "cat:aaaaaaaa-0000-4000-8000-000000000001",
+        "catalog_product_id": "aaaaaaaa-0000-4000-8000-000000000001",
+        "name": "Tomatoes",
+        "unit": "kg",
+        "grade": null,
+        "category": "Vegetables",
+        "market_zone": "Fresh produce",
+        "total_qty": 3,
+        "selling_value": 9000,
+        "customers": 2,
+        "line_ids": [
+          "l1",
+          "l2"
+        ]
+      },
+      {
+        "item_key": "cat:aaaaaaaa-0000-4000-8000-000000000003",
+        "catalog_product_id": "aaaaaaaa-0000-4000-8000-000000000003",
+        "name": "Bananas",
+        "unit": "bunch",
+        "grade": null,
+        "category": "Fruit",
+        "market_zone": "Fruit",
+        "total_qty": 0.333,
+        "selling_value": 1000,
+        "customers": 1,
+        "line_ids": [
+          "l7"
+        ]
+      },
+      {
+        "item_key": "off:coriander|bunch|",
+        "catalog_product_id": null,
+        "name": "Coriander",
+        "unit": "bunch",
+        "grade": null,
+        "category": "Herbs",
+        "market_zone": "General",
+        "total_qty": 3,
+        "selling_value": 600,
+        "customers": 2,
+        "line_ids": [
+          "l3",
+          "l6"
+        ]
+      },
+      {
+        "item_key": "cat:aaaaaaaa-0000-4000-8000-000000000002",
+        "catalog_product_id": "aaaaaaaa-0000-4000-8000-000000000002",
+        "name": "Sembe maize flour",
+        "unit": "kg",
+        "grade": "Azam",
+        "category": "Grains",
+        "market_zone": "Grains and flour",
+        "total_qty": 5,
+        "selling_value": 12500,
+        "customers": 1,
+        "line_ids": [
+          "l4"
+        ]
+      }
+    ],
+    "late_quote_ids": [
+      "q4"
+    ]
+  }
+}

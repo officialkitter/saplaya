@@ -1,0 +1,183 @@
+{
+  "input": {
+    "quotes": [
+      {
+        "id": "q2",
+        "code": "EQ-1002",
+        "customer_name": "Baraka",
+        "customer_phone": "0712000002",
+        "delivery_area": "Area D",
+        "delivery_address": null,
+        "delivery_window": "morning",
+        "delivery_fee": 2000
+      },
+      {
+        "id": "q1",
+        "code": "EQ-1001",
+        "customer_name": "Amina",
+        "customer_phone": "0712000001",
+        "delivery_area": "Kisasa",
+        "delivery_address": "Near the school",
+        "delivery_window": "morning",
+        "delivery_fee": 3000
+      },
+      {
+        "id": "q3",
+        "code": "EQ-1003",
+        "customer_name": "Chausiku",
+        "customer_phone": "0712000003",
+        "delivery_area": "Area D",
+        "delivery_address": null,
+        "delivery_window": "morning",
+        "delivery_fee": 1000
+      },
+      {
+        "id": "q9",
+        "code": "EQ-1009",
+        "customer_name": "No lines",
+        "customer_phone": "0712000009",
+        "delivery_area": "Kisasa",
+        "delivery_address": null,
+        "delivery_window": "morning",
+        "delivery_fee": 500
+      }
+    ],
+    "lines": [
+      {
+        "line_id": "l1",
+        "quote_id": "q1",
+        "name": "Tomatoes",
+        "unit": "kg",
+        "grade": null,
+        "qty": 2.5,
+        "line_total": 7500
+      },
+      {
+        "line_id": "l6",
+        "quote_id": "q1",
+        "name": "Coriander",
+        "unit": "bunch",
+        "grade": null,
+        "qty": 2,
+        "line_total": 400
+      },
+      {
+        "line_id": "l2",
+        "quote_id": "q2",
+        "name": "Tomatoes",
+        "unit": "kg",
+        "grade": null,
+        "qty": 0.5,
+        "line_total": 1500
+      },
+      {
+        "line_id": "l4",
+        "quote_id": "q3",
+        "name": "Sembe maize flour",
+        "unit": "kg",
+        "grade": "Azam",
+        "qty": 5,
+        "line_total": 12500
+      }
+    ]
+  },
+  "output": {
+    "slips": [
+      {
+        "id": "q2",
+        "code": "EQ-1002",
+        "customer_name": "Baraka",
+        "customer_phone": "0712000002",
+        "delivery_area": "Area D",
+        "delivery_address": null,
+        "delivery_window": "morning",
+        "delivery_fee": 2000,
+        "items": [
+          {
+            "line_id": "l2",
+            "name": "Tomatoes",
+            "unit": "kg",
+            "grade": null,
+            "qty": 0.5,
+            "line_total": 1500
+          }
+        ],
+        "subtotal": 1500,
+        "total": 3500
+      },
+      {
+        "id": "q3",
+        "code": "EQ-1003",
+        "customer_name": "Chausiku",
+        "customer_phone": "0712000003",
+        "delivery_area": "Area D",
+        "delivery_address": null,
+        "delivery_window": "morning",
+        "delivery_fee": 1000,
+        "items": [
+          {
+            "line_id": "l4",
+            "name": "Sembe maize flour",
+            "unit": "kg",
+            "grade": "Azam",
+            "qty": 5,
+            "line_total": 12500
+          }
+        ],
+        "subtotal": 12500,
+        "total": 13500
+      },
+      {
+        "id": "q1",
+        "code": "EQ-1001",
+        "customer_name": "Amina",
+        "customer_phone": "0712000001",
+        "delivery_area": "Kisasa",
+        "delivery_address": "Near the school",
+        "delivery_window": "morning",
+        "delivery_fee": 3000,
+        "items": [
+          {
+            "line_id": "l6",
+            "name": "Coriander",
+            "unit": "bunch",
+            "grade": null,
+            "qty": 2,
+            "line_total": 400
+          },
+          {
+            "line_id": "l1",
+            "name": "Tomatoes",
+            "unit": "kg",
+            "grade": null,
+            "qty": 2.5,
+            "line_total": 7500
+          }
+        ],
+        "subtotal": 7900,
+        "total": 10900
+      }
+    ],
+    "dispatch": [
+      {
+        "delivery_area": "Area D",
+        "delivery_window": "morning",
+        "quote_ids": [
+          "q2",
+          "q3"
+        ],
+        "stops": 2,
+        "cash_to_collect": 17000
+      },
+      {
+        "delivery_area": "Kisasa",
+        "delivery_window": "morning",
+        "quote_ids": [
+          "q1"
+        ],
+        "stops": 1,
+        "cash_to_collect": 10900
+      }
+    ]
+  }
+}

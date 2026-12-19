@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { buildDraft, intakeSystemPrompt, matchCatalog, type CatalogEntry, type Extraction } from '../src/eoffice/intake.ts';
+import { consolidate, ledgerSummary, priceMatrix, splitSlips, verifyChain } from '../src/eoffice/logic.ts';
+import { allowedTransition, hubsInScope } from '../src/eoffice/router.ts';
+
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../eoffice/contracts/fixtures/${name}.json`, import.meta.url), 'utf8'));
+
+test('gateway rules still match the shared contract used by the Go and Java services', () => {
+  assert.deepEqual(consolidate(fixture('consolidate').input), fixture('consolidate').output);
+  assert.deepEqual(priceMatrix(fixture('matrix').input), fixture('matrix').output);
+  assert.deepEqual(splitSlips(fixture('split').input), fixture('split').output);
+  assert.deepEqual(ledgerSummary(fixture('ledger').input), fixture('ledger').output);
+  assert.deepEqual(verifyChain(fixture('verify').input.entries), fixture('verify').output);
+  assert.deepEqual(verifyChain(fixture('verify-tampered').input.entries), fixture('verify-tampered').output);
+});
+
+test('morning cutoff is 10:00 East Africa Time; later quotes move out of the run', () => {
+  const out = fixture('consolidate').output;
+  assert.deepEqual(out.late_quote_ids, ['q4']);
+  const tomatoes = out.items.find((item: { name: string }) => item.name === 'Tomatoes');
+  assert.equal(tomatoes.total_qty, 3);
+  assert.equal(tomatoes.customers, 2);
+  // Off-catalog lines with different spacing and case are bought together.
+  assert.equal(out.items.find((item: { item_key: string }) => item.item_key.startsWith('off:coriander')).total_qty, 3);
+});
+
+test('margin guardrails: only real market prices below the floor need a supervisor', () => {
+  const byKey = Object.fromEntries(fixture('matrix').output.items.map((item: { item_key: string }) => [item.item_key, item]));
+  assert.equal(byKey.a.price_source, 'baseline');
+  assert.equal(byKey.a.needs_approval, false);
+  assert.equal(byKey.b.status, 'below_floor');
+  assert.equal(byKey.b.needs_approval, true);
+  assert.equal(byKey.c.status, 'loss');
+  assert.equal(byKey.e.status, 'thin');
+  assert.equal(byKey.f.needs_approval, false, 'approved items stay approved');
+  assert.equal(fixture('matrix').output.totals.delivery_fees, 6000, 'delivery is shown apart from product margin');
+});
+
+test('prompt stays the same as the Python service', () => {
+  const contract = readFileSync(new URL('../../eoffice/contracts/intake-prompt.txt', import.meta.url), 'utf8').replace(/\r\n/g, '\n').trimEnd();
+  assert.equal(intakeSystemPrompt('{today}'), contract);
+});
+
+const catalog: CatalogEntry[] = [
+  { id: 'c1', name: 'Tomatoes', category: 'Vegetables', unit: 'kg', retail_price: 3000, min_order_qty: 1, grade: null, variety: null },
+  { id: 'c2', name: 'Sukuma wiki', category: 'Leafy greens', unit: 'bunch', retail_price: 500, min_order_qty: 1, grade: null, variety: null },
+  { id: 'c3', name: 'Sembe maize flour', category: 'Flour', unit: 'kg', retail_price: 2500, min_order_qty: 5, grade: 'Azam', variety: null },
+];
+
+test('catalog matching understands Swahili names and refuses weak matches', () => {
+  assert.equal(matchCatalog('nyanya', catalog)?.id, 'c1');
+  assert.equal(matchCatalog('Sukuma', catalog)?.id, 'c2');
+  assert.equal(matchCatalog('Unga wa sembe', catalog)?.id, 'c3');
+  assert.equal(matchCatalog('Charcoal bag', catalog), null);
+});
+
+test('draft flags what a person must check, keeps micro and off-catalog lines', () => {
+  const extraction: Extraction = {
+    customer: { name: 'Mama Neema', phone: null, area: 'Kisasa', address: null },
+    delivery: { date: '2026-12-20', window: null },
+    items: [
+      { raw: 'sukuma ya 300', name: 'Sukuma', qty: null, unit: null, grade: null, budget_tzs: 300, notes: null },
+      { raw: 'unga sembe 2', name: 'Sembe maize flour', qty: 2, unit: 'kg', grade: null, budget_tzs: null, notes: null },
+      { raw: 'mkaa', name: 'Charcoal', qty: null, unit: null, grade: null, budget_tzs: null, notes: null },
+    ],
+    notes: null,
+    ambiguities: [{ field: 'items[2].qty', question: 'How much charcoal?' }],
+  };
+  const draft = buildDraft(extraction, catalog);
+  assert.deepEqual(draft.missing, ['customer.phone', 'delivery.window']);
+  const [sukuma, sembe, charcoal] = draft.lines;
+  assert.equal(sukuma.line_total, 300);
+  assert.equal(sukuma.qty, 0.6);
+  assert.equal(sukuma.micro, true);
+  assert.equal(sembe.micro, true, 'below the storefront minimum is allowed here and marked');
+  assert.equal(sembe.line_total, 5000);
+  assert.equal(charcoal.off_catalog, true);
+  assert.ok(charcoal.flags.includes('quantity') && charcoal.flags.includes('price'));
+  assert.equal(draft.questions.length, 1);
+});
+
+test('hub scope: restricted staff only see hubs in their regions', () => {
+  const hubs = [{ id: 'h1', region_name: 'Dodoma' }, { id: 'h2', region_name: 'Dar es Salaam' }];
+  assert.equal(hubsInScope({ operation_scope_mode: 'global', operation_scopes: [] }, hubs).length, 2);
+  assert.deepEqual(hubsInScope({ operation_scope_mode: 'restricted', operation_scopes: [{ country_code: 'TZ', region_name: 'dodoma ' }] }, hubs).map((hub) => hub.id), ['h1']);
+  assert.equal(hubsInScope({ operation_scope_mode: 'restricted', operation_scopes: [{ country_code: 'TZ', region_name: null }] }, hubs).length, 2);
+  assert.equal(hubsInScope({ operation_scope_mode: 'restricted', operation_scopes: [] }, hubs).length, 0);
+});
+
+test('quote status moves only forward, and each step needs the right role', () => {
+  assert.equal(allowedTransition('quoted', 'accepted'), 'eoffice.intake');
+  assert.equal(allowedTransition('procured', 'packed'), 'eoffice.dispatch');
+  assert.equal(allowedTransition('delivered', 'quoted' as never), null);
+  assert.equal(allowedTransition('procuring', 'cancelled'), null, 'nothing is cancelled once money is spent at the market');
+});

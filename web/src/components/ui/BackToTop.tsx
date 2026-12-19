@@ -2,12 +2,14 @@
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowUp } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 /** Round "back to top" button, shown on every page once the visitor has scrolled down. */
 export function BackToTop() {
   const reduce = useReducedMotion();
   const [show, setShow] = useState(false);
+  const office = (usePathname() ?? '').startsWith('/e-office');
 
   useEffect(() => {
     const onScroll = () => setShow(window.scrollY > 500);
@@ -18,7 +20,7 @@ export function BackToTop() {
 
   return (
     <AnimatePresence>
-      {show && (
+      {show && !office && (
         <motion.button
           type="button"
           key="back-to-top"

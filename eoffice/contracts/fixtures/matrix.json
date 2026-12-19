@@ -1,0 +1,163 @@
+{
+  "input": {
+    "floor_pct": 15,
+    "delivery_fees": 6000,
+    "items": [
+      {
+        "item_key": "a",
+        "name": "Tomatoes",
+        "total_qty": 3,
+        "selling_value": 9000,
+        "baseline_buy_price": 2200,
+        "actual_buy_price": null,
+        "approved": false
+      },
+      {
+        "item_key": "b",
+        "name": "Sembe",
+        "total_qty": 5,
+        "selling_value": 12500,
+        "baseline_buy_price": null,
+        "actual_buy_price": 2200,
+        "approved": false
+      },
+      {
+        "item_key": "c",
+        "name": "Coriander",
+        "total_qty": 3,
+        "selling_value": 600,
+        "baseline_buy_price": null,
+        "actual_buy_price": 250,
+        "approved": false
+      },
+      {
+        "item_key": "d",
+        "name": "Bananas",
+        "total_qty": 0.333,
+        "selling_value": 1000,
+        "baseline_buy_price": null,
+        "actual_buy_price": null,
+        "approved": false
+      },
+      {
+        "item_key": "e",
+        "name": "Onions",
+        "total_qty": 4,
+        "selling_value": 10000,
+        "baseline_buy_price": 1800,
+        "actual_buy_price": 2050,
+        "approved": false
+      },
+      {
+        "item_key": "f",
+        "name": "Rice",
+        "total_qty": 10,
+        "selling_value": 38000,
+        "baseline_buy_price": 3000,
+        "actual_buy_price": 3300,
+        "approved": true
+      },
+      {
+        "item_key": "g",
+        "name": "Garlic",
+        "total_qty": 0.25,
+        "selling_value": 1000,
+        "baseline_buy_price": null,
+        "actual_buy_price": 3500,
+        "approved": false
+      }
+    ]
+  },
+  "output": {
+    "items": [
+      {
+        "item_key": "a",
+        "unit_sell": 3000,
+        "buy_price": 2200,
+        "price_source": "baseline",
+        "cost": 6600,
+        "profit": 2400,
+        "margin_pct": 26.7,
+        "status": "ok",
+        "needs_approval": false
+      },
+      {
+        "item_key": "b",
+        "unit_sell": 2500,
+        "buy_price": 2200,
+        "price_source": "actual",
+        "cost": 11000,
+        "profit": 1500,
+        "margin_pct": 12,
+        "status": "below_floor",
+        "needs_approval": true
+      },
+      {
+        "item_key": "c",
+        "unit_sell": 200,
+        "buy_price": 250,
+        "price_source": "actual",
+        "cost": 750,
+        "profit": -150,
+        "margin_pct": -25,
+        "status": "loss",
+        "needs_approval": true
+      },
+      {
+        "item_key": "d",
+        "unit_sell": 3003,
+        "buy_price": null,
+        "price_source": "none",
+        "cost": null,
+        "profit": null,
+        "margin_pct": null,
+        "status": "unpriced",
+        "needs_approval": false
+      },
+      {
+        "item_key": "e",
+        "unit_sell": 2500,
+        "buy_price": 2050,
+        "price_source": "actual",
+        "cost": 8200,
+        "profit": 1800,
+        "margin_pct": 18,
+        "status": "thin",
+        "needs_approval": false
+      },
+      {
+        "item_key": "f",
+        "unit_sell": 3800,
+        "buy_price": 3300,
+        "price_source": "actual",
+        "cost": 33000,
+        "profit": 5000,
+        "margin_pct": 13.2,
+        "status": "below_floor",
+        "needs_approval": false
+      },
+      {
+        "item_key": "g",
+        "unit_sell": 4000,
+        "buy_price": 3500,
+        "price_source": "actual",
+        "cost": 875,
+        "profit": 125,
+        "margin_pct": 12.5,
+        "status": "below_floor",
+        "needs_approval": true
+      }
+    ],
+    "totals": {
+      "sales": 72100,
+      "cost": 60425,
+      "gross_profit": 10675,
+      "margin_pct": 15,
+      "priced_items": 6,
+      "unpriced_items": 1,
+      "needs_approval": 3,
+      "delivery_fees": 6000,
+      "total_with_delivery": 78100
+    }
+  }
+}

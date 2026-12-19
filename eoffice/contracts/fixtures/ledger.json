@@ -1,0 +1,93 @@
+{
+  "input": {
+    "quotes": [
+      {
+        "delivery_date": "2026-12-20",
+        "status": "delivered",
+        "subtotal": 9100,
+        "delivery_fee": 3000,
+        "has_micro": true
+      },
+      {
+        "delivery_date": "2026-12-20",
+        "status": "cancelled",
+        "subtotal": 5000,
+        "delivery_fee": 1000,
+        "has_micro": false
+      },
+      {
+        "delivery_date": "2026-12-21",
+        "status": "accepted",
+        "subtotal": 12500,
+        "delivery_fee": 1000,
+        "has_micro": false
+      },
+      {
+        "delivery_date": "2026-12-20",
+        "status": "packed",
+        "subtotal": 1500,
+        "delivery_fee": 2000,
+        "has_micro": false
+      }
+    ],
+    "batches": [
+      {
+        "batch_date": "2026-12-20",
+        "bought_sales": 10600,
+        "market_cost": 8150
+      },
+      {
+        "batch_date": "2026-12-19",
+        "bought_sales": 0,
+        "market_cost": 0
+      }
+    ]
+  },
+  "output": {
+    "days": [
+      {
+        "date": "2026-12-19",
+        "orders": 0,
+        "micro_orders": 0,
+        "booked_sales": 0,
+        "delivery_fees": 0,
+        "bought_sales": 0,
+        "market_cost": 0,
+        "gross_profit": 0,
+        "margin_pct": null
+      },
+      {
+        "date": "2026-12-20",
+        "orders": 2,
+        "micro_orders": 1,
+        "booked_sales": 10600,
+        "delivery_fees": 5000,
+        "bought_sales": 10600,
+        "market_cost": 8150,
+        "gross_profit": 2450,
+        "margin_pct": 23.1
+      },
+      {
+        "date": "2026-12-21",
+        "orders": 1,
+        "micro_orders": 0,
+        "booked_sales": 12500,
+        "delivery_fees": 1000,
+        "bought_sales": 0,
+        "market_cost": 0,
+        "gross_profit": 0,
+        "margin_pct": null
+      }
+    ],
+    "totals": {
+      "orders": 3,
+      "micro_orders": 1,
+      "booked_sales": 23100,
+      "delivery_fees": 6000,
+      "bought_sales": 10600,
+      "market_cost": 8150,
+      "gross_profit": 2450,
+      "margin_pct": 23.1
+    }
+  }
+}

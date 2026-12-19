@@ -29,7 +29,13 @@ export type Perm =
   | 'management.view'
   | 'management.manage'
   | 'claims.view'
-  | 'claims.claim';
+  | 'claims.claim'
+  | 'eoffice.intake'
+  | 'eoffice.procure'
+  | 'eoffice.approve'
+  | 'eoffice.dispatch'
+  | 'eoffice.ledger'
+  | 'eoffice.manage';
 
 export type OrderStatus = 'pending' | 'packing' | 'en_route' | 'delivered' | 'cancelled';
 export type Mode = 'retail' | 'wholesale' | 'bulk' | 'mega_bulk';
