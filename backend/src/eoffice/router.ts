@@ -1,12 +1,16 @@
 /**
  * Saplaya e-Office gateway: /eoffice/*
- * Staff only (Supabase employee login + team role). Every route is limited to the hubs in the
- * member's operation scope, and every change is written to the append-only audit trail.
+ * Staff only (Supabase employee login + team role). Every route is limited to the malls in the
+ * member's operation areas (set in Admin -> Team), and every change is written to the
+ * append-only audit trail. Malls sit on the platform's own country / region / district codes.
+ * (In the database a mall is still a row of regional_hubs; "hub" survives only in column names.)
  */
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { City, State } from 'country-state-city';
 import { z } from 'zod';
 import { tanzaniaDay } from '../occasions.js';
+import { englishMessage, languageCode } from './message.js';
 import { buildDraft, IntakeError, MIN_LINE_TZS, type CatalogEntry } from './intake.js';
 import type { RunnerLine } from './logic.js';
 import type { Services } from './services.js';
@@ -17,28 +21,52 @@ export type EofficePerm = typeof EOFFICE_PERMS[number];
 export type EofficeMember = {
   id: string; user_id: string; full_name: string; role_label: string; permissions: string[];
   operation_scope_mode: 'global' | 'restricted';
-  operation_scopes: { country_code?: string | null; region_name?: string | null }[];
+  operation_scopes: { country_code?: string | null; region_code?: string | null; region_name?: string | null; district_code?: string | null; district_name?: string | null }[];
+  email?: string; department?: string; job_title?: string | null;
 };
 type Handler = (req: Request, res: Response, next: NextFunction) => unknown;
 type Hub = {
   id: string; code: string; name: string; region_name: string; morning_cutoff: string; margin_floor_pct: number;
   default_delivery_fee: number; market_zones: Record<string, string>; active: boolean;
+  country_code: string; region_code: string | null; district_code: string | null; district_name: string | null;
+  address: string | null; phone: string | null; latitude: number | null; longitude: number | null;
 };
+const HUB_COLUMNS = 'id, code, name, region_name, morning_cutoff, margin_floor_pct, default_delivery_fee, market_zones, active, country_code, region_code, district_code, district_name, address, phone, latitude, longitude';
 
 const uuid = z.string().uuid();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const windowSchema = z.enum(['morning', 'evening']);
 
-/** Hubs a member may work in. Global scope sees every hub; restricted scope sees hubs in its regions. */
-export function hubsInScope<T extends { region_name: string }>(member: Pick<EofficeMember, 'operation_scope_mode' | 'operation_scopes'>, hubs: T[]) {
+type MallPlace = { region_name: string; country_code?: string | null; region_code?: string | null; district_code?: string | null };
+type Scope = EofficeMember['operation_scopes'][number];
+
+/** Whether one operation area (from Admin -> Team) covers a mall, with the platform's rules. */
+function scopeCovers(scope: Scope, mall: MallPlace) {
+  const country = mall.country_code ?? 'TZ';
+  if (scope.country_code && scope.country_code !== country) return false;
+  const wholeCountry = !scope.region_code && !scope.region_name;
+  if (wholeCountry) return Boolean(scope.country_code);
+  const sameRegion = scope.region_code && mall.region_code
+    ? scope.region_code === mall.region_code
+    : (scope.region_name ?? '').trim().toLowerCase() === mall.region_name.trim().toLowerCase();
+  if (!sameRegion) return false;
+  return !scope.district_code || !mall.district_code || scope.district_code === mall.district_code;
+}
+
+/** Malls a member may work in. Global scope sees every mall; restricted scope sees malls in its areas. */
+export function hubsInScope<T extends MallPlace>(member: Pick<EofficeMember, 'operation_scope_mode' | 'operation_scopes'>, hubs: T[]) {
   if (member.operation_scope_mode !== 'restricted') return hubs;
-  const regions = new Set<string>();
-  let wholeCountry = false;
+  return hubs.filter((hub) => member.operation_scopes.some((scope) => scopeCovers(scope, hub)));
+}
+export const mallsInScope = hubsInScope;
+
+/** The mall that matches the member's first assigned area: their primary location by default. */
+export function defaultMall<T extends MallPlace & { id: string }>(member: Pick<EofficeMember, 'operation_scopes'>, malls: T[]) {
   for (const scope of member.operation_scopes) {
-    if (scope.region_name) regions.add(scope.region_name.trim().toLowerCase());
-    else if (scope.country_code === 'TZ') wholeCountry = true;
+    const match = malls.find((mall) => scope.region_code || scope.region_name ? scopeCovers(scope, mall) : false);
+    if (match) return match;
   }
-  return wholeCountry ? hubs : hubs.filter((hub) => regions.has(hub.region_name.trim().toLowerCase()));
+  return malls[0] ?? null;
 }
 
 const NEXT_STATUS: Record<string, { to: string[]; perm: EofficePerm }[]> = {
@@ -64,6 +92,7 @@ const lineInput = z.object({
 });
 const quoteInput = z.object({
   hub_id: uuid,
+  customer_language: z.string().trim().max(20).nullable().default(null),
   customer: z.object({
     name: z.string().trim().min(2).max(120),
     phone: z.string().trim().min(7).max(20).regex(/^[+0-9 ()-]+$/, 'Use digits for the phone number.'),
@@ -102,11 +131,12 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
   }
 
   async function loadHubs(m: EofficeMember) {
-    const { data, error } = await db.from('regional_hubs')
-      .select('id, code, name, region_name, morning_cutoff, margin_floor_pct, default_delivery_fee, market_zones, active')
-      .order('name');
+    const { data, error } = await db.from('regional_hubs').select(HUB_COLUMNS).order('name');
     if (error) throw new Error(error.message);
-    const hubs = (data ?? []).map((hub) => ({ ...hub, morning_cutoff: String(hub.morning_cutoff).slice(0, 5), margin_floor_pct: Number(hub.margin_floor_pct) })) as Hub[];
+    const hubs = (data ?? []).map((hub) => ({
+      ...hub, morning_cutoff: String(hub.morning_cutoff).slice(0, 5), margin_floor_pct: Number(hub.margin_floor_pct),
+      latitude: hub.latitude === null ? null : Number(hub.latitude), longitude: hub.longitude === null ? null : Number(hub.longitude),
+    })) as Hub[];
     return hubsInScope(m, hubs);
   }
 
@@ -140,7 +170,7 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
 
   function hubFrom(hubs: Hub[], id: unknown) {
     const hub = hubs.find((candidate) => candidate.id === id);
-    if (!hub) throw new HttpError(403, 'That hub is outside your area.');
+    if (!hub) throw new HttpError(403, 'That mall is outside your work areas.');
     return hub;
   }
 
@@ -159,13 +189,89 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
   }
 
   // ---------- Who am I ----------
-  router.get('/eoffice/me', ...route(null, async ({ res, m, hubs }) => res.json({
-    name: m.full_name, role: m.role_label,
-    perms: EOFFICE_PERMS.filter((perm) => has(m, perm)),
-    hubs: hubs.filter((hub) => hub.active),
-    today: tanzaniaDay(),
-    intake_ready: services.intakeReady,
-  })));
+  router.get('/eoffice/me', ...route(null, async ({ res, m, hubs }) => {
+    const malls = hubs.filter((hub) => hub.active);
+    const { data: settings } = await db.from('eoffice_member_settings').select('primary_mall_id, idle_minutes').eq('user_id', m.user_id).maybeSingle();
+    const saved = malls.find((mall) => mall.id === settings?.primary_mall_id);
+    return res.json({
+      name: m.full_name, role: m.role_label, email: m.email ?? null, department: m.department ?? null, job_title: m.job_title ?? null,
+      perms: EOFFICE_PERMS.filter((perm) => has(m, perm)),
+      // `hubs` kept for phones that cached the older shape.
+      malls, hubs: malls,
+      all_malls: has(m, 'eoffice.manage') ? hubs : malls,
+      primary_mall_id: saved?.id ?? defaultMall(m, malls)?.id ?? null,
+      primary_source: saved ? 'saved' : 'assigned',
+      idle_minutes: settings?.idle_minutes ?? 30,
+      scope: {
+        mode: m.operation_scope_mode,
+        areas: m.operation_scopes.map((scope) => [scope.district_name, scope.region_name, scope.country_code].filter(Boolean).join(', ')),
+      },
+      today: tanzaniaDay(),
+      intake_ready: services.intakeReady,
+    });
+  }));
+
+  // ---------- Personal settings ----------
+  const settingsInput = z.object({
+    primary_mall_id: uuid.optional(),
+    idle_minutes: z.number().int().min(5).max(480).optional(),
+  }).refine((value) => Object.keys(value).length > 0, { message: 'Nothing to change.' });
+
+  router.put('/eoffice/settings', ...route(null, async ({ req, res, m, hubs }) => {
+    const input = settingsInput.parse(req.body);
+    if (input.primary_mall_id) hubFrom(hubs.filter((hub) => hub.active), input.primary_mall_id);
+    const { data, error } = await db.from('eoffice_member_settings')
+      .upsert({ user_id: m.user_id, ...input, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })
+      .select('primary_mall_id, idle_minutes').single();
+    if (error) throw new Error(error.message);
+    if (input.primary_mall_id) await audit(m, 'settings.primary_mall', 'member', m.user_id, input.primary_mall_id, {});
+    return res.json({ settings: data });
+  }));
+
+  // ---------- Today at a glance ----------
+  router.get('/eoffice/overview', ...route(null, async ({ req, res, m, hubs }) => {
+    const hub = hubFrom(hubs, req.query.hub_id);
+    const today = tanzaniaDay();
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    const [quotes, batches, activity] = await Promise.all([
+      db.from('eoffice_quotes').select('id, code, status, customer_name, subtotal, delivery_fee, delivery_date, delivery_window, created_at')
+        .eq('hub_id', hub.id).gte('created_at', since).order('created_at', { ascending: false }).limit(1000),
+      db.from('procurement_batches').select('id, batch_date, run, status, created_at').eq('hub_id', hub.id).gte('batch_date', today).order('batch_date').limit(20),
+      has(m, 'eoffice.ledger') || has(m, 'eoffice.manage')
+        ? db.from('audit_trails').select('id, at, actor_name, action, entity, detail').eq('hub_id', hub.id).order('id', { ascending: false }).limit(12)
+        : db.from('audit_trails').select('id, at, actor_name, action, entity, detail').eq('hub_id', hub.id).eq('actor_id', m.user_id).order('id', { ascending: false }).limit(12),
+    ]);
+    if (quotes.error) throw new Error(quotes.error.message);
+    const rows = quotes.data ?? [];
+    const total = (row: { subtotal: number; delivery_fee: number }) => Number(row.subtotal) + Number(row.delivery_fee);
+    const count = (statuses: string[]) => rows.filter((row) => statuses.includes(row.status)).length;
+    const createdToday = rows.filter((row) => row.created_at >= `${today}T00:00:00+03:00`);
+    const dueToday = rows.filter((row) => row.delivery_date === today && row.status !== 'cancelled');
+    // Last 7 days of order value, oldest first, for the small chart.
+    const days = Array.from({ length: 7 }, (_, index) => new Date(Date.parse(`${today}T00:00:00Z`) - (6 - index) * 86_400_000).toISOString().slice(0, 10));
+    const trend = days.map((date) => ({
+      date,
+      value: rows.filter((row) => row.status !== 'cancelled' && new Date(new Date(row.created_at).getTime() + 3 * 3_600_000).toISOString().slice(0, 10) === date).reduce((sum, row) => sum + total(row), 0),
+    }));
+    return res.json({
+      today,
+      kpis: {
+        new_today: createdToday.length,
+        value_today: createdToday.filter((row) => row.status !== 'cancelled').reduce((sum, row) => sum + total(row), 0),
+        awaiting_customer: count(['quoted']),
+        ready_for_market: count(['accepted']),
+        at_market: count(['procuring', 'procured']),
+        to_deliver: count(['packed', 'dispatched']),
+        due_today: dueToday.length,
+        delivered_today: dueToday.filter((row) => row.status === 'delivered').length,
+        conversion_30d: rows.length ? Math.round((rows.filter((row) => !['quoted', 'cancelled'].includes(row.status)).length / rows.length) * 100) : null,
+      },
+      trend,
+      runs: batches.data ?? [],
+      due: dueToday.slice(0, 8),
+      activity: activity.data ?? [],
+    });
+  }));
 
   router.get('/eoffice/catalog', ...route(null, async ({ res }) => {
     res.setHeader('Cache-Control', 'private, max-age=300');
@@ -220,6 +326,7 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
       delivery_fee: input.delivery_fee ?? hub.default_delivery_fee, subtotal,
       source: input.source, source_text: input.source_text, ai_extraction: input.ai_extraction ?? null, notes: input.notes,
       created_by: m.user_id, created_by_name: m.full_name || 'Team member', accepted_by: input.accept ? m.user_id : null,
+      customer_language: languageCode(input.customer_language),
     }).select('*').single();
     if (error || !quote) throw new Error(error?.message ?? 'Quote was not saved.');
     const { error: linesError } = await db.from('eoffice_quote_lines').insert(lines.map((line) => ({ ...line, quote_id: quote.id })));
@@ -244,6 +351,10 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
       .limit(200);
     if (typeof req.query.status === 'string' && req.query.status) query = query.in('status', req.query.status.split(','));
     if (typeof req.query.date === 'string' && day.safeParse(req.query.date).success) query = query.eq('delivery_date', req.query.date);
+    if (typeof req.query.from === 'string' && day.safeParse(req.query.from).success) query = query.gte('delivery_date', req.query.from);
+    if (typeof req.query.to === 'string' && day.safeParse(req.query.to).success) query = query.lte('delivery_date', req.query.to);
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().replace(/[%,()*\\]/g, ' ').slice(0, 60) : '';
+    if (q) query = query.or(`code.ilike.%${q}%,customer_name.ilike.%${q}%,customer_phone.ilike.%${q}%,delivery_area.ilike.%${q}%`);
     const { data, error } = await query;
     if (error) throw new Error(error.message);
     return res.json({ quotes: data ?? [] });
@@ -254,6 +365,19 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     const { data: lines, error } = await db.from('eoffice_quote_lines').select('*').eq('quote_id', quote.id).order('position');
     if (error) throw new Error(error.message);
     return res.json({ quote: { ...quote, lines: lines ?? [] } });
+  }));
+
+  // The quotation as a plain text message (SMS, WhatsApp, copy), in the customer's language.
+  router.post('/eoffice/quotes/:id/message', ...route(null, async ({ req, res, m, hubs }) => {
+    const { language } = z.object({ language: z.string().trim().max(20).optional() }).parse(req.body ?? {});
+    const { quote, hub } = await quoteInScope(hubs, uuid.parse(req.params.id));
+    const { data: lines, error } = await db.from('eoffice_quote_lines').select('name, qty, unit, line_total').eq('quote_id', quote.id).order('position');
+    if (error) throw new Error(error.message);
+    const english = englishMessage({ ...quote, lines: (lines ?? []).map((line) => ({ ...line, qty: Number(line.qty), line_total: Number(line.line_total) })) }, hub.name);
+    const wanted = languageCode(language) ?? languageCode(quote.customer_language) ?? 'en';
+    const result = await services.translate(english, wanted);
+    await audit(m, 'quote.message', 'quote', quote.id, hub.id, { code: quote.code, language: result.language });
+    return res.json({ ...result, requested: wanted, phone: quote.customer_phone });
   }));
 
   router.post('/eoffice/quotes/:id/status', ...route(null, async ({ req, res, m, hubs }) => {
@@ -578,7 +702,62 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     return res.json(await services.verify(entries));
   }));
 
+  // ---------- Malls (managers) ----------
+  const place = z.object({
+    country_code: z.string().regex(/^[A-Z]{2}$/),
+    region_code: z.string().trim().min(1).max(10),
+    district_name: z.string().trim().max(100).nullable().default(null),
+  });
+  const mallInput = place.extend({
+    code: z.string().trim().toUpperCase().regex(/^[A-Z]{2,6}$/, 'Use 2 to 6 capital letters for the code, e.g. ARU.'),
+    name: z.string().trim().min(3).max(80),
+    address: z.string().trim().max(300).nullable().default(null),
+    phone: z.string().trim().max(20).regex(/^[+0-9 ()-]*$/).nullable().default(null),
+    latitude: z.number().min(-90).max(90).nullable().default(null),
+    longitude: z.number().min(-180).max(180).nullable().default(null),
+    morning_cutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('10:00'),
+    margin_floor_pct: z.number().min(0).max(90).default(15),
+    default_delivery_fee: z.number().int().min(0).max(500_000).default(0),
+  });
+
+  /** Checks the location against the platform's list and fills in names and a reference point. */
+  function resolvePlace(input: z.infer<typeof place>) {
+    const region = State.getStateByCodeAndCountry(input.region_code, input.country_code);
+    if (!region) throw new HttpError(400, 'Choose a region from the list.');
+    let district: { name: string; latitude?: string | null; longitude?: string | null } | undefined;
+    if (input.district_name) {
+      district = City.getCitiesOfState(input.country_code, input.region_code).find((city) => city.name === input.district_name);
+      if (!district) throw new HttpError(400, 'Choose a district from the list.');
+    }
+    const point = district ?? region;
+    return {
+      country_code: input.country_code, region_code: region.isoCode, region_name: region.name,
+      district_code: district?.name ?? null, district_name: district?.name ?? null,
+      reference: { latitude: point.latitude ? Number(point.latitude) : null, longitude: point.longitude ? Number(point.longitude) : null },
+    };
+  }
+
+  router.post('/eoffice/malls', ...route('eoffice.manage', async ({ req, res, m }) => {
+    const input = mallInput.parse(req.body);
+    const located = resolvePlace(input);
+    const { reference, ...where } = located;
+    const { data, error } = await db.from('regional_hubs').insert({
+      code: input.code, name: input.name, address: input.address, phone: input.phone,
+      latitude: input.latitude ?? reference.latitude, longitude: input.longitude ?? reference.longitude,
+      morning_cutoff: input.morning_cutoff, margin_floor_pct: input.margin_floor_pct, default_delivery_fee: input.default_delivery_fee,
+      ...where,
+    }).select(HUB_COLUMNS).single();
+    if (error) throw error.code === '23505' ? new HttpError(409, 'A mall with that code already exists.') : new Error(error.message);
+    await audit(m, 'mall.create', 'hub', data.id, data.id, { code: data.code, name: data.name, region: located.region_name, district: located.district_name });
+    return res.status(201).json({ mall: data });
+  }));
+
   const hubPatch = z.object({
+    name: z.string().trim().min(3).max(80).optional(),
+    address: z.string().trim().max(300).nullable().optional(),
+    phone: z.string().trim().max(20).regex(/^[+0-9 ()-]*$/).nullable().optional(),
+    latitude: z.number().min(-90).max(90).nullable().optional(),
+    longitude: z.number().min(-180).max(180).nullable().optional(),
     margin_floor_pct: z.number().min(0).max(90).optional(),
     morning_cutoff: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
     default_delivery_fee: z.number().int().min(0).max(500_000).optional(),
@@ -586,15 +765,15 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     active: z.boolean().optional(),
   }).refine((value) => Object.keys(value).length > 0, { message: 'Nothing to change.' });
 
-  router.patch('/eoffice/hubs/:id', ...route('eoffice.manage', async ({ req, res, m, hubs }) => {
+  router.patch(['/eoffice/hubs/:id', '/eoffice/malls/:id'], ...route('eoffice.manage', async ({ req, res, m, hubs }) => {
     const hub = hubFrom(hubs, uuid.parse(req.params.id));
     const patch = hubPatch.parse(req.body);
-    const { data, error } = await db.from('regional_hubs').update(patch).eq('id', hub.id).select('*').single();
+    const { data, error } = await db.from('regional_hubs').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', hub.id).select(HUB_COLUMNS).single();
     if (error) throw new Error(error.message);
     const before: Record<string, unknown> = {};
     for (const key of Object.keys(patch)) before[key] = hub[key as keyof Hub];
-    await audit(m, 'hub.update', 'hub', hub.id, hub.id, { before, after: patch });
-    return res.json({ hub: data });
+    await audit(m, 'mall.update', 'hub', hub.id, hub.id, { before, after: patch });
+    return res.json({ hub: data, mall: data });
   }));
 
   return router;

@@ -8,6 +8,7 @@ import {
   consolidate, ledgerSummary, priceMatrix, splitSlips, verifyChain,
   type AuditEntry, type ConsolidateInput, type LedgerInput, type MatrixItemInput, type SlipLine, type SlipQuote,
 } from './logic.js';
+import { translateMessage } from './message.js';
 import { extractionSchema, extractWithClaude, IntakeError, type Extraction, type ImageInput } from './intake.js';
 
 export type Engine = 'go' | 'python' | 'java' | 'gateway';
@@ -58,6 +59,10 @@ export function createServices(config: ServiceConfig) {
     async verify(entries: AuditEntry[]) {
       const remote = await post<ReturnType<typeof verifyChain>>(config.ledgerUrl, '/verify', { entries }, key, 8000);
       return remote ? { ...remote, engine: 'java' as Engine } : { ...verifyChain(entries), engine: 'gateway' as Engine };
+    },
+    /** The customer message in their language (English when translation is unavailable). */
+    translate(text: string, language: string) {
+      return translateMessage(config.anthropic, config.intakeModel, text, language);
     },
     get intakeReady() {
       return Boolean(config.intakeUrl || config.anthropic);

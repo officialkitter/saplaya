@@ -31,7 +31,7 @@ test('the prompt lists products by number and carries the kitchen and tastes', (
 
 test('unknown products are dropped and quantities are rounded', () => {
   const plan = finishPlan({
-    meals: [{ name: 'Wali na maharage', description: 'Rice with beans.', products: [1, 2, 9], utensils: ['Pot'] }],
+    meals: [{ name: 'Rice with beans', description: 'Rice with beans.', products: [1, 2, 9], utensils: ['Pot'] }],
     basket: [{ product: 1, qty: 1.1 }, { product: 2, qty: 2 }, { product: 9, qty: 1 }, { product: 1, qty: 3 }],
   }, candidates, 20000)!;
   assert.deepEqual(plan.lines.map((line) => [line.listing.id, line.qty]), [['b', 1], ['r', 2]]);

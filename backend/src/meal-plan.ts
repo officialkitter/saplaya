@@ -42,7 +42,7 @@ export function mealPlanPrompt(input: MealPlanInput, candidates: HighlightListin
     '- Only suggest meals that need the tools listed. If no tools are listed, suggest simple meals for a basic stove and pot.',
     '- Respect anything to avoid (allergies, dislikes, diet).',
     `- Plan for ${input.people} ${input.people === 1 ? 'person' : 'people'} and ${input.days} ${input.days === 1 ? 'day' : 'days'}. Spend most of the budget when it is enough; if it is small, pick the most filling, best value items.`,
-    '- Give 2 to 6 meals. Names may be local (for example Ugali, Wali, Pilau, Chapati, Maharage, Mchicha). Descriptions: one short sentence in plain English.',
+    '- Give 2 to 6 meals. Meal names and descriptions in plain English (for example Rice with beans, Pilau, Chapati with greens). Descriptions: one short sentence.',
     '- Add a short note only when something important is missing (for example meat, fish or rice is not in the list, or the budget is very small).',
     '',
     `Kitchen tools: ${input.utensils.length ? input.utensils.map(clean).join(', ') : 'not given'}`,

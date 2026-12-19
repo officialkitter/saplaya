@@ -109,10 +109,10 @@ function ShellChrome({ children }: { children: ReactNode }) {
       >
         <TopInfoBar siteOrigin={siteHref('')} />
         <div className="mx-auto flex min-h-[72px] max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6">
-          <Link href={marketPath('/')} aria-label={`Saplaya ${MARKET_LABEL.en} home`} className="flex shrink-0 items-center gap-2">
-            <Logo />
-            <span className="hidden rounded-full bg-sun px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-ink sm:inline" >{MARKET_LABEL.en}</span>
-          </Link>
+          <div className="flex shrink-0 items-center gap-2">
+            <a href={siteHref('/')} aria-label="Saplaya home"><Logo /></a>
+            <Link href={marketPath('/')} className="hidden rounded-full bg-sun px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-ink sm:inline">{MARKET_LABEL.en}</Link>
+          </div>
           <nav aria-label={MARKET_LABEL.en} className="hidden items-center gap-1 xl:flex">
             {MARKET_TABS.map(({ path, label, icon: Icon }) => {
               const active = isActive(relative, path);

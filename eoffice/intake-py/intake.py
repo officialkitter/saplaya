@@ -11,7 +11,7 @@ from typing import Literal, Optional
 import anthropic
 from pydantic import BaseModel, ConfigDict, Field
 
-PROMPT_VERSION = "eoffice-intake-1"
+PROMPT_VERSION = "eoffice-intake-2"
 
 
 class Strict(BaseModel):
@@ -32,7 +32,7 @@ class Delivery(Strict):
 
 class Item(Strict):
     raw: str = Field(description="The words exactly as written for this item")
-    name: str = Field(description="Plain English product name")
+    name: str = Field(description="Plain English product name, whatever language the order is in")
     qty: Optional[float]
     unit: Optional[str] = Field(description="kg, g, l, piece, bunch, bag, tray, pack, or null")
     grade: Optional[str]
@@ -50,6 +50,7 @@ class Extraction(Strict):
     delivery: Delivery
     items: list[Item]
     notes: Optional[str]
+    language: Optional[str] = Field(description='ISO 639-1 code of the language the customer wrote in, e.g. "sw", "en", "fr", "ar", "zh"; null if unclear')
     ambiguities: list[Ambiguity]
 
 
@@ -57,13 +58,14 @@ def system_prompt(today: str) -> str:
     """Kept word for word in step with intakeSystemPrompt() in backend/src/eoffice/intake.ts."""
     return "\n".join([
         "You read customer orders for Saplaya, a fresh produce and groceries delivery company in Tanzania.",
-        "Orders arrive as WhatsApp messages, SMS shorthand, notes in Swahili, English or a mix, or photos of handwritten lists.",
+        "Orders can be written in any language or a mix of languages, in any script, as messages, shorthand or photos of handwritten lists.",
+        "Set language to the ISO 639-1 code of the main language the customer wrote in.",
         "Extract what the customer asked for. Do not invent anything: when a value is not in the order, use null.",
-        f'Today is {today} (East Africa Time). Turn relative days such as "kesho" (tomorrow) or "leo" (today) into a date.',
-        'Morning means "asubuhi"; evening means "jioni".',
-        'Give every item a plain English name (for example "nyanya" becomes "Tomatoes", "sukuma" becomes "Sukuma wiki", "unga wa sembe" becomes "Sembe maize flour", "dagaa" becomes "Dried sardines").',
-        'Write units as kg, g, l, piece, bunch, bag, tray or pack. "Kilo" is kg, "fungu" is bunch, "debe" is bag, "trei" is tray.',
-        'When the customer gives a money amount instead of a quantity (for example "sukuma ya 500"), put it in budget_tzs and leave qty null.',
+        f"Today is {today} (East Africa Time). Turn relative days in any language (for example \"kesho\", \"tomorrow\", \"demain\") into a date.",
+        "Delivery window is morning or evening (for example \"asubuhi\" is morning and \"jioni\" is evening).",
+        "Give every item a plain English name whatever the language of the order (for example \"nyanya\" becomes \"Tomatoes\", \"sukuma\" becomes \"Sukuma wiki\", \"unga wa sembe\" becomes \"Sembe maize flour\", \"dagaa\" becomes \"Dried sardines\").",
+        "Write units as kg, g, l, piece, bunch, bag, tray or pack, translating local units (for example \"kilo\" is kg, \"fungu\" is bunch, \"debe\" is bag, \"trei\" is tray).",
+        "When the customer gives a money amount instead of a quantity (for example \"sukuma ya 500\" or \"500 shillings of greens\"), put it in budget_tzs and leave qty null.",
         "Phone numbers stay exactly as written.",
         "Add an ambiguity for anything a person must check: unreadable handwriting, a missing quantity or unit, an unclear product, or a missing name, phone, area or delivery day. Write each question in short plain English.",
     ])

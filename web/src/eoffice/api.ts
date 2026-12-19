@@ -10,11 +10,70 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { getSupabase } from '@/lib/supabase';
 
 export type Perm = 'eoffice.intake' | 'eoffice.procure' | 'eoffice.approve' | 'eoffice.dispatch' | 'eoffice.ledger' | 'eoffice.manage';
+/** A mall: one of Saplaya's market offices, placed on the platform's country / region / district. */
 export type Hub = {
   id: string; code: string; name: string; region_name: string; morning_cutoff: string; margin_floor_pct: number;
   default_delivery_fee: number; market_zones: Record<string, string>; active: boolean;
+  country_code?: string; region_code?: string | null; district_name?: string | null;
+  address?: string | null; phone?: string | null; latitude?: number | null; longitude?: number | null;
 };
-export type Me = { name: string; role: string; perms: Perm[]; hubs: Hub[]; today: string; intake_ready: boolean };
+export type Mall = Hub;
+export type Me = {
+  name: string; role: string; email?: string | null; department?: string | null; job_title?: string | null;
+  perms: Perm[]; hubs: Hub[]; malls?: Mall[]; all_malls?: Mall[];
+  primary_mall_id?: string | null; primary_source?: 'saved' | 'assigned'; idle_minutes?: number;
+  scope?: { mode: 'global' | 'restricted'; areas: string[] };
+  today: string; intake_ready: boolean;
+};
+
+/** Distance in km between two points (haversine). */
+export function km(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
+  const rad = Math.PI / 180;
+  const dLat = (b.latitude - a.latitude) * rad;
+  const dLng = (b.longitude - a.longitude) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+}
+
+/** The mall nearest to a point, among those that have a location. */
+export function nearestMall(malls: Mall[], point: { latitude: number; longitude: number }) {
+  let best: { mall: Mall; distance: number } | null = null;
+  for (const mall of malls) {
+    if (mall.latitude == null || mall.longitude == null) continue;
+    const distance = km(point, { latitude: mall.latitude, longitude: mall.longitude });
+    if (!best || distance < best.distance) best = { mall, distance };
+  }
+  return best;
+}
+
+/** The device position, or null when it is refused, unavailable or slow. */
+export function devicePosition(timeout = 10_000): Promise<{ latitude: number; longitude: number } | null> {
+  return new Promise((resolve) => {
+    if (!('geolocation' in navigator)) return resolve(null);
+    navigator.geolocation.getCurrentPosition(
+      (position) => resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+      () => resolve(null),
+      { enableHighAccuracy: false, timeout, maximumAge: 10 * 60_000 },
+    );
+  });
+}
+
+/** Downloads rows as a CSV file that opens cleanly in Excel. */
+export function downloadCsv(name: string, rows: (string | number | null | undefined)[][]) {
+  const cell = (value: string | number | null | undefined) => {
+    const text = value === null || value === undefined ? '' : String(value);
+    // Formula-looking text is prefixed so a spreadsheet never runs it.
+    const safe = /^[=+\-@]/.test(text) && !/^-?\d/.test(text) ? `'${text}` : text;
+    return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  const blob = new Blob(['\uFEFF' + rows.map((row) => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export class OfflineError extends Error {
   constructor() { super('No connection. Showing what was saved on this phone.'); }
@@ -192,3 +251,8 @@ export function useOnline() {
 
 export const tzs = (value: number | null | undefined) => (value === null || value === undefined ? '-' : `TZS ${Math.round(value).toLocaleString('en-US')}`);
 export const qtyText = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(3).replace(/0+$/, '').replace(/\.$/, ''));
+
+/** Forgets everything this device saved for offline use (the outbox is kept). */
+export async function clearCache() {
+  await store('cache', 'readwrite', (s) => s.clear());
+}

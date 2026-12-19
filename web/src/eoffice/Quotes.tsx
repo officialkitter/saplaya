@@ -1,12 +1,13 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Phone } from 'lucide-react';
-import { useState } from 'react';
+import { Download, MessageSquareText, Phone, Search } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { cn } from '@/lib/format';
-import { qtyText, send, tzs, useCached, type Hub, type Me, type Perm } from './api';
+import { downloadCsv, qtyText, send, tzs, useCached, type Hub, type Me, type Perm } from './api';
+import { MessageComposer } from './Message';
 import s from './eoffice.module.css';
-import { Btn, Card, Chip, Empty, listItem, Notice, Seg, Sheet, Title } from './ui';
+import { Btn, Chip, Empty, Field, inputClass, listItem, Notice, Seg, Sheet, Title } from './ui';
 
 type QuoteRow = {
   id: string; code: string; status: string; customer_name: string; customer_phone: string; delivery_area: string;
@@ -30,6 +31,7 @@ const FILTERS = {
   open: { label: 'Open', statuses: 'quoted,accepted' },
   moving: { label: 'In progress', statuses: 'procuring,procured,packed,dispatched' },
   done: { label: 'Done', statuses: 'delivered,cancelled' },
+  all: { label: 'All', statuses: '' },
 };
 
 /** The next steps a person may take on a quotation, by status and role. */
@@ -47,18 +49,41 @@ export function nextActions(status: string, perms: Perm[]) {
 export function Quotes({ me, hub }: { me: Me; hub: Hub }) {
   const [filter, setFilter] = useState<keyof typeof FILTERS>('open');
   const [refresh, setRefresh] = useState(0);
-  const list = useCached<{ quotes: QuoteRow[] }>(`/eoffice/quotes?hub_id=${hub.id}&status=${FILTERS[filter].statuses}`, refresh);
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  useEffect(() => { const timer = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
+  const params = new URLSearchParams({ hub_id: hub.id, status: FILTERS[filter].statuses, ...(q ? { q } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) });
+  const list = useCached<{ quotes: QuoteRow[] }>(`/eoffice/quotes?${params}`, refresh);
   const [openId, setOpenId] = useState<string | null>(null);
   const quotes = list.data?.quotes ?? [];
 
   return (
     <div>
-      <Title kicker={hub.name}>Quotations</Title>
+      <Title kicker={hub.name} aside={quotes.length > 0 && (
+        <Btn tone="ghost" className="!min-h-[44px] text-[14px]" onClick={() => downloadCsv(`saplaya-quotations-${hub.code}-${me.today}.csv`, [
+          ['Code', 'Status', 'Customer', 'Phone', 'Area', 'Delivery date', 'Window', 'Items (TZS)', 'Delivery (TZS)', 'Total (TZS)', 'Source', 'Taken by', 'Created'],
+          ...quotes.map((row) => [row.code, STATUS[row.status]?.label ?? row.status, row.customer_name, row.customer_phone, row.delivery_area, row.delivery_date, row.delivery_window, row.subtotal, row.delivery_fee, row.subtotal + row.delivery_fee, row.source, row.created_by_name, new Date(row.created_at).toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam' })]),
+        ])}><Download size={16} /> Export CSV</Btn>
+      )}>Quotations</Title>
+      <div className="mb-3 grid gap-3 lg:grid-cols-[1fr_auto_auto] lg:items-end">
+        <label className="relative block">
+          <span className="sr-only">Search quotations</span>
+          <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#3D4A42]" />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by code, name, phone or area" className={cn(inputClass(), '!pl-11')} />
+        </label>
+        <Field label="Delivery from"><input type="date" className={inputClass()} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></Field>
+        <Field label="to"><input type="date" className={inputClass()} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></Field>
+      </div>
       <Seg label="Show" value={filter} onChange={setFilter} options={Object.entries(FILTERS).map(([value, f]) => ({ value: value as keyof typeof FILTERS, label: f.label }))} />
       <div className="mt-4 space-y-3">
-        {list.stale && <Notice tone="sun">Offline: this is the list saved on this phone.</Notice>}
+        {list.stale && <Notice tone="sun">Offline: this is the list saved on this device.</Notice>}
         {list.error && <Notice tone="red">{list.error}</Notice>}
-        {!list.loading && !quotes.length && !list.error && <Empty title="Nothing here">New orders taken in Intake show up here.</Empty>}
+        {!list.loading && !quotes.length && !list.error && <Empty title={q || from || to ? 'No quotations match' : 'Nothing here'} />}
+        {quotes.length > 0 && <p className="text-[13px] font-bold text-[#3D4A42]">{quotes.length}{quotes.length === 200 ? '+' : ''} quotation{quotes.length === 1 ? '' : 's'}</p>}
+      </div>
+      <div className="mt-3 grid gap-3 lg:grid-cols-2">
         {quotes.map((quote, index) => (
           <motion.button
             key={quote.id}
@@ -93,6 +118,7 @@ export function QuoteSheet({ id, perms, onClose, onChanged }: { id: string | nul
   const detail = useCached<{ quote: QuoteDetail }>(id ? `/eoffice/quotes/${id}` : null);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState<{ tone: 'green' | 'red' | 'sun'; text: string } | null>(null);
+  const [writing, setWriting] = useState(false);
   const quote = detail.data?.quote;
 
   const move = async (to: string, label: string) => {
@@ -113,20 +139,24 @@ export function QuoteSheet({ id, perms, onClose, onChanged }: { id: string | nul
   };
 
   return (
-    <Sheet open={Boolean(id)} onClose={() => { setMessage(null); onClose(); }} title={quote?.code ?? 'Quotation'}>
+    <Sheet open={Boolean(id)} onClose={() => { setMessage(null); setWriting(false); onClose(); }} title={quote?.code ?? 'Quotation'}>
       {!quote && detail.loading && <p className="py-6 text-center font-semibold text-[#3D4A42]">Opening…</p>}
       {detail.error && <Notice tone="red">{detail.error}</Notice>}
       {quote && (
         <div className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <p className="text-[20px] font-extrabold">{quote.customer_name}</p>
               <p className="text-[15px] text-[#3D4A42]">{quote.delivery_area}{quote.delivery_address ? ` · ${quote.delivery_address}` : ''}</p>
               <p className="text-[15px] text-[#3D4A42]">{quote.delivery_date}, {quote.delivery_window}</p>
             </div>
-            <a href={`tel:${quote.customer_phone}`} className="inline-flex min-h-[48px] items-center gap-2 rounded-[14px] border-[1.5px] border-[#2E7D32]/40 px-4 font-bold text-[#1B5E20]"><Phone size={18} /> Call</a>
+            <div className="flex shrink-0 gap-2">
+              <a href={`tel:${quote.customer_phone}`} className="inline-flex min-h-[48px] items-center gap-2 rounded-[14px] border-[1.5px] border-[#2E7D32]/40 px-4 font-bold text-[#1B5E20]"><Phone size={18} /> Call</a>
+              <button type="button" onClick={() => setWriting((value) => !value)} aria-expanded={writing} className="inline-flex min-h-[48px] items-center gap-2 rounded-[14px] border-[1.5px] border-[#2E7D32]/40 px-4 font-bold text-[#1B5E20]"><MessageSquareText size={18} /> Message</button>
+            </div>
           </div>
           <Chip tone={STATUS[quote.status]?.tone}>{STATUS[quote.status]?.label ?? quote.status}</Chip>
+          {writing && <div className="rounded-[14px] border border-[#13201A]/12 bg-[#FCFBF7] p-3"><MessageComposer quoteId={quote.id} phone={quote.customer_phone} /></div>}
           <ul className="divide-y divide-[#13201A]/10 rounded-[14px] border border-[#13201A]/12 bg-[#FCFBF7]">
             {quote.lines.map((line) => (
               <li key={line.id} className="flex items-center justify-between gap-3 px-4 py-3">

@@ -23,6 +23,8 @@ function loadClient(file, env) {
         } };
       }
       if (name === './auth-storage') return { authStorage: {} };
+      if (name === './user-facing-error') return { UserFacingError: class UserFacingError extends Error {}, safeHttpErrorMessage: () => '' };
+      if (name === './timeout') return { RequestTimeoutError: class RequestTimeoutError extends Error {}, withAbortTimeout: (fn) => fn, withTimeout: (p) => p };
       if (name === './crypto-polyfill' || name === 'react-native-url-polyfill/auto') return {};
       throw new Error(`Unexpected dependency: ${name}`);
     },

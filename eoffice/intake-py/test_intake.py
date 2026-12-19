@@ -55,7 +55,7 @@ class IntakeContract(unittest.TestCase):
 
     def test_extract_sends_photo_then_text_and_low_effort(self):
         empty = Extraction(customer={"name": None, "phone": None, "area": None, "address": None},
-                           delivery={"date": None, "window": None}, items=[], notes=None, ambiguities=[])
+                           delivery={"date": None, "window": None}, items=[], notes=None, language=None, ambiguities=[])
         messages = FakeMessages(empty)
         client = SimpleNamespace(messages=messages)
         extract(client, "claude-opus-5-5", today="2026-12-20", text="nyanya kilo 2", image={"media_type": "image/png", "data": "AAAA"})

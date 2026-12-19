@@ -14,7 +14,7 @@ const BUDGET_KEY = 'saplaya.highlights.budget';
 const KITCHEN_KEY = 'saplaya.highlights.kitchen';
 const QUICK_AMOUNTS = [2_000, 5_000, 10_000, 20_000, 50_000, 100_000];
 const UTENSILS = ['Gas stove', 'Electric stove', 'Charcoal stove (jiko)', 'Oven', 'Microwave', 'Pot (sufuria)', 'Frying pan', 'Pressure cooker', 'Rice cooker', 'Blender', 'Fridge', 'Grill', 'Steamer', 'Kettle'];
-const DISHES = ['Ugali', 'Rice (wali)', 'Pilau', 'Chapati', 'Beans (maharage)', 'Greens (mboga za majani)', 'Stews', 'Soups', 'Salads', 'Juices and smoothies', 'Porridge (uji)', 'No meat'];
+const DISHES = ['Maize meal', 'Rice', 'Pilau', 'Chapati', 'Beans', 'Leafy greens', 'Stews', 'Soups', 'Salads', 'Juices and smoothies', 'Porridge', 'No meat'];
 const DAYS = [1, 3, 7];
 
 type Kitchen = { utensils: string[]; likes: string; avoid: string; people: number; days: number };

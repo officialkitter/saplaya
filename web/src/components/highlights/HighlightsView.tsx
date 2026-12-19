@@ -33,7 +33,7 @@ function useDeck(data: HighlightsData | null): HeroSlide[] {
   const market = useGlobalMarket();
   const marketPath = useMarketPath();
   return useMemo(() => {
-    const order: HeroCta = { label: 'Order Now', labelSw: 'Agiza Sasa', href: marketPath('/market'), variant: 'primary' };
+    const order: HeroCta = { label: 'Order now', href: marketPath('/market'), variant: 'primary' };
     const shelf = (items: StorefrontProduct[]): HeroShowcaseItem[] => items.filter((item) => item.image_url).slice(0, 3).map((item) => ({
       id: item.id, name: item.name, image: item.image_url, price: market.formatPrice(item.retail_price), unit: item.unit, href: `/products/${encodeURIComponent(item.id)}`,
     }));

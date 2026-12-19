@@ -1,13 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, CalendarClock, ListChecks, RotateCcw, Sprout } from 'lucide-react';
+import { ArrowRight, CalendarClock, ListChecks, RotateCcw, Sprout } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ProductCard } from '@/components/product/ProductCard';
 import { useCustomerSession } from '@/lib/customer-session';
 import { useGlobalMarket } from '@/lib/global-market';
 import { useLists } from '@/lib/lists';
-import { siteHref } from '@/lib/market-brand';
 import { useMarketPath } from '@/lib/market-base';
 import { harvestedWithinDay } from '@/lib/product-card';
 import { useStorefrontProducts } from '@/lib/storefront';
@@ -59,9 +58,6 @@ export function MarketHome() {
 
   return (
     <div className="mx-auto max-w-[1400px] px-4 pb-16 pt-6 sm:px-6">
-      <a href={siteHref('/')} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-leaf-deep hover:underline">
-        <ArrowLeft size={16} aria-hidden /> Back to saplaya.org
-      </a>
       <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">{hello}{firstName ? `, ${firstName}` : ''}.</h1>
       <p className="mt-1 text-ink-soft">{market.placeName ? `Delivering around ${market.placeName}.` : 'Set your location with the pin to see nearby farms first.'}</p>
 

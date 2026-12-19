@@ -21,5 +21,6 @@
   ".items[].raw: string",
   ".items[].unit: null|string",
   ".items[]: object",
+  ".language: null|string",
   ".notes: null|string"
 ]

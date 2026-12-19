@@ -11,7 +11,7 @@ import type { Product } from '../types';
 
 const KITCHEN_KEY = 'saplaya.highlights.kitchen';
 const UTENSILS = ['Gas stove', 'Electric stove', 'Charcoal stove (jiko)', 'Oven', 'Microwave', 'Pot (sufuria)', 'Frying pan', 'Pressure cooker', 'Rice cooker', 'Blender', 'Fridge', 'Grill', 'Steamer', 'Kettle'];
-const DISHES = ['Ugali', 'Rice (wali)', 'Pilau', 'Chapati', 'Beans (maharage)', 'Greens (mboga za majani)', 'Stews', 'Soups', 'Salads', 'Juices and smoothies', 'Porridge (uji)', 'No meat'];
+const DISHES = ['Maize meal', 'Rice', 'Pilau', 'Chapati', 'Beans', 'Leafy greens', 'Stews', 'Soups', 'Salads', 'Juices and smoothies', 'Porridge', 'No meat'];
 const DAYS = [1, 3, 7];
 
 type Kitchen = { utensils: string[]; likes: string; avoid: string; people: number; days: number };

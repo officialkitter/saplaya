@@ -308,7 +308,7 @@ function AssistedOrder() {
       <Link href="/admin/claims" className="mb-3 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-leaf-deep"><ArrowLeft size={16} aria-hidden /> Claims</Link>
       <PageHeader title="New order for a customer" subtitle="Build the basket with the customer, confirm the total, then place it with cash on delivery or a mobile money payment." />
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <Panel title="1. Choose products" subtitle="Search in English or Swahili, for example nyanya or rice.">
+        <Panel title="1. Choose products" subtitle="Search by product name.">
           <label className="relative block">
             <span className="sr-only">Search products</span>
             <Search size={18} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-mute" />

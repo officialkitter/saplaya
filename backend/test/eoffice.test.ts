@@ -95,3 +95,33 @@ test('quote status moves only forward, and each step needs the right role', () =
   assert.equal(allowedTransition('delivered', 'quoted' as never), null);
   assert.equal(allowedTransition('procuring', 'cancelled'), null, 'nothing is cancelled once money is spent at the market');
 });
+
+test('mall scope follows the platform operation areas (country / region / district codes)', async () => {
+  const { mallsInScope, defaultMall } = await import('../src/eoffice/router.ts');
+  const malls = [
+    { id: 'dod', region_name: 'Dodoma', country_code: 'TZ', region_code: '03', district_code: null },
+    { id: 'dar', region_name: 'Dar es Salaam', country_code: 'TZ', region_code: '02', district_code: null },
+    { id: 'ila', region_name: 'Dar es Salaam', country_code: 'TZ', region_code: '02', district_code: 'Ilala' },
+  ];
+  const restricted = (operation_scopes: object[]) => ({ operation_scope_mode: 'restricted' as const, operation_scopes });
+  assert.deepEqual(mallsInScope(restricted([{ country_code: 'TZ', region_code: '03' }]), malls).map((m) => m.id), ['dod']);
+  assert.deepEqual(mallsInScope(restricted([{ country_code: 'TZ', region_code: '02', district_code: 'Kinondoni' }]), malls).map((m) => m.id), ['dar']);
+  assert.equal(mallsInScope(restricted([{ country_code: 'TZ' }]), malls).length, 3);
+  assert.equal(mallsInScope(restricted([{ country_code: 'KE' }]), malls).length, 0);
+  assert.equal(defaultMall({ operation_scopes: [{ country_code: 'TZ', region_code: '02' }] }, malls)?.id, 'dar');
+});
+
+test('customer message keeps every amount and the quotation code', async () => {
+  const { englishMessage, languageCode } = await import('../src/eoffice/message.ts');
+  const text = englishMessage({
+    code: 'EQ-1001', customer_name: 'Neema Juma', delivery_area: 'Kisasa', delivery_date: '2026-12-20', delivery_window: 'morning',
+    delivery_fee: 2000, subtotal: 6500, lines: [{ name: 'Tomatoes', qty: 2, unit: 'kg', line_total: 6000 }, { name: 'Sukuma wiki', qty: 1, unit: 'bunch', line_total: 500 }],
+  }, 'Dodoma mall');
+  assert.match(text, /EQ-1001/);
+  assert.match(text, /TZS 6,000/);
+  assert.match(text, /Total: TZS 8,500/);
+  assert.match(text, /^Hello Neema,/);
+  assert.equal(languageCode('SW'), 'sw');
+  assert.equal(languageCode('und'), null);
+  assert.equal(languageCode('<script>'), null);
+});

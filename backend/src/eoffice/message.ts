@@ -1,0 +1,66 @@
+/**
+ * The quotation as a plain text message for the customer (SMS, WhatsApp or copy and paste).
+ * The English text is built here from the saved quote, so numbers are always right. For any
+ * other language it is translated by Claude with the codes, numbers and prices left untouched;
+ * if translation is unavailable the English text is returned.
+ */
+import type Anthropic from '@anthropic-ai/sdk';
+
+export type MessageQuote = {
+  code: string; customer_name: string; delivery_area: string; delivery_date: string; delivery_window: string;
+  delivery_fee: number; subtotal: number;
+  lines: { name: string; qty: number; unit: string; line_total: number }[];
+};
+
+const money = (value: number) => `TZS ${Math.round(value).toLocaleString('en-US')}`;
+const qty = (value: number) => (Number.isInteger(value) ? String(value) : String(Number(value.toFixed(3))));
+
+export function englishMessage(quote: MessageQuote, mallName: string) {
+  const first = quote.customer_name.trim().split(/\s+/)[0] || quote.customer_name;
+  const day = new Date(`${quote.delivery_date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  return [
+    `Hello ${first}, here is your Saplaya quotation ${quote.code}.`,
+    '',
+    ...quote.lines.map((line) => `- ${line.name}, ${qty(Number(line.qty))} ${line.unit}: ${money(line.line_total)}`),
+    `Delivery: ${money(quote.delivery_fee)}`,
+    `Total: ${money(quote.subtotal + quote.delivery_fee)}`,
+    '',
+    `Delivery to ${quote.delivery_area} on ${day}, in the ${quote.delivery_window}.`,
+    'Reply YES to confirm, or tell us what to change.',
+    '',
+    `${mallName}, Saplaya. You order, We deliver.`,
+  ].join('\n');
+}
+
+/** BCP 47-ish language code, lower-case primary subtag. */
+export const languageCode = (value: string | null | undefined) => {
+  const code = (value ?? '').trim().toLowerCase();
+  return /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(code) && code !== 'und' ? code : null;
+};
+
+export async function translateMessage(client: Anthropic | null, model: string, text: string, language: string) {
+  if (!client || language === 'en' || language.startsWith('en-')) return { text, language: 'en', translated: false };
+  try {
+    const response = await client.messages.create({
+      model,
+      max_tokens: 2000,
+      system: [
+        'You translate short customer messages for a grocery delivery company.',
+        'Translate the user message into the language with this code, in a warm, natural and polite tone a local shop would use.',
+        'Keep line breaks and the list layout. Do not change the quotation code, numbers, amounts, the "TZS" currency, phone numbers or the company name Saplaya.',
+        'Translate product names into the common local name when there is one; otherwise keep them.',
+        'Reply with the translated message only.',
+      ].join('\n'),
+      messages: [{ role: 'user', content: `Language code: ${language}\n\n${text}` }],
+      output_config: { effort: 'low' },
+    });
+    const out = response.content.filter((block) => block.type === 'text').map((block) => block.text).join('').trim();
+    // Never send a translation that lost an amount.
+    const amounts = text.match(/TZS [\d,]+/g) ?? [];
+    if (!out || response.stop_reason !== 'end_turn' || amounts.some((amount) => !out.includes(amount))) return { text, language: 'en', translated: false };
+    return { text: out, language, translated: true };
+  } catch (error) {
+    console.warn('e-Office message translation failed; sending English:', error instanceof Error ? error.message : error);
+    return { text, language: 'en', translated: false };
+  }
+}

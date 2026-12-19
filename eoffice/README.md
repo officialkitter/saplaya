@@ -10,7 +10,7 @@ It installs on a phone like an app and keeps working with no signal.
  Phone / browser  ──►  /e-office (Next.js page, web/src/eoffice)
                           │  employee login (Supabase), offline cache + outbox (IndexedDB)
                           ▼
- Gateway  /eoffice/*  (Express, backend/src/eoffice)   ── role and hub checks, audit trail
+ Gateway  /eoffice/*  (Express, backend/src/eoffice)   ── role and mall checks, audit trail
     │            │              │
     ▼            ▼              ▼
  procurement-go  intake-py     ledger-java          (optional services in this folder)
@@ -37,17 +37,19 @@ Swift could not be built or tested here. A native iPhone app can be added later 
   `eoffice.manage`. They are added to the existing roles (owner, administrator and supervisor get all;
   operations manager, sales officer, inventory manager, finance officer and driver get what their
   job needs) and to a new **Market runner** role. Change them in Admin → Team → Roles.
-- **Hubs.** Dodoma and Dar es Salaam to start. A member with a restricted operation scope sees only
-  hubs in their regions; a global member sees all.
+- **Malls.** Dodoma mall and Dar es Salaam mall to start. Each mall sits on the platform's country /
+  region / district codes. A member sees the malls their work areas (Admin, Team) cover; a global member
+  sees all. Each person has a primary mall (from their assigned area, the device location, or chosen in
+  Settings). In the database a mall is a row of `regional_hubs`.
 - **Smart intake.** Paste a message or take a photo. Claude extracts the order into a fixed JSON
   schema; the gateway matches the catalog and flags anything to check (yellow). A person confirms
   every field before saving. Lines of 100 TZS and up are accepted, including micro orders below the
   shop's minimum and items not in the catalog. All of them go to the ledger.
 - **Morning run.** Accepted orders for the day are grouped by market zone and category. Orders
-  that arrive after the hub's cutoff (10:00 East Africa Time by default) are flagged as late.
+  that arrive after the mall's cutoff (10:00 East Africa Time by default) are flagged as late.
 - **Buying.** The runner enters the price actually paid. Margin = (selling value − market cost) ÷
   selling value. Delivery fees are shown separately and never count as product margin.
-  Below the hub's margin floor (15% by default) the item cannot be marked bought until a supervisor
+  Below the mall's margin floor (15% by default) the item cannot be marked bought until a supervisor
   approves it with a reason. Within 5 points above the floor it is shown as a warning.
 - **Split.** When every item is bought, the run splits into one packing slip per customer and a
   delivery queue per area, with the cash to collect.

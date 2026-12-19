@@ -1,11 +1,12 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, ClipboardPaste, Minus, PenLine, Plus, Search, Send, Trash2 } from 'lucide-react';
+import { Camera, ClipboardPaste, Minus, PenLine, Plus, Search, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/format';
 import { api, ApiError, OfflineError, qtyText, tzs, useCached, type Hub, type Me } from './api';
 import s from './eoffice.module.css';
+import { MessageComposer } from './Message';
 import { Btn, Card, Chip, Field, inputClass, Notice, Seg, Title, ease, listItem } from './ui';
 
 type CatalogEntry = { id: string; name: string; category: string; unit: string; retail_price: number; min_order_qty: number; grade: string | null };
@@ -152,6 +153,7 @@ export function Intake({ me, hub }: { me: Me; hub: Hub }) {
           delivery_fee: form.fee === '' ? null : Math.max(0, Math.round(Number(form.fee) || 0)),
           source: photo ? 'image' : draft ? 'text' : 'manual', source_text: text.trim() || null,
           ai_extraction: extraction ?? undefined, notes: form.notes.trim() || null,
+          customer_language: (extraction as { language?: string | null } | null)?.language ?? null,
           lines: lines.map((line) => ({
             catalog_product_id: line.catalog_product_id, name: line.name.trim(), unit: line.unit.trim(), grade: line.grade,
             qty: Number(line.qty), unit_price: Math.round(Number(line.unit_price) || 0), line_total: Math.round(Number(line.line_total)),
@@ -183,8 +185,8 @@ export function Intake({ me, hub }: { me: Me; hub: Hub }) {
             <motion.div key={mode} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.3, ease }} className="mt-4 space-y-3">
               {mode === 'paste' && (
                 <Card>
-                  <Field label="Paste the customer's message" hint="WhatsApp, SMS or shorthand in Swahili or English, e.g. “Mama Neema 0754… Kisasa, nyanya kilo 2, sukuma ya 500, kesho asubuhi”.">
-                    <textarea value={text} onChange={(event) => setText(event.target.value)} rows={7} className={cn(inputClass(), 'resize-y leading-relaxed')} placeholder="Paste here" />
+                  <Field label="Customer's message">
+                    <textarea dir="auto" value={text} onChange={(event) => setText(event.target.value)} rows={7} className={cn(inputClass(), 'resize-y leading-relaxed')} />
                   </Field>
                   <div className="mt-3 flex gap-2">
                     <Btn tone="ghost" onClick={async () => { try { setText(await navigator.clipboard.readText()); } catch { /* permission refused */ } }}><ClipboardPaste size={18} /> Paste</Btn>
@@ -208,7 +210,7 @@ export function Intake({ me, hub }: { me: Me; hub: Hub }) {
                     </button>
                   )}
                   <Field label="Anything to add (optional)">
-                    <input value={text} onChange={(event) => setText(event.target.value)} className={cn(inputClass(), 'mt-1')} placeholder="e.g. customer phone if not on the paper" />
+                    <input value={text} onChange={(event) => setText(event.target.value)} className={cn(inputClass(), 'mt-1')} />
                   </Field>
                   <div className="mt-3 flex gap-2">
                     {photo && <Btn tone="ghost" onClick={() => fileRef.current?.click()}><Camera size={18} /> Retake</Btn>}
@@ -238,7 +240,7 @@ export function Intake({ me, hub }: { me: Me; hub: Hub }) {
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name" missing={missing.has('customer.name')}><input className={inputClass(missing.has('customer.name') && !form.name)} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="off" /></Field>
               <Field label="Phone" missing={missing.has('customer.phone')}><input className={inputClass(missing.has('customer.phone') && !form.phone)} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} inputMode="tel" autoComplete="off" /></Field>
-              <Field label="Area" missing={missing.has('customer.area')}><input className={inputClass(missing.has('customer.area') && !form.area)} value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} placeholder="e.g. Kisasa" /></Field>
+              <Field label="Area" missing={missing.has('customer.area')}><input className={inputClass(missing.has('customer.area') && !form.area)} value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} /></Field>
               <Field label="Address or landmark"><input className={inputClass()} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
             </div>
           </Card>
@@ -345,32 +347,28 @@ function ReadingRule() {
 }
 
 function SavedQuote({ quote, onNext }: { quote: Saved['quote']; onNext: () => void }) {
-  const message = [
-    `Saplaya quotation ${quote.code}`,
-    ...quote.lines.map((line) => `${line.name}: ${qtyText(Number(line.qty))} ${line.unit} = ${tzs(line.line_total)}`),
-    `Delivery: ${tzs(quote.delivery_fee)}`,
-    `Total: ${tzs(quote.subtotal + quote.delivery_fee)}`,
-    `${quote.delivery_window === 'morning' ? 'Morning' : 'Evening'} delivery on ${quote.delivery_date}.`,
-    'You order, We deliver.',
-  ].join('\n');
-  const phone = quote.customer_phone.replace(/\D/g, '').replace(/^0/, '255');
   return (
-    <div className="pt-6 text-center">
-      <motion.div
-        initial={{ scale: 2.2, rotate: -24, opacity: 0 }}
-        animate={{ scale: 1, rotate: -6, opacity: 1 }}
-        transition={{ type: 'spring', damping: 11, stiffness: 180 }}
-        className={cn(s.stamp, 'mx-auto inline-block !text-[16px] text-[#2E7D32]')}
-      >
-        {quote.status === 'accepted' ? 'Accepted' : 'Quoted'}
-      </motion.div>
-      <motion.h1 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35, duration: 0.5, ease }} className={cn(s.serif, 'mt-5 text-[44px] font-bold leading-none')}>{quote.code}</motion.h1>
-      <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.55 }} className="mt-2 text-[17px] text-[#3D4A42]">
-        {quote.customer_name} · {tzs(quote.subtotal + quote.delivery_fee)}
-      </motion.p>
-      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7, ease }} className="mx-auto mt-8 grid max-w-sm gap-2">
-        <a href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`} target="_blank" rel="noreferrer" className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-[14px] bg-[#FFD54F] px-5 font-bold text-[#13201A]"><Send size={18} /> Send quotation on WhatsApp</a>
-        <Btn onClick={onNext}><Plus size={18} /> Next order</Btn>
+    <div className="pt-6">
+      <div className="text-center">
+        <motion.div
+          initial={{ scale: 2.2, rotate: -24, opacity: 0 }}
+          animate={{ scale: 1, rotate: -6, opacity: 1 }}
+          transition={{ type: 'spring', damping: 11, stiffness: 180 }}
+          className={cn(s.stamp, 'mx-auto inline-block !text-[16px] text-[#2E7D32]')}
+        >
+          {quote.status === 'accepted' ? 'Accepted' : 'Quoted'}
+        </motion.div>
+        <motion.h1 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35, duration: 0.5, ease }} className={cn(s.serif, 'mt-5 text-[44px] font-bold leading-none')}>{quote.code}</motion.h1>
+        <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.55 }} className="mt-2 text-[17px] text-[#3D4A42]">
+          {quote.customer_name} · {tzs(quote.subtotal + quote.delivery_fee)}
+        </motion.p>
+      </div>
+      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7, ease }} className="mx-auto mt-8 max-w-xl space-y-4">
+        <Card>
+          <h2 className={cn(s.serif, 'mb-3 text-[24px] font-bold')}>Send to the customer</h2>
+          <MessageComposer quoteId={quote.id} phone={quote.customer_phone} />
+        </Card>
+        <Btn className="w-full" onClick={onNext}><Plus size={18} /> Next order</Btn>
       </motion.div>
     </div>
   );

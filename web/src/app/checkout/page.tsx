@@ -410,7 +410,7 @@ export default function CheckoutPage() {
                         </p>
                       )}
                     </div>
-                    <div className="flex items-center justify-between gap-4 sm:justify-start">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:justify-start">
                       <QtyStepper value={qty} onChange={(next) => setQuantity(product.id, next)} max={Math.min(10000, product.stock)} unit={product.unit} label={product.name} size="sm" />
                       <div className="text-right">
                         <p className="text-xs text-ink-mute">Line total</p>

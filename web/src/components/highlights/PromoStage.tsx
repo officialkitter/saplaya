@@ -59,7 +59,7 @@ function Cta({ cta, tabIndex }: { cta: HeroCta; tabIndex?: number }) {
   const className = cn(styles.cta, cta.variant === 'primary' ? styles.primary : styles.glass);
   const inner = (
     <>
-      {cta.labelSw ? <><span lang="sw">{cta.labelSw}</span><span className="font-semibold opacity-75">· {cta.label}</span></> : cta.label}
+      {cta.label}
       <ArrowRight size={17} aria-hidden />
     </>
   );

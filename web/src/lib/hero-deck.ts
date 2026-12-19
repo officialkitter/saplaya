@@ -27,8 +27,6 @@ export type HeroMedia = {
 
 export type HeroCta = {
   label: string;
-  /** Swahili label shown first, e.g. "Agiza Sasa". */
-  labelSw?: string;
   href: string;
   variant: 'primary' | 'glass';
 };
@@ -116,7 +114,7 @@ export function parseHeroDeck(raw: unknown, now = Date.now()): HeroSlide[] {
       const item = cta as Record<string, unknown>;
       const label = str(item?.label, 40);
       const href = safeUrl(item?.href) ?? (typeof item?.href === 'string' && /^#[\w-]+$/.test(item.href) ? item.href : null);
-      return label && href ? [{ label, href, labelSw: str(item.labelSw, 40) ?? undefined, variant: item.variant === 'glass' ? 'glass' : 'primary' }] : [];
+      return label && href ? [{ label, href, variant: item.variant === 'glass' ? 'glass' : 'primary' }] : [];
     });
     const slide: HeroSlide = {
       id,

@@ -515,9 +515,10 @@ Plain, professional pages for 400, 401, 402, 403, 404, 408, 429, 500, 502, 503 a
 Staff office at /e-office (footer link "Saplaya e-Office"): Smart intake (paste, photo or by hand), quotations,
 the morning market run with buy-vs-sell margins and supervisor approval, packing slips and delivery queues,
 and the ledger with a tamper-evident audit trail. Works offline on a phone and sends saved changes when the
-signal returns. Who can do what is set by the six e-Office permissions in Admin, Team, Roles; which hubs a person
-sees follows their operation scope. Hub rules (margin floor, morning cutoff, usual delivery fee) are in
-e-Office, Ledger, for people with e-Office manage. Full details: eoffice/README.md.
+signal returns. Who can do what is set by the six e-Office permissions in Admin, Team, Roles; which malls a person
+sees follows their work areas (operation scope). Malls, their location and rules (margin floor, morning
+cutoff, usual delivery fee) are managed in e-Office, Settings, by people with e-Office manage. Orders can be
+in any language; replies to customers go out as plain text (SMS), WhatsApp or copy, in the customer's language. Full details: eoffice/README.md.
 
 ## Logo
 

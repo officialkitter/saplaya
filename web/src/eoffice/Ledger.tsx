@@ -1,10 +1,10 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { Link2, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Link2, ShieldAlert, ShieldCheck, Download } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/format';
-import { api, tzs, useCached, type Hub, type Me } from './api';
+import { api, downloadCsv, tzs, useCached, type Hub, type Me } from './api';
 import s from './eoffice.module.css';
 import { Btn, Card, Empty, Field, inputClass, listItem, Notice, Rolling, Title, ease } from './ui';
 
@@ -18,7 +18,7 @@ const ACTION: Record<string, string> = {
   'quote.cancelled': 'cancelled a quotation', 'quote.packed': 'packed an order', 'quote.dispatched': 'sent an order out', 'quote.delivered': 'delivered an order',
   'intake.read': 'read an order with Smart intake', 'batch.start': 'started a market run', 'price.set': 'entered market prices',
   'price.approve': 'approved a low-margin price', 'item.procured': 'marked an item bought', 'item.unprocured': 'unmarked an item',
-  'batch.split': 'split a run into packing slips', 'hub.update': 'changed hub settings',
+  'batch.split': 'split a run into packing slips', 'hub.update': 'changed mall settings', 'mall.update': 'changed mall settings', 'mall.create': 'opened a new mall', 'quote.message': 'wrote to a customer', 'settings.primary_mall': 'changed their primary mall',
 };
 
 function daysAgo(today: string, days: number) {
@@ -27,7 +27,7 @@ function daysAgo(today: string, days: number) {
   return date.toISOString().slice(0, 10);
 }
 
-export function Ledger({ me, hub, onHubChanged }: { me: Me; hub: Hub; onHubChanged: () => void }) {
+export function Ledger({ me, hub }: { me: Me; hub: Hub }) {
   const [from, setFrom] = useState(daysAgo(me.today, 6));
   const [to, setTo] = useState(me.today);
   const ledger = useCached<LedgerData>(me.perms.includes('eoffice.ledger') ? `/eoffice/ledger?hub_id=${hub.id}&from=${from}&to=${to}` : null);
@@ -37,7 +37,12 @@ export function Ledger({ me, hub, onHubChanged }: { me: Me; hub: Hub; onHubChang
 
   return (
     <div className="space-y-6">
-      <Title kicker={`${hub.name} · Books`}>Ledger</Title>
+      <Title kicker={`${hub.name} · Books`} aside={ledger.data && (
+        <Btn tone="ghost" className="!min-h-[44px] text-[14px]" onClick={() => downloadCsv(`saplaya-ledger-${hub.code}-${from}-to-${to}.csv`, [
+          ['Date', 'Orders', 'Micro orders', 'Booked sales (TZS)', 'Delivery fees (TZS)', 'Bought sales (TZS)', 'Market cost (TZS)', 'Gross profit (TZS)', 'Margin %'],
+          ...ledger.data!.days.map((day) => [day.date, day.orders, day.micro_orders, day.booked_sales, day.delivery_fees, day.bought_sales, day.market_cost, day.gross_profit, day.margin_pct === null ? '' : day.margin_pct.toFixed(1)]),
+        ])}><Download size={16} /> Export CSV</Btn>
+      )}>Ledger</Title>
       {me.perms.includes('eoffice.ledger') && (
         <>
           <div className="grid grid-cols-2 gap-2">
@@ -99,7 +104,6 @@ export function Ledger({ me, hub, onHubChanged }: { me: Me; hub: Hub; onHubChang
           </section>
         </>
       )}
-      {me.perms.includes('eoffice.manage') && <HubSettings hub={hub} onSaved={onHubChanged} />}
     </div>
   );
 }
@@ -138,38 +142,5 @@ function VerifyButton() {
       </AnimatePresence>
       {error && <p className="mt-1 text-[13px] font-bold text-[#B3261E]">{error}</p>}
     </div>
-  );
-}
-
-function HubSettings({ hub, onSaved }: { hub: Hub; onSaved: () => void }) {
-  const [floor, setFloor] = useState(String(hub.margin_floor_pct));
-  const [cutoff, setCutoff] = useState(hub.morning_cutoff);
-  const [fee, setFee] = useState(String(hub.default_delivery_fee));
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'green' | 'red'; text: string } | null>(null);
-  const save = async () => {
-    setBusy(true);
-    setMessage(null);
-    try {
-      await api(`/eoffice/hubs/${hub.id}`, { method: 'PATCH', body: { margin_floor_pct: Number(floor), morning_cutoff: cutoff, default_delivery_fee: Math.round(Number(fee) || 0) } });
-      setMessage({ tone: 'green', text: 'Saved. The change is in the audit trail.' });
-      onSaved();
-    } catch (caught) {
-      setMessage({ tone: 'red', text: (caught as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Card>
-      <h2 className={cn(s.serif, 'mb-3 text-[26px] font-bold')}>{hub.name} rules</h2>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Margin floor (%)" hint="Below this a supervisor must approve."><input inputMode="decimal" className={inputClass()} value={floor} onChange={(event) => setFloor(event.target.value.replace(/[^\d.]/g, ''))} /></Field>
-        <Field label="Morning cutoff"><input type="time" className={inputClass()} value={cutoff} onChange={(event) => setCutoff(event.target.value)} /></Field>
-        <Field label="Usual delivery fee (TZS)"><input inputMode="numeric" className={inputClass()} value={fee} onChange={(event) => setFee(event.target.value.replace(/[^\d]/g, ''))} /></Field>
-      </div>
-      {message && <div className="mt-3"><Notice tone={message.tone}>{message.text}</Notice></div>}
-      <Btn className="mt-3 w-full" busy={busy} onClick={save}>Save rules</Btn>
-    </Card>
   );
 }
