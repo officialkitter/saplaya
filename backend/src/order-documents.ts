@@ -4,6 +4,7 @@ import PDFDocument from 'pdfkit';
 import { BRAND_LOGO_PNG } from './brand-logo.js';
 
 /** As shown on www.saplaya.org. */
+export const MOTTO = 'You order, We deliver';
 const COMPANY_LINE = 'Dodoma, Tanzania  ·  info@saplaya.org  ·  +255 752 444 010  ·  www.saplaya.org';
 const EMAIL_LOGO_URL = 'https://www.saplaya.org/email-logo.png';
 const GOLD = '#C9A227';
@@ -128,6 +129,7 @@ export function receiptHtml(document: OrderDocument) {
         <td style="padding:0 14px 0 0;vertical-align:middle"><img src="${EMAIL_LOGO_URL}" width="52" height="52" alt="Saplaya" style="display:block;border:0;border-radius:12px"></td>
         <td style="vertical-align:middle">
           <div style="font-family:Georgia,'Times New Roman',serif;font-size:24px;font-weight:bold;letter-spacing:0.5px">Saplaya</div>
+          <div style="font-family:Georgia,'Times New Roman',serif;font-size:13px;font-style:italic;color:#FFD54F">${MOTTO}</div>
           <div style="font-size:13px;margin-top:3px;color:#E8F5E9">${paid ? 'Payment receipt' : 'Order receipt'} &middot; Order ${e(document.reference)}</div>
         </td>
       </tr></table>
@@ -168,7 +170,7 @@ export function invoicePdf(document: OrderDocument): Promise<Buffer> {
     // Letterhead: the mark, the name in a classic serif, company details, and a gold rule.
     pdf.image(BRAND_LOGO_PNG, left, 36, { width: 54, height: 54 });
     pdf.fillColor(GREEN).font('Times-Bold').fontSize(26).text('Saplaya', left + 66, 40, { lineBreak: false });
-    pdf.fillColor('#5F6B5F').font('Helvetica').fontSize(8.5).text('Dodoma, Tanzania', left + 67, 72, { lineBreak: false });
+    pdf.fillColor('#8D6E00').font('Times-Italic').fontSize(11).text(MOTTO, left + 67, 70, { lineBreak: false });
     pdf.fillColor(GREEN).font('Times-Bold').fontSize(22).text('INVOICE', left, 42, { width, align: 'right', characterSpacing: 2 });
     pdf.moveTo(left, 102).lineTo(right, 102).lineWidth(1.5).strokeColor(GOLD).stroke();
     pdf.moveTo(left, 105).lineTo(right, 105).lineWidth(0.5).strokeColor(GOLD).stroke();

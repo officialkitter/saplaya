@@ -217,6 +217,7 @@ export function SiteFooter({ variant = 'site' }: { variant?: 'site' | 'app' }) {
           <div className="grid gap-8 lg:grid-cols-[1.3fr_5fr]">
             <div className="space-y-4">
               <div className="inline-block rounded-2xl bg-white px-3 py-2"><Logo /></div>
+              <p className="font-serif text-xl font-bold italic text-sun">You order, We deliver.</p>
               <p className="max-w-xs text-[15px] text-white/75">Fresh produce from Tanzanian farms, delivered to homes, shops and kitchens.</p>
               <p className="inline-block max-w-full rounded-full px-3 py-1 text-sm font-bold text-white" style={{ backgroundColor: marketAccent }}>
                 {location

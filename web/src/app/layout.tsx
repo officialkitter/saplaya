@@ -27,11 +27,11 @@ export const metadata: Metadata = {
   },
   ...(googleSiteVerification ? { verification: { google: googleSiteVerification } } : {}),
   icons: {
-    // Small sizes use a simpler drawing so the mark stays crisp in a browser tab.
+    // Browser tabs and home screens show the logo in a circle; inside the platform it stays square.
     icon: [
       { url: '/favicon-32.png', sizes: '32x32', type: 'image/png' },
       { url: '/favicon-16.png', sizes: '16x16', type: 'image/png' },
-      { url: '/saplaya-logo.png', sizes: '1024x1024', type: 'image/png' },
+      { url: '/saplaya-round.png', sizes: '512x512', type: 'image/png' },
     ],
     shortcut: '/favicon-32.png',
     apple: { url: '/apple-touch-icon.png', sizes: '180x180' },

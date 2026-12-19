@@ -3,7 +3,8 @@
 import { Moon, PartyPopper, Star, TreePine, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { currentOccasion, tanzaniaDay, type Occasion, type OccasionTheme } from '@/lib/occasions';
+import type { OccasionTheme } from '@/lib/occasions';
+import { useOccasion } from '@/lib/use-occasion';
 import styles from './seasonal.module.css';
 
 const LOOK: Record<OccasionTheme, { bar: string; ink: string; icon: typeof Star }> = {
@@ -57,22 +58,9 @@ function confettiPieces(count: number) {
 export function SeasonalLayer() {
   const pathname = usePathname() ?? '/';
   const staff = /^\/(admin|staff|farmer)(\/|$)/.test(pathname);
-  const [occasion, setOccasion] = useState<Occasion | null>(null);
+  const occasion = useOccasion();
   const [hidden, setHidden] = useState(true);
   const [burst, setBurst] = useState(false);
-
-  useEffect(() => {
-    const day = tanzaniaDay();
-    setOccasion(currentOccasion(day, []));
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '');
-    if (!apiUrl) return;
-    let live = true;
-    fetch(`${apiUrl}/occasions`)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { if (live && body) setOccasion(currentOccasion(day, body.occasions)); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, []);
 
   useEffect(() => {
     if (!occasion) return;

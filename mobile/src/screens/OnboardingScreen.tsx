@@ -37,7 +37,7 @@ const slides = [
   },
   {
     image: 'https://images.unsplash.com/photo-1518843875459-f738682238a6?auto=format&fit=crop&w=900&q=72',
-    eyebrow: 'DELIVERED WITH CARE',
+    eyebrow: 'YOU ORDER, WE DELIVER',
     title: 'Harvest to home, made simple.',
     body: 'Choose a delivery window, follow your order and enjoy what is fresh today.',
     icon: 'time-outline' as const,

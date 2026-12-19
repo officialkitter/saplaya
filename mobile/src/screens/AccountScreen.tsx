@@ -89,7 +89,7 @@ export default function AccountScreen({ navigation }: any) {
             {isSignedIn ? 'Sign out' : 'Sign in or create an account'}
           </Text>
         </Pressable>
-        <Text style={styles.version}>Saplaya · Fresh from local farms</Text>
+        <Text style={styles.version}>Saplaya · You order, We deliver</Text>
       </ScrollView>
     </SafeAreaView>
   );

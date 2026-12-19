@@ -20,6 +20,9 @@ export function Hero({ initialData, initialError = false }: { initialData?: Stor
     <section className="relative overflow-hidden">
       <div className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] items-center gap-12 px-5 pb-20 pt-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:pb-28 lg:pt-20">
         <div>
+          <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-sun-deep/40 bg-sun-soft px-3.5 py-1.5 font-serif text-[15px] font-bold italic text-leaf-deep">
+            You order, We deliver
+          </p>
           <h1 className="font-display text-[2.9rem] font-extrabold leading-[0.96] tracking-tight text-ink sm:text-6xl lg:text-[5.2rem]">
             Global Fresh Produce in a Digital Platform
           </h1>
