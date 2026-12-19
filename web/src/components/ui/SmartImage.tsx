@@ -66,7 +66,8 @@ export function SmartImage({
     return (
       <div
         {...(alt ? { role: 'img', 'aria-label': alt } : { 'aria-hidden': true })}
-        className={cn('grid place-items-center bg-white', className)}
+        // Positioned and clipped like the photo below: the filled fallback must never spill over the page.
+        className={cn(isAbsolutelyPositioned ? 'grid place-items-center overflow-hidden bg-white' : 'relative grid place-items-center overflow-hidden bg-white', className)}
       >
         <Image
           src={generatedSrc}

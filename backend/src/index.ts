@@ -3541,10 +3541,120 @@ const adminCreateOrderSchema = z.object({
   path: ['recipient_phone'],
 });
 
+type AdminBasketLine = {
+  product_id: string; name: string; unit: string; qty: number; unit_price: number;
+  tier: 'retail' | 'wholesale' | 'bulk' | 'mega_bulk'; line_total: number;
+};
+type AdminBasketPlan =
+  | { ok: false; status: number; error: string }
+  | {
+    ok: true; mode: OrderMode; lines: AdminBasketLine[]; distance: number;
+    window_ok: boolean; windows: string[]; distance_fee: number | null; speed_fee: number | null;
+  };
+
+/**
+ * Prices a staff-entered basket the same way the database will check it: every line at its own
+ * quantity tier, the highest tier decides the delivery options, and the charge is distance plus timeframe.
+ */
+async function planAdminBasket(
+  member: NonNullable<AuthedRequest['member']>,
+  items: { product_id: string; qty: number }[],
+  window: string | undefined,
+  lat: number | undefined,
+  lng: number | undefined,
+): Promise<AdminBasketPlan> {
+  const { data: products, error: productError } = await db
+    .from('products')
+    .select('id, name, unit, supplier_id, stock, active, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers(latitude, longitude, status)')
+    .in('id', items.map((item) => item.product_id));
+  if (productError) return { ok: false, status: 500, error: 'Could not check the selected products.' };
+  const ordered = items.map((item) => (products ?? []).find((candidate) => candidate.id === item.product_id));
+  if (ordered.some((product) => !product)) {
+    return { ok: false, status: 400, error: 'One or more selected products are no longer available.' };
+  }
+  let distance = 0;
+  const lines: AdminBasketLine[] = [];
+  for (const [index, item] of items.entries()) {
+    const product = ordered[index]!;
+    if (!product.active) return { ok: false, status: 409, error: `${product.name} is not on sale right now.` };
+    if (product.supplier_id && member.supplier_id && product.supplier_id !== member.supplier_id) {
+      return { ok: false, status: 403, error: 'You can only add orders for your own farm.' };
+    }
+    if (Number(product.stock) < item.qty) {
+      return { ok: false, status: 409, error: `${product.name} has only ${Number(product.stock)} ${product.unit ?? ''} in stock.`.replace(/ +\./, '.') };
+    }
+    const unitPrice = priceForQuantity(product, item.qty);
+    if (unitPrice === null) return { ok: false, status: 409, error: `A price is missing for ${product.name}.` };
+    const tier = deriveOrderMode([{ qty: item.qty, product: { wholesale_min_qty: Number(product.wholesale_min_qty ?? 1) } }], 'retail');
+    lines.push({
+      product_id: item.product_id, name: product.name, unit: product.unit ?? '', qty: item.qty,
+      unit_price: unitPrice, tier, line_total: Math.round(unitPrice * item.qty),
+    });
+    if (lat !== undefined && lng !== undefined) {
+      const supplier = relationRecord(product.suppliers);
+      if (supplier?.latitude != null && supplier?.longitude != null) {
+        distance = Math.max(distance, haversineKm(lat, lng, Number(supplier.latitude), Number(supplier.longitude)));
+      }
+    }
+  }
+  const mode = basketOrderMode(items, ordered as { wholesale_min_qty: number }[]);
+  const windows = isDailyDeliveryMode(mode)
+    ? ['morning', ...(isDailyDeliveryWindowAvailable('evening') ? ['evening'] : [])]
+    : DELIVERY_ETAS.map((option) => option.value as string);
+  const windowOk = window !== undefined && validDeliveryWindow(mode, window) && window !== EMERGENCY_WINDOW && window !== CUSTOM_WINDOW;
+  let distanceFee: number | null = null;
+  let speedFee: number | null = null;
+  if (windowOk) {
+    const { data: settings, error: settingsError } = await db
+      .from('platform_settings')
+      .select('free_radius_km, mid_radius_km, mid_fee, far_fee, delivery_option_fees')
+      .eq('id', 'primary')
+      .maybeSingle();
+    if (settingsError || !settings) return { ok: false, status: 503, error: 'Delivery pricing is not configured.' };
+    const charge = await deliveryChargeFor(mode, window!, distance, items, settings);
+    if (!charge) return { ok: false, status: 409, error: 'This delivery timeframe has no price set yet. Choose another one.' };
+    distanceFee = charge.distance_fee;
+    speedFee = charge.speed_fee;
+  }
+  return { ok: true, mode, lines, distance, window_ok: windowOk, windows, distance_fee: distanceFee, speed_fee: speedFee };
+}
+
+const adminQuoteSchema = z.object({
+  delivery_window: z.string().max(20).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  items: z.array(adminOrderItemSchema).min(1).max(100),
+});
+
+/** Read-only: prices a staff-entered basket so the form can show tiers, delivery options and the total. */
+app.post('/admin/orders/quote', requirePerm('orders.view'), async (req: AuthedRequest, res: Response) => {
+  const parsed = adminQuoteSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Check the products and quantities.' });
+  const plan = await planAdminBasket(req.member!, parsed.data.items, parsed.data.delivery_window, parsed.data.lat, parsed.data.lng);
+  if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+  const subtotal = plan.lines.reduce((sum, line) => sum + line.line_total, 0);
+  const deliveryFee = plan.window_ok ? (plan.distance_fee ?? 0) + (plan.speed_fee ?? 0) : null;
+  return res.json({
+    mode: plan.mode,
+    lines: plan.lines,
+    windows: plan.windows,
+    window_ok: plan.window_ok,
+    subtotal,
+    delivery_fee: deliveryFee,
+    total: deliveryFee === null ? null : subtotal + deliveryFee,
+  });
+});
+
 app.post('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest, res: Response) => {
   const parsed = adminCreateOrderSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const member = req.member!;
+
+  // Price and check the basket before touching any customer account.
+  const plan = await planAdminBasket(member, parsed.data.items, parsed.data.delivery_window, parsed.data.lat, parsed.data.lng);
+  if (!plan.ok) return res.status(plan.status).json({ error: plan.error });
+  if (!plan.window_ok) return res.status(400).json({ error: deliveryWindowMismatch(plan.mode) });
+  const deliveryFee = (plan.distance_fee ?? 0) + (plan.speed_fee ?? 0);
 
   const normalizedEmail = parsed.data.customer_email.toLowerCase();
   // With an email the order goes to that customer's account (created if new). Without one there is
@@ -3576,67 +3686,15 @@ app.post('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest,
     customer = { id: req.userId! };
   }
   const assistedWithoutAccount = !normalizedEmail;
-
-  const { data: products, error: productError } = await db
-    .from('products')
-    .select('id, name, supplier_id, stock, active, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers(latitude, longitude, status)')
-    .in('id', parsed.data.items.map((item) => item.product_id));
-  if (productError) return res.status(500).json({ error: 'Could not validate the selected products.' });
-  if (!products || products.length !== parsed.data.items.length) {
-    return res.status(400).json({ error: 'One or more selected products are unavailable.' });
-  }
-
-  let distance = 0;
-  const pricedItems: { product_id: string; qty: number; unit_price: number }[] = [];
-  for (const item of parsed.data.items) {
-    const product = products.find((candidate) => candidate.id === item.product_id);
-    if (!product || !product.active) {
-      return res.status(409).json({ error: 'One or more selected products are not active.' });
-    }
-    if (product.supplier_id && member.supplier_id && product.supplier_id !== member.supplier_id) {
-      return res.status(403).json({ error: 'You can only add orders for your own farm.' });
-    }
-    if (member.supplier_id === null) {
-      // Platform users may select products from all active farms.
-    }
-    if (Number(product.stock) < item.qty) {
-      return res.status(409).json({ error: `${product.name} no longer has enough stock.` });
-    }
-    const unitPrice = priceForQuantity(product, item.qty, parsed.data.mode);
-    if (unitPrice === null) {
-      return res.status(409).json({ error: `A configured price is missing for ${product.name}.` });
-    }
-    pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: unitPrice });
-
-    if (parsed.data.lat !== undefined && parsed.data.lng !== undefined) {
-      const supplier = relationRecord(product.suppliers);
-      if (supplier?.latitude != null && supplier?.longitude != null) {
-        distance = Math.max(distance, haversineKm(
-          parsed.data.lat,
-          parsed.data.lng,
-          Number(supplier.latitude),
-          Number(supplier.longitude),
-        ));
-      }
-    }
-  }
-
-  const { data: settings, error: settingsError } = await db
-    .from('platform_settings')
-    .select('free_radius_km, mid_radius_km, mid_fee, far_fee')
-    .eq('id', 'primary')
-    .maybeSingle();
-  if (settingsError || !settings) return res.status(503).json({ error: 'Delivery pricing is not configured.' });
-  const deliveryFee = deliveryFor(Number(distance.toFixed(2)), settings);
   const requestKey = `admin-${randomUUID()}`;
 
   const { data: orderId, error: orderError } = await db.rpc('place_cash_on_delivery_order', {
     p_customer: customer.id,
     p_request_key: requestKey,
-    p_mode: parsed.data.mode,
-    p_items: pricedItems,
+    p_mode: plan.mode,
+    p_items: plan.lines.map((line) => ({ product_id: line.product_id, qty: line.qty, unit_price: line.unit_price })),
     p_fee: deliveryFee,
-    p_distance: Number(distance.toFixed(2)),
+    p_distance: Number(plan.distance.toFixed(2)),
     p_lat: parsed.data.lat ?? 0,
     p_lng: parsed.data.lng ?? 0,
     p_delivery_window: parsed.data.delivery_window,
@@ -3648,7 +3706,11 @@ app.post('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest,
     p_delivery_address: parsed.data.delivery_address ?? null,
   });
   if (orderError || !orderId) {
-    console.error('Could not create admin order:', orderError?.message ?? 'Order ID was not returned.');
+    const message = orderError?.message ?? '';
+    console.error('Could not create admin order:', message || 'Order ID was not returned.');
+    if (/not enough stock|no longer available|price .* changed|delivery charge has changed|order mode|refresh checkout|delivery window|delivery timeframe|delivery option|recipient details|delivery address|contact details/i.test(message)) {
+      return res.status(409).json({ error: message });
+    }
     return res.status(409).json({ error: 'Could not create this order. Check product stock and prices, then try again.' });
   }
   if (assistedWithoutAccount) {
@@ -3656,7 +3718,7 @@ app.post('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest,
     if (assistError) console.error('Could not mark assisted order:', assistError.message);
   }
   emailOrderDocuments(db, orderId);
-  return res.status(201).json({ order_id: orderId, delivery_fee: deliveryFee });
+  return res.status(201).json({ order_id: orderId, delivery_fee: deliveryFee, mode: plan.mode });
 });
 
 const statusSchema = z.object({ status: z.enum(['pending', 'packing', 'en_route', 'delivered', 'cancelled']) });
