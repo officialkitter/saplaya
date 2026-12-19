@@ -39,8 +39,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Saplaya uses your photo library to add a profile picture.",
-          "cameraPermission": "Saplaya uses your camera to take a profile picture."
+          "photosPermission": "Saplaya uses your photo library to add a profile picture or show a photo to the Saplaya assistant.",
+          "cameraPermission": "Saplaya uses your camera to take a profile picture or show a photo to the Saplaya assistant."
         }
       ],
       "@react-native-firebase/app",
