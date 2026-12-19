@@ -64,3 +64,30 @@ export async function translateMessage(client: Anthropic | null, model: string, 
     return { text, language: 'en', translated: false };
   }
 }
+
+export type MessageOrder = {
+  code: string; customer_name: string; status: string; area: string;
+  delivery_fee: number; lines: { name: string; qty: number; unit: string; line_total: number }[];
+};
+
+export const ORDER_MESSAGE_KINDS = ['summary', 'packing', 'on_the_way', 'delivered', 'call_back'] as const;
+export type OrderMessageKind = typeof ORDER_MESSAGE_KINDS[number];
+
+/** A message about a platform order, in English, built from the saved order so amounts are exact. */
+export function orderMessage(order: MessageOrder, kind: OrderMessageKind) {
+  const first = order.customer_name.trim().split(/\s+/)[0] || 'there';
+  const subtotal = order.lines.reduce((sum, line) => sum + line.line_total, 0);
+  const summary = [
+    ...order.lines.map((line) => `- ${line.name}, ${qty(Number(line.qty))} ${line.unit}: ${money(line.line_total)}`),
+    `Delivery: ${money(order.delivery_fee)}`,
+    `Total: ${money(subtotal + order.delivery_fee)}`,
+  ];
+  const opening: Record<OrderMessageKind, string[]> = {
+    summary: [`Hello ${first}, thank you for your Saplaya order ${order.code}.`, '', ...summary, '', `We deliver to ${order.area}.`],
+    packing: [`Hello ${first}, we are packing your Saplaya order ${order.code} now.`, '', ...summary],
+    on_the_way: [`Hello ${first}, your Saplaya order ${order.code} is on the way to ${order.area}.`, `Total to pay if not paid yet: ${money(subtotal + order.delivery_fee)}.`],
+    delivered: [`Hello ${first}, your Saplaya order ${order.code} has been delivered. Thank you for shopping with us.`],
+    call_back: [`Hello ${first}, this is Saplaya about your order ${order.code}. We tried to reach you. Please call or reply when you can.`],
+  };
+  return [...opening[kind], '', 'Saplaya. You order, We deliver.'].join('\n');
+}

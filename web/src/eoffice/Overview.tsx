@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { ArrowRight, ClipboardList, Inbox, PackageCheck, RefreshCw, ShoppingBasket, Truck } from 'lucide-react';
+import { ArrowRight, ClipboardList, Inbox, PackageCheck, RefreshCw, ShoppingBasket, Truck, Globe } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/format';
 import { tzs, useCached, type Hub, type Me } from './api';
@@ -13,7 +13,7 @@ type Overview = {
   today: string;
   kpis: {
     new_today: number; value_today: number; awaiting_customer: number; ready_for_market: number; at_market: number;
-    to_deliver: number; due_today: number; delivered_today: number; conversion_30d: number | null;
+    to_deliver: number; due_today: number; delivered_today: number; conversion_30d: number | null; platform_open?: number;
   };
   trend: { date: string; value: number }[];
   runs: { id: string; batch_date: string; run: string; status: string }[];
@@ -61,6 +61,7 @@ export function Overview({ me, hub, go }: { me: Me; hub: Hub; go: (tab: 'intake'
 
   const tiles = data ? [
     { label: 'Waiting for the customer', value: data.kpis.awaiting_customer, icon: ClipboardList, tab: 'quotes' as const, show: true },
+    { label: 'Website and app orders open', value: data.kpis.platform_open ?? 0, icon: Globe, tab: 'quotes' as const, show: true },
     { label: 'Ready for the market', value: data.kpis.ready_for_market, icon: ShoppingBasket, tab: 'market' as const, show: can('eoffice.procure') },
     { label: 'At the market', value: data.kpis.at_market, icon: ShoppingBasket, tab: 'market' as const, show: can('eoffice.procure') },
     { label: 'To pack and deliver', value: data.kpis.to_deliver, icon: Truck, tab: 'dispatch' as const, show: can('eoffice.dispatch') || can('eoffice.procure') },
@@ -98,7 +99,7 @@ export function Overview({ me, hub, go }: { me: Me; hub: Hub; go: (tab: 'intake'
             </Card>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))]">
             {tiles.map((tile, index) => {
               const Icon = tile.icon;
               return (

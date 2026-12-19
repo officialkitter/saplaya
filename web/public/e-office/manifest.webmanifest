@@ -5,11 +5,40 @@
   "start_url": "/e-office",
   "scope": "/e-office",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#FAF8F1",
   "theme_color": "#1B5E20",
   "icons": [
-    { "src": "/saplaya-round.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+    {
+      "src": "/saplaya-round.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ],
+  "id": "/e-office",
+  "lang": "en",
+  "categories": [
+    "business",
+    "productivity"
+  ],
+  "shortcuts": [
+    {
+      "name": "Take an order",
+      "url": "/e-office?tab=intake"
+    },
+    {
+      "name": "Quotations",
+      "url": "/e-office?tab=quotes"
+    },
+    {
+      "name": "Today",
+      "url": "/e-office?tab=overview"
+    }
   ]
 }

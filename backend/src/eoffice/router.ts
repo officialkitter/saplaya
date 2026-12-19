@@ -234,7 +234,7 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     const today = tanzaniaDay();
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const [quotes, batches, activity] = await Promise.all([
-      db.from('eoffice_quotes').select('id, code, status, customer_name, subtotal, delivery_fee, delivery_date, delivery_window, created_at')
+      db.from('eoffice_quotes').select('id, code, status, source, customer_name, subtotal, delivery_fee, delivery_date, delivery_window, created_at')
         .eq('hub_id', hub.id).gte('created_at', since).order('created_at', { ascending: false }).limit(1000),
       db.from('procurement_batches').select('id, batch_date, run, status, created_at').eq('hub_id', hub.id).gte('batch_date', today).order('batch_date').limit(20),
       has(m, 'eoffice.ledger') || has(m, 'eoffice.manage')
@@ -259,7 +259,8 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
         new_today: createdToday.length,
         value_today: createdToday.filter((row) => row.status !== 'cancelled').reduce((sum, row) => sum + total(row), 0),
         awaiting_customer: count(['quoted']),
-        ready_for_market: count(['accepted']),
+        ready_for_market: rows.filter((row) => row.status === 'accepted' && row.source !== 'platform').length,
+        platform_open: rows.filter((row) => row.source === 'platform' && !['delivered', 'cancelled'].includes(row.status)).length,
         at_market: count(['procuring', 'procured']),
         to_deliver: count(['packed', 'dispatched']),
         due_today: dueToday.length,
@@ -345,11 +346,13 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
   router.get('/eoffice/quotes', ...route(null, async ({ req, res, hubs }) => {
     const hub = hubFrom(hubs, req.query.hub_id);
     let query = db.from('eoffice_quotes')
-      .select('id, code, status, customer_name, customer_phone, delivery_area, delivery_window, delivery_date, subtotal, delivery_fee, source, created_at, created_by_name, eoffice_quote_lines(count)')
+      .select('id, code, status, customer_name, customer_phone, delivery_area, delivery_window, delivery_date, subtotal, delivery_fee, source, order_id, created_at, created_by_name, eoffice_quote_lines(count)')
       .eq('hub_id', hub.id)
       .order('created_at', { ascending: false })
       .limit(200);
     if (typeof req.query.status === 'string' && req.query.status) query = query.in('status', req.query.status.split(','));
+    if (req.query.origin === 'platform') query = query.eq('source', 'platform');
+    if (req.query.origin === 'office') query = query.neq('source', 'platform');
     if (typeof req.query.date === 'string' && day.safeParse(req.query.date).success) query = query.eq('delivery_date', req.query.date);
     if (typeof req.query.from === 'string' && day.safeParse(req.query.from).success) query = query.gte('delivery_date', req.query.from);
     if (typeof req.query.to === 'string' && day.safeParse(req.query.to).success) query = query.lte('delivery_date', req.query.to);
@@ -383,6 +386,7 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
   router.post('/eoffice/quotes/:id/status', ...route(null, async ({ req, res, m, hubs }) => {
     const { status } = z.object({ status: z.enum(['accepted', 'cancelled', 'packed', 'dispatched', 'delivered']) }).parse(req.body);
     const { quote, hub } = await quoteInScope(hubs, uuid.parse(req.params.id));
+    if (quote.source === 'platform') throw new HttpError(409, 'This is a platform order. Its status is set in the admin panel under Orders, and this quotation follows it.');
     const perm = allowedTransition(quote.status, status);
     if (!perm) throw new HttpError(409, `A ${quote.status} quotation cannot be marked ${status}.`);
     if (!has(m, perm)) throw new HttpError(403, 'Your role is not allowed to do this in the e-Office.');
@@ -405,6 +409,7 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     const { data, error } = await db.from('eoffice_quotes')
       .select('id, code, customer_name, created_at, eoffice_quote_lines(id, catalog_product_id, name, unit, grade, category, qty, line_total, batch_item_id)')
       .eq('hub_id', hub.id).eq('status', 'accepted').eq('delivery_date', date).eq('delivery_window', run)
+      .neq('source', 'platform') // farms supply platform orders; never buy them twice
       .limit(500);
     if (error) throw new Error(error.message);
     const lines: RunnerLine[] = [];
@@ -481,7 +486,7 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     for (const line of lines) if (!result.late_quote_ids.includes(line.quote_id)) included.add(line.quote_id);
     if (included.size) {
       const { error: statusError } = await db.from('eoffice_quotes').update({ status: 'procuring', updated_at: new Date().toISOString() })
-        .in('id', [...included]).eq('status', 'accepted');
+        .in('id', [...included]).eq('status', 'accepted').neq('source', 'platform');
       if (statusError) throw new Error(statusError.message);
     }
     await audit(m, 'batch.start', 'batch', batch.id, hub.id, { date: input.date, run: input.run, items: items.length, quotes: included.size, engine: result.engine });
@@ -663,7 +668,9 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     const hub = hubFrom(hubs, query.hub_id);
     const [{ data: quotes, error }, { data: batches, error: batchError }] = await Promise.all([
       db.from('eoffice_quotes').select('delivery_date, status, subtotal, delivery_fee, eoffice_quote_lines(micro)')
-        .eq('hub_id', hub.id).gte('delivery_date', query.from).lte('delivery_date', query.to).limit(5000),
+        .eq('hub_id', hub.id).gte('delivery_date', query.from).lte('delivery_date', query.to)
+        .neq('source', 'platform') // farm-supplied; their money is in the platform's own books
+        .limit(5000),
       db.from('procurement_batches').select('batch_date, status, procurement_batch_items(selling_value, total_qty, actual_buy_price)')
         .eq('hub_id', hub.id).gte('batch_date', query.from).lte('batch_date', query.to).neq('status', 'cancelled').limit(500),
     ]);

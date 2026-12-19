@@ -115,6 +115,7 @@ export function Settings({ me, mall, onMall, onReload }: { me: Me; mall: Mall | 
         <div className="mt-3 flex flex-wrap gap-2">
           <Btn tone="ghost" disabled={!online || !outbox.pending} onClick={() => void flushOutbox()}>Send waiting changes</Btn>
           <Btn tone="ghost" onClick={async () => { await clearCache(); setSaved('Saved data cleared'); onReload(); }}>Clear saved data</Btn>
+          <a href="/e-office/install" className="inline-flex min-h-[48px] items-center rounded-[14px] px-4 text-[15px] font-bold text-[#1B5E20] underline underline-offset-4">Get the e-Office app</a>
         </div>
       </Section>
 

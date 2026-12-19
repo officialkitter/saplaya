@@ -15,6 +15,7 @@ if (supabaseUrl) {
 const nextConfig = {
   outputFileTracingRoot: fileURLToPath(new URL('../', import.meta.url)),
   reactStrictMode: true,
+  poweredByHeader: false,
   experimental: { cpus: 1 },
   images: {
     remotePatterns,

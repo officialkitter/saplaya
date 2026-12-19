@@ -7,6 +7,7 @@ import { Ban, ClipboardList, DoorOpen, Lock, Minus, Plus, Search, ShoppingBag, T
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Guarded, PageHeader } from '@/components/admin/Guard';
 import { PaymentsAttention } from '@/components/admin/PaymentsAttention';
+import { CustomerContact } from '@/components/admin/CustomerContact';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, StatusPill } from '@/components/ui/Bits';
 import { Field, Input, Select } from '@/components/ui/Fields';
@@ -436,6 +437,7 @@ function Orders() {
               <div className="rounded-2xl bg-white p-4"><p className="text-ink-mute">Payment</p><p className="font-bold">{open.paymentMethod === 'cash_on_delivery' ? 'Payment on delivery' : 'Paid online'}</p></div>
             </div>
 
+            {!isFarmRole(me.role, me.roleScope) && <CustomerContact supplierOrderId={open.id} phone={open.customerPhone} name={open.customerName} />}
             {isFarmRole(me.role, me.roleScope) && (
               <p className="flex items-start gap-3 rounded-2xl bg-sun-soft p-4 text-[15px] text-ink-soft">
                 <Lock size={18} className="mt-0.5 shrink-0 text-sun-deep" />

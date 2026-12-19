@@ -125,3 +125,17 @@ test('customer message keeps every amount and the quotation code', async () => {
   assert.equal(languageCode('und'), null);
   assert.equal(languageCode('<script>'), null);
 });
+
+test('order messages keep the code and exact amounts for every kind', async () => {
+  const { orderMessage, ORDER_MESSAGE_KINDS } = await import('../src/eoffice/message.js');
+  const order = { code: 'AB12CD34', customer_name: 'Amina Said', status: 'pending', area: 'Kisasa', delivery_fee: 3000, lines: [{ name: 'Tomatoes', qty: 2, unit: 'kg', line_total: 6000 }, { name: 'Rice', qty: 1.5, unit: 'kg', line_total: 4500 }] };
+  for (const kind of ORDER_MESSAGE_KINDS) {
+    const text = orderMessage(order, kind);
+    assert.match(text, /AB12CD34/);
+    assert.match(text, /^Hello Amina,/);
+    assert.match(text, /You order, We deliver\.$/);
+  }
+  const summary = orderMessage(order, 'summary');
+  assert.match(summary, /- Rice, 1\.5 kg: TZS 4,500/);
+  assert.match(summary, /Total: TZS 13,500/);
+});

@@ -3,28 +3,12 @@
 import { Check, Copy, MessageSquareText, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/format';
+import { MESSAGE_LANGUAGES, languageName, phoneDigits } from '@/lib/contact';
 import { api, OfflineError } from './api';
 import { Field, Notice, inputClass } from './ui';
 
-/** Common languages first; any other ISO 639-1 code can be typed. */
-const LANGUAGES: { code: string; label: string }[] = [
-  { code: 'auto', label: 'Customer’s language' },
-  { code: 'en', label: 'English' }, { code: 'sw', label: 'Swahili' }, { code: 'fr', label: 'French' },
-  { code: 'ar', label: 'Arabic' }, { code: 'pt', label: 'Portuguese' }, { code: 'es', label: 'Spanish' },
-  { code: 'hi', label: 'Hindi' }, { code: 'gu', label: 'Gujarati' }, { code: 'zh', label: 'Chinese' },
-  { code: 'so', label: 'Somali' }, { code: 'am', label: 'Amharic' }, { code: 'rw', label: 'Kinyarwanda' },
-  { code: 'lg', label: 'Luganda' }, { code: 'other', label: 'Other…' },
-];
-
-const label = (code: string) => {
-  try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code; } catch { return code; }
-};
-
-/** Phone digits for wa.me and sms: links (Tanzanian 0… numbers become +255…). */
-function phoneDigits(phone: string) {
-  const digits = phone.replace(/\D/g, '');
-  return digits.startsWith('0') ? `255${digits.slice(1)}` : digits;
-}
+const LANGUAGES: { code: string; label: string }[] = [{ code: 'auto', label: 'Customer’s language' }, ...MESSAGE_LANGUAGES, { code: 'other', label: 'Other…' }];
+const label = languageName;
 
 export function MessageComposer({ quoteId, phone }: { quoteId: string; phone: string }) {
   const [choice, setChoice] = useState('auto');

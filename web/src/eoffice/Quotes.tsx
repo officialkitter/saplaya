@@ -11,7 +11,7 @@ import { Btn, Chip, Empty, Field, inputClass, listItem, Notice, Seg, Sheet, Titl
 
 type QuoteRow = {
   id: string; code: string; status: string; customer_name: string; customer_phone: string; delivery_area: string;
-  delivery_window: string; delivery_date: string; subtotal: number; delivery_fee: number; source: string; created_at: string; created_by_name: string;
+  delivery_window: string; delivery_date: string; subtotal: number; delivery_fee: number; source: string; order_id?: string | null; created_at: string; created_by_name: string;
   eoffice_quote_lines?: { count: number }[];
 };
 type QuoteDetail = QuoteRow & { delivery_address: string | null; notes: string | null; lines: { id: string; name: string; unit: string; grade: string | null; qty: number; line_total: number; micro: boolean; off_catalog: boolean }[] };
@@ -53,8 +53,9 @@ export function Quotes({ me, hub }: { me: Me; hub: Hub }) {
   const [q, setQ] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [origin, setOrigin] = useState<'' | 'platform' | 'office'>('');
   useEffect(() => { const timer = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
-  const params = new URLSearchParams({ hub_id: hub.id, status: FILTERS[filter].statuses, ...(q ? { q } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) });
+  const params = new URLSearchParams({ hub_id: hub.id, status: FILTERS[filter].statuses, ...(q ? { q } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}), ...(origin ? { origin } : {}) });
   const list = useCached<{ quotes: QuoteRow[] }>(`/eoffice/quotes?${params}`, refresh);
   const [openId, setOpenId] = useState<string | null>(null);
   const quotes = list.data?.quotes ?? [];
@@ -67,14 +68,21 @@ export function Quotes({ me, hub }: { me: Me; hub: Hub }) {
           ...quotes.map((row) => [row.code, STATUS[row.status]?.label ?? row.status, row.customer_name, row.customer_phone, row.delivery_area, row.delivery_date, row.delivery_window, row.subtotal, row.delivery_fee, row.subtotal + row.delivery_fee, row.source, row.created_by_name, new Date(row.created_at).toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam' })]),
         ])}><Download size={16} /> Export CSV</Btn>
       )}>Quotations</Title>
-      <div className="mb-3 grid gap-3 lg:grid-cols-[1fr_auto_auto] lg:items-end">
-        <label className="relative block">
+      <div className="mb-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-[1fr_auto_auto_auto] lg:items-end">
+        <label className="relative block sm:col-span-3 lg:col-span-1">
           <span className="sr-only">Search quotations</span>
           <Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#3D4A42]" />
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by code, name, phone or area" className={cn(inputClass(), '!pl-11')} />
         </label>
         <Field label="Delivery from"><input type="date" className={inputClass()} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></Field>
         <Field label="to"><input type="date" className={inputClass()} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></Field>
+        <Field label="Came from">
+          <select className={inputClass()} value={origin} onChange={(event) => setOrigin(event.target.value as typeof origin)}>
+            <option value="">Everywhere</option>
+            <option value="platform">Website and app orders</option>
+            <option value="office">Taken in the office</option>
+          </select>
+        </Field>
       </div>
       <Seg label="Show" value={filter} onChange={setFilter} options={Object.entries(FILTERS).map(([value, f]) => ({ value: value as keyof typeof FILTERS, label: f.label }))} />
       <div className="mt-4 space-y-3">
@@ -97,7 +105,7 @@ export function Quotes({ me, hub }: { me: Me; hub: Hub }) {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[13px] font-extrabold tracking-wider text-[#1B5E20]">{quote.code}</p>
+                <p className="flex flex-wrap items-center gap-2 text-[13px] font-extrabold tracking-wider text-[#1B5E20]">{quote.code}{quote.source === 'platform' && <span className="rounded-full bg-[#E8F5E9] px-2 py-0.5 text-[11px] font-bold tracking-normal text-[#1B5E20]">Website / app order</span>}</p>
                 <p className="truncate text-[19px] font-extrabold">{quote.customer_name}</p>
                 <p className="text-[14px] text-[#3D4A42]">{quote.delivery_area} · {quote.delivery_date} {quote.delivery_window}</p>
               </div>
@@ -175,8 +183,14 @@ export function QuoteSheet({ id, perms, onClose, onChanged }: { id: string | nul
           {quote.notes && <p className="rounded-[14px] bg-[#FFF8E1] px-4 py-3 text-[15px]">{quote.notes}</p>}
           <p className="text-[13px] text-[#3D4A42]">Taken by {quote.created_by_name} · {new Date(quote.created_at).toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam' })}</p>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
+          {quote.source === 'platform' && (
+            <div className="flex flex-col gap-3 rounded-[14px] border border-[#2E7D32]/30 bg-[#F1F8F2] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-[15px]"><span className="font-extrabold">Website / app order{quote.order_id ? ` ${quote.order_id.slice(0, 8).toUpperCase()}` : ''}.</span> Partner farms supply it and the team moves it along in the admin panel; this quotation follows automatically.</p>
+              {perms.includes('eoffice.manage') || perms.includes('eoffice.dispatch') ? <a href="/admin/orders" className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] border-[1.5px] border-[#2E7D32]/40 px-4 text-[15px] font-bold text-[#1B5E20]">Open in admin</a> : null}
+            </div>
+          )}
           <div className="grid gap-2 sm:grid-cols-2">
-            {nextActions(quote.status, perms).map((action) => (
+            {(quote.source === 'platform' ? [] : nextActions(quote.status, perms)).map((action) => (
               <Btn key={action.to} tone={action.tone} busy={busy === action.to} onClick={() => move(action.to, action.label)}>{action.label}</Btn>
             ))}
           </div>

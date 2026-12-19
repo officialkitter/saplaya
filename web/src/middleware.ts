@@ -12,6 +12,9 @@ function withSecurityHeaders(response: NextResponse) {
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(self), geolocation=(self), payment=(self)');
   response.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  // Only Saplaya may frame Saplaya (the Pesapal step returns into our own frame); blocks clickjacking.
+  response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+  response.headers.set('Content-Security-Policy', "frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
   return response;
 }
 

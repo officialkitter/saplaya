@@ -53,6 +53,8 @@ import { createMeRouter } from './me.js';
 import { createProductFeedbackRouter } from './product-feedback.js';
 import { createOccasionsRouter } from './occasions.js';
 import { createEofficeRouter } from './eoffice/router.js';
+import { rateLimits, securityHeaders } from './security.js';
+import { languageCode, ORDER_MESSAGE_KINDS, orderMessage } from './eoffice/message.js';
 import { createServices as createEofficeServices, probeServices as probeEofficeServices } from './eoffice/services.js';
 import { createPhotoRouter } from './photo-routes.js';
 import { photoFit, photoFrame, type PhotoBox, type PhotoFit, type PhotoFitChoice, type PhotoFrame } from './photos.js';
@@ -196,7 +198,10 @@ async function settleStoredPaymentByGateway(provider: PaymentProviderId, gateway
 }
 
 const app = express();
+app.disable('x-powered-by');
+app.use(securityHeaders);
 app.use(cors({ origin: WEB_ORIGIN === '*' ? true : WEB_ORIGIN.split(',') }));
+app.use(rateLimits);
 app.use((_req, res, next) => {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   next();
@@ -1025,17 +1030,67 @@ const eofficeUrls = {
   ledgerUrl: process.env.EOFFICE_LEDGER_URL?.trim() || undefined,
 };
 if (process.env.NODE_ENV !== 'test') setTimeout(() => void probeEofficeServices(eofficeUrls), 3000).unref();
+const eofficeServices = createEofficeServices({
+  ...eofficeUrls,
+  serviceKey: process.env.EOFFICE_SERVICE_KEY?.trim() || undefined,
+  anthropic: process.env.ANTHROPIC_API_KEY ? new Anthropic() : null,
+  intakeModel: process.env.EOFFICE_INTAKE_MODEL?.trim() || 'claude-opus-5-5',
+});
 app.use(createEofficeRouter({
   db,
   requireTeam: requirePerm() as unknown as express.RequestHandler,
   member: (req) => (req as AuthedRequest).member,
-  services: createEofficeServices({
-    ...eofficeUrls,
-    serviceKey: process.env.EOFFICE_SERVICE_KEY?.trim() || undefined,
-    anthropic: process.env.ANTHROPIC_API_KEY ? new Anthropic() : null,
-    intakeModel: process.env.EOFFICE_INTAKE_MODEL?.trim() || 'claude-opus-5-5',
-  }),
+  services: eofficeServices,
 }));
+
+// A ready-to-send text about one order (SMS, WhatsApp or copy), in the customer's language.
+// Platform staff only: farm accounts never receive a customer's full contact details.
+const orderMessageInput = z.object({
+  kind: z.enum(ORDER_MESSAGE_KINDS).default('summary'),
+  language: z.string().trim().max(24).optional(),
+});
+app.post('/admin/supplier-orders/:id/message', requirePerm('orders.view'), async (req: AuthedRequest, res: Response) => {
+  const m = req.member!;
+  if (m.supplier_id) return res.status(403).json({ error: 'Farm accounts cannot message customers directly.' });
+  const parsed = orderMessageInput.safeParse(req.body ?? {});
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!parsed.success || !id.success) return res.status(400).json({ error: 'Choose a message and a language.' });
+  let allowedSupplierIds: string[] | null;
+  try {
+    allowedSupplierIds = await scopedSupplierIds(m);
+  } catch (scopeError) {
+    return res.status(503).json({ error: publicErrorMessage(scopeError) });
+  }
+  let q = db.from('supplier_orders')
+    .select('id, order_id, supplier_id, status, orders!supplier_orders_order_id_fkey(id, delivery_fee, delivery_speed_fee, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(qty, unit_price, unit, products(name, unit))')
+    .eq('id', id.data);
+  if (allowedSupplierIds) q = q.in('supplier_id', allowedSupplierIds);
+  const { data: row, error } = await q.maybeSingle();
+  if (error) return res.status(500).json({ error: publicErrorMessage(error) });
+  if (!row) return res.status(404).json({ error: 'Not found' });
+  const order = (Array.isArray(row.orders) ? row.orders[0] : row.orders) as Record<string, unknown> | null;
+  if (!order) return res.status(404).json({ error: 'Not found' });
+  const recipient = typeof order.recipient_phone === 'string' && order.recipient_phone ? order : null;
+  const name = String((recipient?.recipient_name as string) || order.contact_name || 'Customer');
+  const phone = String((recipient?.recipient_phone as string) || order.contact_phone || '');
+  const english = orderMessage({
+    code: String(row.order_id).slice(0, 8).toUpperCase(),
+    customer_name: name,
+    status: String(row.status),
+    area: String(order.delivery_address || 'your address').split(',')[0].trim() || 'your address',
+    delivery_fee: Number(order.delivery_fee ?? 0) + Number(order.delivery_speed_fee ?? 0),
+    lines: ((row.order_items ?? []) as Record<string, any>[]).map((item) => ({
+      name: String(item.products?.name ?? 'Item'),
+      qty: Number(item.qty),
+      unit: String(item.unit || item.products?.unit || ''),
+      line_total: Math.round(Number(item.qty) * Number(item.unit_price)),
+    })),
+  }, parsed.data.kind);
+  const language = languageCode(parsed.data.language) ?? 'en';
+  const out = await eofficeServices.translate(english, language);
+  console.info(`[admin] message prepared for order ${String(row.order_id).slice(0, 8)} by ${m.id} (${parsed.data.kind}, ${out.language})`);
+  return res.json({ text: out.text, language: out.language, translated: out.translated, requested: language, phone });
+});
 
 app.use(createProductFeedbackRouter({
   db,
@@ -6005,8 +6060,11 @@ app.put('/admin/settings', requirePerm('settings.manage'), async (req: AuthedReq
   return res.json(data);
 });
 
-// Mount orders/agents router
-app.use('/api/orders-agents', ordersAgentsRouter);
+// The old orders/agents module (src/orders-agents.ts) is not served. Nothing in the website or the
+// apps uses it, and it trusted user-editable account metadata for admin checks and listed open orders
+// with customer contact details to any signed-in account. Agent, deletion and wipe features live in
+// the admin API behind team permissions.
+void ordersAgentsRouter;
 
 app.get('/admin/payments/attention', requirePerm('orders.view'), async (_req, res) => {
   const { data, error } = await db.from('checkout_payments')

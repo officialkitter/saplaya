@@ -217,6 +217,12 @@ function Office({ me, stale, onReload }: { me: Me; stale: boolean; onReload: () 
     return () => { live = false; };
   }, [malls, me.primary_source, chooseMall]);
 
+  // App shortcuts open a tab directly: /e-office?tab=quotes
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get('tab');
+    if (wanted && tabs.some((item) => item.id === wanted)) setTab(wanted as Tab);
+  }, [tabs]);
+
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 4500); return () => clearTimeout(timer); }, [toast]);
 
   const mall = malls.find((candidate) => candidate.id === mallId) ?? null;
