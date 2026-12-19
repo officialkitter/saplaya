@@ -19,6 +19,7 @@ import { PackageLevelBadge } from '@/components/product/PackageBuilder';
 import { PaymentPanel } from '@/components/checkout/PaymentPanel';
 import { PushWaiting, type PushPayment } from '@/components/checkout/PushWaiting';
 import { buildPayOptions, maskPhone, tanzanianLocal, type PayOption, type PaymentProviderOption } from '@/lib/payment-options';
+import { QtyStepper } from '@/components/product/QtyStepper';
 
 type DeliveryEta = 'morning' | 'evening' | 'emergency' | 'custom' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
 type DeliveryOption = { value: DeliveryEta; title: string; fee: number | null; priced_at_checkout?: boolean };
@@ -410,17 +411,7 @@ export default function CheckoutPage() {
                       )}
                     </div>
                     <div className="flex items-center justify-between gap-4 sm:justify-start">
-                      <label className="sr-only" htmlFor={`quantity-${product.id}`}>Quantity for {product.name}</label>
-                      <input
-                        id={`quantity-${product.id}`}
-                        type="number"
-                        min="0.01"
-                        step="any"
-                        max={Math.min(10000, product.stock)}
-                        value={qty}
-                        onChange={(event) => setQuantity(product.id, Number(event.target.value))}
-                        className="w-24 rounded-xl border border-line px-3 py-2 text-center font-bold"
-                      />
+                      <QtyStepper value={qty} onChange={(next) => setQuantity(product.id, next)} max={Math.min(10000, product.stock)} unit={product.unit} label={product.name} size="sm" />
                       <div className="text-right">
                         <p className="text-xs text-ink-mute">Line total</p>
                         <p className="text-lg font-extrabold" style={{ color: lineTheme.accent }}>

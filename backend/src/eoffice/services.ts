@@ -76,3 +76,21 @@ export function createServices(config: ServiceConfig) {
   };
 }
 export type Services = ReturnType<typeof createServices>;
+
+/**
+ * Logs once at startup whether each configured e-Office service answers /health, so the
+ * deploy logs show if the gateway will use it or fall back to its own TypeScript.
+ */
+export async function probeServices(config: Pick<ServiceConfig, 'procurementUrl' | 'intakeUrl' | 'ledgerUrl'>) {
+  const targets: [string, string | undefined][] = [['procurement (go)', config.procurementUrl], ['intake (python)', config.intakeUrl], ['ledger (java)', config.ledgerUrl]];
+  const results = await Promise.all(targets.map(async ([name, base]) => {
+    if (!base) return `${name}: not configured, gateway handles it`;
+    try {
+      const response = await fetch(`${base.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(5000) });
+      return `${name}: ${response.ok ? 'reachable' : `answered ${response.status}, gateway fallback`}`;
+    } catch (error) {
+      return `${name}: unreachable (${error instanceof Error ? error.message : 'error'}), gateway fallback`;
+    }
+  }));
+  console.log(`[eoffice] ${results.join(' · ')}`);
+}

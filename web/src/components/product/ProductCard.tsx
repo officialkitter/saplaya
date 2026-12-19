@@ -307,7 +307,18 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
       </div>
 
       {/* Icon 3, bottom-right: add to basket (replaces the old button). */}
-      <div className="absolute bottom-2.5 right-2.5 z-30 sm:bottom-3 sm:right-3">
+      <div className="absolute bottom-2.5 right-2.5 z-30 flex items-center gap-1.5 sm:bottom-3 sm:right-3">
+        {qty > 0 && (
+          <button
+            type="button"
+            onClick={decrease}
+            aria-label={`One less ${product.unit} of ${product.name}`}
+            className={`${iconButton} h-11 w-11 bg-white text-leaf-deep hover:bg-leaf-soft sm:h-12 sm:w-12`}
+          >
+            <Minus size={20} aria-hidden />
+          </button>
+        )}
+        <div className="relative">
         <button
           type="button"
           onClick={increase}
@@ -338,6 +349,7 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
             </motion.span>
           )}
         </AnimatePresence>
+        </div>
       </div>
 
       {switchable && (
@@ -346,13 +358,13 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
           current={product}
           onPick={(option) => setActiveId(option.id)}
           name={product.name}
-          className={`absolute bottom-3 left-2.5 right-16 z-20 transition duration-200 sm:bottom-4 sm:left-3 sm:right-[4.5rem] ${open ? 'pointer-events-none opacity-0' : ''} group-has-[:focus-visible]:pointer-events-none group-has-[:focus-visible]:opacity-0 [@media(hover:hover)]:group-hover:pointer-events-none [@media(hover:hover)]:group-hover:opacity-0`}
+          className={`absolute bottom-3 left-2.5 ${qty > 0 ? 'right-[6.75rem] sm:right-[7.5rem]' : 'right-16 sm:right-[4.5rem]'} z-20 transition duration-200 sm:bottom-4 sm:left-3 ${open ? 'pointer-events-none opacity-0' : ''} group-has-[:focus-visible]:pointer-events-none group-has-[:focus-visible]:opacity-0 [@media(hover:hover)]:group-hover:pointer-events-none [@media(hover:hover)]:group-hover:opacity-0`}
         />
       )}
 
       {/* Details: slide up on hover / tap / keyboard focus; leave room for the basket icon. */}
       <div
-        className={`absolute inset-x-2 bottom-2 z-20 rounded-2xl bg-white/95 p-2.5 pr-14 shadow-lift sm:p-3 sm:pr-16 backdrop-blur-md transition duration-300 ease-out motion-reduce:transition-none ${shown} max-h-[calc(100%-1rem)] overflow-y-auto overscroll-contain [scrollbar-width:none] group-has-[:focus-visible]:translate-y-0 group-has-[:focus-visible]:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100`}
+        className={`absolute inset-x-2 bottom-2 z-20 rounded-2xl bg-white/95 p-2.5 pb-16 shadow-lift sm:p-3 sm:pb-16 backdrop-blur-md transition duration-300 ease-out motion-reduce:transition-none ${shown} max-h-[calc(100%-1rem)] overflow-y-auto overscroll-contain [scrollbar-width:none] group-has-[:focus-visible]:translate-y-0 group-has-[:focus-visible]:opacity-100 [@media(hover:hover)]:group-hover:translate-y-0 [@media(hover:hover)]:group-hover:opacity-100`}
       >
         <h3 className="line-clamp-2 break-words font-display text-[15px] font-extrabold leading-snug text-ink [overflow-wrap:anywhere] sm:text-base">
           <Link href={href} tabIndex={-1} className="hover:text-leaf-deep">{product.name}</Link>
@@ -377,14 +389,7 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
           {` Wholesale from ${minimum} ${product.unit}.`}
         </p>
         <div className="mt-2 flex items-center gap-2">
-          {qty > 0 && (
-            <span className="inline-flex items-center rounded-full border border-leaf/40 bg-leaf-soft text-leaf-deep">
-              <button type="button" onClick={decrease} aria-label={`One less ${product.unit} of ${product.name}`} className="grid h-8 w-8 place-items-center rounded-full hover:bg-white">
-                <Minus size={14} aria-hidden />
-              </button>
-              <span aria-live="polite" className="min-w-[2.5rem] text-center text-xs font-extrabold">{formatQty(qty)} {product.unit}</span>
-            </span>
-          )}
+          {qty > 0 && <span aria-live="polite" className="rounded-full bg-leaf-soft px-2.5 py-1 text-xs font-extrabold text-leaf-deep">{formatQty(qty)} {product.unit} in basket</span>}
           <Link href={href} className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-extrabold text-leaf-deep hover:underline">
             View details <ArrowRight size={13} aria-hidden />
           </Link>

@@ -1,0 +1,188 @@
+/*
+ * Highlights promo deck: a full-bleed stage with video or photos, a contrast scrim,
+ * an accent glow that changes colour per slide, kinetic headlines and story-style progress.
+ * The stage has a fixed height (clamp), so nothing shifts while media loads (CLS 0).
+ */
+
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #7CB342; }
+@property --accent-ink { syntax: '<color>'; inherits: true; initial-value: #0F2A10; }
+@property --glow { syntax: '<color>'; inherits: true; initial-value: rgba(124, 179, 66, 0.55); }
+@property --scrim { syntax: '<color>'; inherits: true; initial-value: rgb(9, 32, 12); }
+
+.stage {
+  position: relative;
+  isolation: isolate;
+  width: 100vw;
+  margin-inline: calc(50% - 50vw);
+  /* Fills the screen between the header and (on phones) the bottom bar, so the progress shows. */
+  height: clamp(32rem, calc(100svh - 11.5rem), 50rem);
+  overflow: hidden;
+  color: #fff;
+  background: #0b1f0d;
+  touch-action: pan-y;
+  transition: --accent 900ms ease, --accent-ink 900ms ease, --glow 900ms ease, --scrim 900ms ease;
+  --pad-x: max(clamp(1.25rem, 4vw, 4rem), env(safe-area-inset-left), env(safe-area-inset-right));
+}
+@media (min-width: 1280px) { .stage { height: clamp(32rem, calc(100svh - 8rem), 52rem); } }
+.stage:focus-visible { outline: 3px solid #FFD54F; outline-offset: -3px; }
+
+/* Media layers: every slide's picture is stacked; the active one fades in. */
+.layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1100ms ease; z-index: 0; }
+.layer[data-active='true'] { opacity: 1; z-index: 1; }
+.layer img, .layer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.layer video { opacity: 0; transition: opacity 900ms ease; }
+.layer video[data-ready='true'] { opacity: 1; }
+
+/* Ken Burns: a slow push-in and drift, restarted each time the slide comes back. */
+.layer[data-active='true'] .kb { animation: kenburns var(--kb, 12s) ease-out both; }
+.layer[data-kb='2'][data-active='true'] .kb { animation-name: kenburns2; }
+@keyframes kenburns { from { transform: scale(1.16) translate3d(-2%, 1.5%, 0); } to { transform: scale(1.02) translate3d(0, 0, 0); } }
+@keyframes kenburns2 { from { transform: scale(1.04) translate3d(1.5%, -1%, 0); } to { transform: scale(1.17) translate3d(-1.5%, 1%, 0); } }
+
+/* Contrast scrim: strong on the text side and the bottom, clear over the subject. */
+.scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--scrim) 92%, transparent) 0%, color-mix(in srgb, var(--scrim) 70%, transparent) 38%, color-mix(in srgb, var(--scrim) 10%, transparent) 75%),
+    linear-gradient(0deg, color-mix(in srgb, var(--scrim) 95%, transparent) 0%, transparent 42%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, transparent 22%);
+}
+@media (max-width: 767px) {
+  .scrim {
+    background:
+      linear-gradient(0deg, color-mix(in srgb, var(--scrim) 96%, transparent) 0%, color-mix(in srgb, var(--scrim) 78%, transparent) 45%, color-mix(in srgb, var(--scrim) 18%, transparent) 75%),
+      linear-gradient(180deg, rgba(0, 0, 0, 0.4) 0%, transparent 25%);
+  }
+}
+
+/* Accent glow behind the words, slowly breathing. */
+.glow {
+  position: absolute;
+  z-index: 2;
+  left: -12%;
+  bottom: -30%;
+  width: min(70rem, 110vw);
+  aspect-ratio: 1.4;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--glow), transparent 70%);
+  filter: blur(20px);
+  pointer-events: none;
+  animation: breathe 9s ease-in-out infinite alternate;
+}
+@keyframes breathe { from { transform: translate3d(0, 0, 0) scale(1); opacity: 0.75; } to { transform: translate3d(4%, -3%, 0) scale(1.08); opacity: 1; } }
+
+.content {
+  position: relative;
+  z-index: 3;
+  height: 100%;
+  max-width: 88rem;
+  margin-inline: auto;
+  padding: clamp(4.5rem, 10svh, 7rem) var(--pad-x) calc(clamp(5.5rem, 12svh, 7rem) + env(safe-area-inset-bottom));
+  display: grid;
+  align-items: end;
+  gap: 2rem;
+}
+@media (min-width: 1024px) { .content { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; } }
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: clamp(0.7rem, 0.62rem + 0.3vw, 0.82rem);
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.eyebrow::before { content: ''; width: 2rem; height: 2px; border-radius: 2px; background: currentColor; }
+
+/* Kinetic headline: each word rises out of a blur, one after another. */
+.headline {
+  margin-top: 0.9rem;
+  font-family: 'Bricolage Grotesque', ui-sans-serif, system-ui, sans-serif;
+  font-weight: 800;
+  font-size: clamp(2.15rem, 1.1rem + 4.6vw, 5.4rem);
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  max-width: 15ch;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.35);
+}
+.word { display: inline-block; white-space: pre; will-change: transform, filter, opacity; animation: wordIn 820ms cubic-bezier(0.2, 0.9, 0.25, 1) both; animation-delay: calc(120ms + var(--i) * 70ms); }
+.word[data-hl='true'] { color: var(--accent); }
+@keyframes wordIn {
+  from { opacity: 0; transform: translate3d(0, 0.45em, 0) scale(0.98); filter: blur(14px); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: blur(0); }
+}
+.rise { animation: rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: var(--d, 0ms); }
+@keyframes rise { from { opacity: 0; transform: translate3d(0, 14px, 0); } to { opacity: 1; transform: none; } }
+
+.body { margin-top: 1.1rem; max-width: 36rem; font-size: clamp(1rem, 0.92rem + 0.35vw, 1.2rem); line-height: 1.55; color: rgba(255, 255, 255, 0.86); }
+
+.cta {
+  min-height: 3rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0 1.4rem;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.98rem;
+  transition: transform 200ms ease, gap 200ms ease, background 300ms ease, box-shadow 300ms ease;
+}
+.cta:hover { gap: 0.85rem; }
+.cta:active { transform: scale(0.97); }
+.cta:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.primary { background: var(--accent); color: var(--accent-ink); box-shadow: 0 12px 30px -10px var(--glow); }
+.glass, .frost {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+.glass { color: #fff; }
+.glass:hover { background: rgba(255, 255, 255, 0.2); }
+
+/* Product shelf: frosted cards with real prices. */
+.shelf { display: flex; gap: 0.75rem; }
+@media (max-width: 1023px) { .shelf { display: none; } }
+.card { background: rgba(12, 20, 12, 0.55) !important; border-radius: 1.4rem; overflow: hidden; flex: 1; max-width: 12.5rem; animation: rise 800ms cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(380ms + var(--i) * 110ms); transition: transform 300ms ease; }
+.card:hover { transform: translateY(-6px); }
+.card:nth-child(2) { margin-top: 2.5rem; }
+
+/* Story-style progress, with chapter names on wide screens. */
+.bar {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 var(--pad-x) calc(1rem + env(safe-area-inset-bottom));
+}
+.barInner { max-width: 88rem; margin-inline: auto; display: flex; align-items: center; gap: 0.75rem; }
+.seg { flex: 1; min-width: 0; min-height: 2.75rem; display: flex; flex-direction: column; justify-content: center; gap: 0.45rem; text-align: left; color: rgba(255, 255, 255, 0.6); font-size: 0.78rem; font-weight: 700; }
+.seg[aria-current='true'] { color: #fff; }
+.seg:focus-visible { outline: 2px solid #FFD54F; outline-offset: 2px; border-radius: 6px; }
+.track { position: relative; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.28); overflow: hidden; }
+.fill { position: absolute; inset: 0; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+.fill[data-state='done'] { transform: scaleX(1); }
+.fill[data-state='run'] { animation: fill var(--d) linear forwards; }
+.fill[data-paused='true'] { animation-play-state: paused; }
+@keyframes fill { to { transform: scaleX(1); } }
+.label { display: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 768px) { .label { display: block; } }
+
+.control { flex-shrink: 0; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border-radius: 999px; color: #fff; }
+.control:hover { background: rgba(255, 255, 255, 0.18); }
+.control:focus-visible { outline: 2px solid #FFD54F; outline-offset: 2px; }
+
+.credit { position: absolute; z-index: 4; right: var(--pad-x); top: 0.75rem; font-size: 0.65rem; color: rgba(255, 255, 255, 0.6); }
+
+@media (prefers-reduced-motion: reduce) {
+  .stage, .layer, .layer video { transition: none; }
+  .layer[data-active='true'] .kb, .glow, .word, .rise, .card { animation: none; }
+  .fill[data-state='run'] { animation: none; transform: scaleX(1); }
+}

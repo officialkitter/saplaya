@@ -525,3 +525,10 @@ The Saplaya logo is never redrawn. Inside the platform it is the square logo; br
 same logo in a round frame. On holidays a small accessory (for example a Santa hat) sits beside the logo, never in it.
 Motto: You order, We deliver.
 
+
+## Highlights promo deck (hero)
+
+- Slides are typed in `web/src/lib/hero-deck.ts` (`HeroSlide`). The first slide is the brand promise; the rest are built from live Highlights data (harvest, picks, baskets, budget).
+- `parseHeroDeck()` validates a deck sent from the API, so staff-managed banners, videos and announcements can be added later without a release. Bad entries are dropped; slides outside `startsAt`/`endsAt` are skipped.
+- Video is shown only on fast connections without Data Saver or reduced motion; otherwise the poster photo with a slow Ken Burns move is used.
+- The market clip in `web/public/hero/` is "Tomato at Bakin Dogo Market" by Inyor4mr, CC BY-SA 4.0 (Wikimedia Commons). The credit shows on the stage while the video plays; keep it if the clip is reused.

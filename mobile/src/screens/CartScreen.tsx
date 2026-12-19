@@ -171,16 +171,16 @@ function QuantityInput({ qty, onChange }: { qty: number; onChange: (qty: number)
   return (
     <TextInput
       value={value}
-      onChangeText={(text) => {
-        setValue(text);
-        if (/^\d*\.?\d*$/.test(text) && Number(text) > 0 && Number(text) <= 10000) onChange(Number(text));
-      }}
+      // Saved when typing ends, so clearing the box to type a new number never empties the line.
+      onChangeText={(text) => setValue(text.replace(',', '.').replace(/[^\d.]/g, ''))}
+      selectTextOnFocus
+      returnKeyType="done"
       onFocus={() => setEditing(true)}
       onEndEditing={() => {
         const parsed = Number(value);
-        const next = Number.isFinite(parsed) && parsed > 0 && parsed <= 10000 ? parsed : qty;
+        const next = value.trim() && Number.isFinite(parsed) && parsed > 0 ? Math.min(10000, parsed) : qty;
         setValue(String(next));
-        onChange(next);
+        if (next !== qty) onChange(next);
         setEditing(false);
       }}
       keyboardType="decimal-pad"
@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
   tierLabel: { color: colors.green, fontWeight: '800', fontSize: 12, marginTop: 3 },
   bulkTier: { color: colors.bulk },
   stepper: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', marginTop: 8, backgroundColor: '#F1F8E9', borderRadius: 14 },
-  sBtn: { width: 38, height: 34, alignItems: 'center', justifyContent: 'center' },
+  sBtn: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
   qtyInput: { width: 60, flexShrink: 1, minWidth: 0, textAlign: 'center', fontWeight: '900', color: colors.ink, paddingVertical: 6 },
   remove: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 5, paddingVertical: 7 },
   removeText: { color: '#C62828', fontSize: 12, fontWeight: '800' },

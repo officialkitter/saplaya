@@ -81,19 +81,22 @@ export function SeasonalLayer() {
   const flakes = useMemo(() => christmasFlakes(18), []);
   const pieces = useMemo(() => confettiPieces(60), []);
 
-  if (!occasion || staff) return null;
+  // The slot keeps the ribbon's space from the first paint (see RIBBON_BOOT_SCRIPT), so nothing jumps.
+  if (!occasion || staff) return <div className="seasonal-slot" aria-hidden />;
   const look = LOOK[occasion.theme];
   const Icon = look.icon;
   const close = () => {
     setHidden(true);
+    document.documentElement.removeAttribute('data-ribbon');
     try { window.sessionStorage.setItem(`saplaya.occasion.${occasion.id}`, 'closed'); } catch { /* private mode */ }
   };
 
   return (
     <>
+      <div className="seasonal-slot">
       {!hidden && (
         <div role="note" aria-label={occasion.title} className={styles.ribbon} style={{ background: look.bar, color: look.ink }}>
-          <div className="mx-auto flex min-h-10 max-w-7xl items-center gap-3 px-4 py-1.5 text-sm sm:px-6">
+          <div className="mx-auto flex h-12 max-w-7xl items-center gap-3 px-4 text-sm sm:px-6">
             <Icon size={18} aria-hidden className={`${styles.twinkle} shrink-0 text-[#FFD54F]`} />
             <p className="min-w-0 flex-1 truncate">
               <span className="font-serif text-[15px] font-bold">{occasion.title}</span>
@@ -110,6 +113,7 @@ export function SeasonalLayer() {
           )}
         </div>
       )}
+      </div>
       {occasion.theme === 'christmas' && !hidden && (
         <div className={styles.sky} aria-hidden>
           {flakes.map((flake, index) => (

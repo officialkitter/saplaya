@@ -86,8 +86,21 @@ export default function ProductCard({ product, index, wide, onPress }: { product
 
         {/* Bottom-right: add to basket, with the quantity already in the basket. */}
         <View style={styles.basketSpot}>
+          {qty > 0 && (
+            <Pressable
+              onPress={removeOne}
+              accessibilityRole="button"
+              accessibilityLabel={`One less ${product.unit} of ${product.name}`}
+              hitSlop={4}
+              style={({ pressed }) => [styles.basket, styles.minus, pressed && !reduceMotion && styles.pressed]}
+            >
+              <Ionicons name="remove" size={22} color={colors.green} />
+            </Pressable>
+          )}
+          <View>
           <Pressable
             ref={buttonRef}
+            hitSlop={4}
             collapsable={false}
             onPress={addOne}
             disabled={!increment}
@@ -114,6 +127,7 @@ export default function ProductCard({ product, index, wide, onPress }: { product
               <Text style={styles.bumpText}>+{formatQty(bump.delta)}</Text>
             </MotiView>
           )}
+          </View>
         </View>
 
         {/* Details slide up over the photo, leaving the basket button free. */}
@@ -140,10 +154,7 @@ export default function ProductCard({ product, index, wide, onPress }: { product
             <View style={styles.row}>
               {qty > 0 && (
                 <View style={styles.stepper}>
-                  <Pressable onPress={removeOne} accessibilityRole="button" accessibilityLabel={`One less ${product.unit} of ${product.name}`} hitSlop={6} style={styles.stepButton}>
-                    <Ionicons name="remove" size={14} color={colors.green} />
-                  </Pressable>
-                  <Text accessibilityLiveRegion="polite" style={styles.stepText}>{formatQty(qty)} {product.unit}</Text>
+                  <Text accessibilityLiveRegion="polite" style={styles.stepText}>{formatQty(qty)} {product.unit} in basket</Text>
                 </View>
               )}
               <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`} hitSlop={8} style={styles.details}>
@@ -176,7 +187,8 @@ const styles = StyleSheet.create({
   soldOutShade: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.45)' },
   category: { position: 'absolute', left: 10, top: 10, maxWidth: '70%', borderRadius: 999, backgroundColor: 'rgba(255,213,79,0.96)', paddingHorizontal: 11, paddingVertical: 5, ...shadow },
   categoryText: { fontSize: 11, fontWeight: '800', color: colors.ink },
-  basketSpot: { position: 'absolute', right: 10, bottom: 10, zIndex: 3 },
+  basketSpot: { position: 'absolute', right: 10, bottom: 10, zIndex: 3, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  minus: { backgroundColor: colors.white },
   basket: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...shadow },
   basketActive: { backgroundColor: colors.white, borderWidth: 2, borderColor: colors.green },
   badge: { position: 'absolute', right: -5, top: -5, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4, backgroundColor: colors.yellow, borderWidth: 2, borderColor: colors.white, alignItems: 'center', justifyContent: 'center' },
@@ -185,7 +197,7 @@ const styles = StyleSheet.create({
   bumpText: { fontSize: 11, fontWeight: '800', color: colors.white },
   disabled: { opacity: 0.5 },
   pressed: { transform: [{ scale: 0.92 }] },
-  panel: { position: 'absolute', left: 8, right: 8, bottom: 8, zIndex: 2, borderRadius: radius.md + 2, backgroundColor: 'rgba(255,255,255,0.97)', padding: 10, paddingRight: 58, ...shadow },
+  panel: { position: 'absolute', left: 8, right: 8, bottom: 8, zIndex: 2, borderRadius: radius.md + 2, backgroundColor: 'rgba(255,255,255,0.97)', padding: 10, paddingBottom: 64, ...shadow },
   name: { fontSize: 15, fontWeight: '800', color: colors.ink, lineHeight: 19 },
   option: { marginTop: 1, fontSize: 11, fontWeight: '700', color: colors.muted },
   price: { marginTop: 3, fontSize: 16, fontWeight: '800' },
@@ -195,7 +207,7 @@ const styles = StyleSheet.create({
   row: { marginTop: 6, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: 1, borderColor: 'rgba(46,125,50,0.4)', backgroundColor: '#E8F5E9' },
   stepButton: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  stepText: { minWidth: 40, paddingRight: 8, textAlign: 'center', fontSize: 11, fontWeight: '800', color: colors.green },
+  stepText: { paddingHorizontal: 10, paddingVertical: 5, textAlign: 'center', fontSize: 11, fontWeight: '800', color: colors.green },
   details: { minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: 3 },
   detailsText: { fontSize: 12, fontWeight: '800', color: colors.green },
 });

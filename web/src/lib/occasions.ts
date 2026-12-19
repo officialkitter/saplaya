@@ -71,3 +71,20 @@ export function currentOccasion(day: string, announced: unknown): Occasion | nul
   }
   return builtInOccasion(day);
 }
+
+/**
+ * Tiny script for <head>: before the first paint it marks <html data-ribbon="theme"> when a
+ * built-in occasion is on today (and the visitor has not closed it), so the greeting ribbon's
+ * space is reserved and the page never jumps when it appears.
+ */
+export const RIBBON_BOOT_SCRIPT = `(function(){try{
+if(/^\\/(admin|staff|farmer|e-office)(\\/|$)/.test(location.pathname))return;
+var d=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Dar_es_Salaam',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()).split('-').map(Number);
+var F=${JSON.stringify(FIXED.map(({ id, theme, from, to, rank }) => ({ id, theme, from, to, rank })))};
+var k=d[1]*100+d[2],b=null;
+for(var i=0;i<F.length;i++){var f=F[i],a=f.from[0]*100+f.from[1],z=f.to[0]*100+f.to[1];var inside=a<=z?(k>=a&&k<=z):(k>=a||k<=z);if(inside&&(!b||f.rank>b.rank))b=f;}
+if(!b)return;
+var y=b.from[0]>b.to[0]&&d[1]<=b.to[0]?d[0]-1:d[0];
+if(sessionStorage.getItem('saplaya.occasion.'+b.id+'-'+y)==='closed')return;
+document.documentElement.setAttribute('data-ribbon',b.theme);
+}catch(e){}})();`;

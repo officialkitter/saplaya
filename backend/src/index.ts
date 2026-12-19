@@ -53,7 +53,7 @@ import { createMeRouter } from './me.js';
 import { createProductFeedbackRouter } from './product-feedback.js';
 import { createOccasionsRouter } from './occasions.js';
 import { createEofficeRouter } from './eoffice/router.js';
-import { createServices as createEofficeServices } from './eoffice/services.js';
+import { createServices as createEofficeServices, probeServices as probeEofficeServices } from './eoffice/services.js';
 import { createPhotoRouter } from './photo-routes.js';
 import { photoFit, photoFrame, type PhotoBox, type PhotoFit, type PhotoFitChoice, type PhotoFrame } from './photos.js';
 import { createListsRouter } from './lists.js';
@@ -1019,14 +1019,18 @@ app.use(createOccasionsRouter({
 
 // Saplaya e-Office (staff): intake, market runs, packing and the audited ledger.
 // The Go, Python and Java services in eoffice/ are optional; without them the gateway does the work.
+const eofficeUrls = {
+  procurementUrl: process.env.EOFFICE_PROCUREMENT_URL?.trim() || undefined,
+  intakeUrl: process.env.EOFFICE_INTAKE_URL?.trim() || undefined,
+  ledgerUrl: process.env.EOFFICE_LEDGER_URL?.trim() || undefined,
+};
+if (process.env.NODE_ENV !== 'test') setTimeout(() => void probeEofficeServices(eofficeUrls), 3000).unref();
 app.use(createEofficeRouter({
   db,
   requireTeam: requirePerm() as unknown as express.RequestHandler,
   member: (req) => (req as AuthedRequest).member,
   services: createEofficeServices({
-    procurementUrl: process.env.EOFFICE_PROCUREMENT_URL?.trim() || undefined,
-    intakeUrl: process.env.EOFFICE_INTAKE_URL?.trim() || undefined,
-    ledgerUrl: process.env.EOFFICE_LEDGER_URL?.trim() || undefined,
+    ...eofficeUrls,
     serviceKey: process.env.EOFFICE_SERVICE_KEY?.trim() || undefined,
     anthropic: process.env.ANTHROPIC_API_KEY ? new Anthropic() : null,
     intakeModel: process.env.EOFFICE_INTAKE_MODEL?.trim() || 'claude-opus-5-5',

@@ -1,0 +1,148 @@
+/*
+ * My List, drawn like the paper list people carry to the market:
+ * ruled lines, a yellow margin, handwritten item names, a pen tick and a pen strike-through.
+ * Colours stay on the platform palette: green #2E7D32, yellow #FFD54F, white.
+ */
+
+.hand { font-family: var(--font-hand), 'Segoe Print', 'Bradley Hand', cursive; }
+
+/* Notebook tabs sit on top of the page; the open one joins the paper. */
+.tabs { display: flex; gap: 0.25rem; overflow-x: auto; scrollbar-width: none; padding: 0 0.75rem; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab {
+  flex-shrink: 0;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 1rem 0.6rem;
+  border-radius: 0.9rem 0.9rem 0 0;
+  border: 1px solid #E6E1CF;
+  border-bottom: 0;
+  background: #F3EFDF;
+  color: #5B5B4E;
+  font-weight: 700;
+  font-size: 0.875rem;
+  transform: translateY(4px);
+  transition: transform 180ms ease, background 180ms ease;
+}
+.tab:hover { transform: translateY(1px); }
+.tab[aria-selected='true'] { background: #FFFEF8; color: #1B5E20; transform: none; box-shadow: 0 -3px 0 #FFD54F inset; }
+
+.paper {
+  --line: 3rem;
+  position: relative;
+  border-radius: 0.5rem 0.5rem 1.25rem 1.25rem;
+  border: 1px solid #E6E1CF;
+  background-color: #FFFEF8;
+  background-image:
+    linear-gradient(90deg, transparent calc(2.9rem - 1px), rgba(255, 213, 79, 0.9) calc(2.9rem - 1px), rgba(255, 213, 79, 0.9) calc(2.9rem + 1px), transparent calc(2.9rem + 1px)),
+    repeating-linear-gradient(180deg, transparent 0 calc(var(--line) - 1px), rgba(46, 125, 50, 0.13) calc(var(--line) - 1px) var(--line));
+  background-position: 0 0, 0 0.6rem;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04), 0 18px 36px -24px rgba(27, 94, 32, 0.45);
+}
+
+/* Each item takes one ruled line (or more when a note is open). */
+.row { position: relative; min-height: var(--line); display: flex; align-items: center; gap: 0.5rem; padding-left: 0.25rem; }
+.row:hover .grip { opacity: 1; }
+.grip { opacity: 0.35; transition: opacity 150ms ease; }
+@media (hover: none) { .grip { opacity: 0.6; } }
+
+/* A round tick box with a pen tick that draws itself. */
+.tick {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.tick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; margin: 0; }
+.tick span {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  border: 2px solid rgba(46, 125, 50, 0.55);
+  display: grid;
+  place-items: center;
+  background: #fff;
+  transition: background 200ms ease, border-color 200ms ease, transform 200ms ease;
+}
+.tick input:focus-visible + span { outline: 3px solid #FFD54F; outline-offset: 2px; }
+.tick input:checked + span { background: #2E7D32; border-color: #2E7D32; transform: rotate(-6deg); }
+.tick svg path { stroke-dasharray: 22; stroke-dashoffset: 22; transition: stroke-dashoffset 260ms ease 60ms; }
+.tick input:checked + span svg path { stroke-dashoffset: 0; }
+
+/* Written name; when ticked, a slightly crooked pen line crosses it out. */
+.name {
+  position: relative;
+  display: inline;
+  font-size: 1.45rem;
+  line-height: 1.15;
+  color: #1F2A1F;
+  overflow-wrap: anywhere;
+}
+.name::after {
+  content: '';
+  position: absolute;
+  left: -0.15rem;
+  right: -0.15rem;
+  top: 55%;
+  height: 2px;
+  border-radius: 2px;
+  background: #2E7D32;
+  transform: scaleX(0) rotate(-1.5deg);
+  transform-origin: left;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.done .name { color: #8A8A7C; }
+.done .name::after { transform: scaleX(1) rotate(-1.5deg); }
+
+/* Quantity written beside the name, editable in place. */
+.qty {
+  width: 3.25rem;
+  min-height: 2.25rem;
+  border: 0;
+  border-bottom: 1.5px dashed rgba(46, 125, 50, 0.45);
+  background: transparent;
+  text-align: right;
+  font-size: 1.3rem;
+  color: #1B5E20;
+  outline: none;
+}
+.qty:focus { border-bottom-style: solid; border-bottom-color: #2E7D32; }
+.unit { font-size: 1.1rem; color: #5B5B4E; }
+
+.note {
+  width: 100%;
+  min-height: 2.5rem;
+  border: 0;
+  border-bottom: 1.5px dashed rgba(46, 125, 50, 0.35);
+  background: transparent;
+  font-size: 1.15rem;
+  color: #6B5600;
+  outline: none;
+}
+
+/* The "write a new line" input at the bottom of the page. */
+.write {
+  flex: 1;
+  min-width: 0;
+  min-height: 3rem;
+  border: 0;
+  background: transparent;
+  font-size: 1.45rem;
+  color: #1F2A1F;
+  outline: none;
+}
+.write::placeholder { color: rgba(91, 91, 78, 0.55); }
+
+.enter { animation: write 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes write { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .tab, .tick span, .tick svg path, .name::after { transition: none; }
+  .enter { animation: none; }
+}

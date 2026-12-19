@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import socket
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import anthropic
@@ -71,13 +72,23 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, result.model_dump())
 
 
+class DualStackServer(ThreadingHTTPServer):
+    """Listens on IPv6 and IPv4, so Railway's private network (IPv6) and local tests both reach it."""
+
+    address_family = socket.AF_INET6
+
+    def server_bind(self) -> None:
+        self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        super().server_bind()
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     if not KEY:
         log.warning("EOFFICE_SERVICE_KEY is not set: only run like this on your own computer")
     port = int(os.environ.get("PORT", "8082"))
     log.info("e-Office intake service on :%d", port)
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    DualStackServer(("::", port), Handler).serve_forever()
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ import { BackToTop } from '@/components/ui/BackToTop';
 import { AssistantWidget } from '@/components/assistant/AssistantWidget';
 import { SeasonalLayer } from '@/components/seasonal/SeasonalLayer';
 import { BRAND_IMAGE, MARKETPLACE_DESCRIPTION } from '@/lib/seo';
+import { RIBBON_BOOT_SCRIPT } from '@/lib/occasions';
 
 const googleSiteVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION;
 
@@ -46,8 +47,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: RIBBON_BOOT_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

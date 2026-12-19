@@ -71,12 +71,12 @@ export function MarketHome() {
           {activeList ? (
             <>
               <p className="mt-2 font-bold text-ink">{activeList.name}</p>
-              <p className="text-sm text-ink-soft">{activeList.items.filter((item) => !item.checked).length} items to get · {activeList.items.filter((item) => item.checked).length} done</p>
+              <p className="text-sm text-ink-soft">{activeList.items.filter((item) => !item.checked).length} still to get · {activeList.items.filter((item) => item.checked).length} ticked off</p>
               <ul className="mt-2 space-y-0.5 text-sm text-ink-soft">
                 {activeList.items.slice(0, 3).map((item) => <li key={item.id} className={item.checked ? 'line-through' : ''}>{item.name} · {item.qty} {item.unit}</li>)}
               </ul>
             </>
-          ) : <p className="mt-2 text-sm text-ink-soft">Start a grocery list or add products with the + on any card.</p>}
+          ) : <p className="mt-2 text-sm text-ink-soft">Nothing written down yet. Jot what you need, or tap the heart on a product.</p>}
           <Link href={marketPath('/list')} className="mt-4 inline-flex min-h-11 items-center gap-1 font-bold text-leaf-deep">Open My List <ArrowRight size={16} aria-hidden /></Link>
         </section>
 
