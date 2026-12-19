@@ -1,7 +1,8 @@
 /* Saplaya e-Office theme: classic and minimal. Paper, ink and the brand's green, yellow and white.
    High contrast for bright sunlight; nothing here is used by the shop. */
 
-.root {
+.root,
+.layer {
   --paper: #faf8f1;
   --ink: #13201a;
   --ink-soft: #3d4a42;
@@ -11,6 +12,16 @@
   --sun: #ffd54f;
   --sun-deep: #ffb300;
   --white: #ffffff;
+}
+
+/* Sheets render into <body>; they carry the same palette and type. */
+.layer {
+  color: var(--ink);
+  font-family: Figtree, ui-sans-serif, system-ui, sans-serif;
+  font-size: 17px;
+}
+
+.root {
   min-height: 100dvh;
   color: var(--ink);
   background-color: var(--paper);

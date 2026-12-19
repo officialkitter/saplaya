@@ -8,6 +8,7 @@ import { getCustomerApiToken } from '../lib/customer-auth';
 import { useCurrency } from '../lib/currency';
 import { colors, radius } from '../theme';
 import { PITCHES, REPLY_LANGUAGES, SPEEDS, STYLES, voiceScore, type AssistantPrefs } from '../lib/assistant-settings';
+import { RemoveIcon } from './RemoveIcon';
 
 export type AssistantPlan = {
   plan: 'standard' | 'pro';
@@ -279,7 +280,7 @@ function BinButton({ label, onConfirm, dark }: { label: string; onConfirm: () =>
       accessibilityLabel={armed ? `Tap again to delete ${label}` : `Delete ${label}`}
       style={[styles.bin, armed && { backgroundColor: '#C62828' }]}
     >
-      {busy ? <ActivityIndicator size="small" color={colors.white} /> : <Ionicons name="trash-outline" size={18} color={armed ? colors.white : dark ? '#FF8A80' : '#B71C1C'} />}
+      {busy ? <ActivityIndicator size="small" color={colors.white} /> : <RemoveIcon size={19} color={armed ? colors.white : dark ? '#FF8A80' : '#B71C1C'} />}
       {armed && <Text style={styles.binText}>Delete</Text>}
     </Pressable>
   );

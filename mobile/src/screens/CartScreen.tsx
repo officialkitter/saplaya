@@ -12,6 +12,7 @@ import AssistantLauncher from '../components/AssistantLauncher';
 import type { CartLine } from '../types';
 import ProductImage from '../components/ProductImage';
 import { MIN_LINE_TOTAL_TZS, PACKAGE_IDS, PACKAGES, optionLabel } from '../lib/variants';
+import { RemoveIcon } from '../components/RemoveIcon';
 
 export default function CartScreen({ navigation }: any) {
   const { lines, setQty, setPackage, subtotal, linePrice, tierOf, mode, baseMode } = useStore();
@@ -125,7 +126,7 @@ export default function CartScreen({ navigation }: any) {
                 <Pressable onPress={() => updateQuantity(item, item.qty + 1)} style={styles.sBtn} accessibilityLabel={`Increase ${item.product.name} quantity`}><Ionicons name="add" size={20} color={tierTheme.icon} /></Pressable>
               </View>
               <Pressable style={styles.remove} onPress={() => setQty(item.product.id, 0)} accessibilityRole="button">
-                <Ionicons name="trash-outline" size={15} color="#C62828" />
+                <RemoveIcon size={16} color="#C62828" />
                 <Text style={styles.removeText}>Remove item</Text>
               </Pressable>
             </View>

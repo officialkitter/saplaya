@@ -1,7 +1,8 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { Camera, ClipboardPaste, Minus, PenLine, Plus, Search, Trash2 } from 'lucide-react';
+import { Camera, ClipboardPaste, Minus, PenLine, Plus, Search } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/format';
 import { api, ApiError, OfflineError, qtyText, tzs, useCached, type Hub, type Me } from './api';
@@ -267,7 +268,7 @@ export function Intake({ me, hub }: { me: Me; hub: Hub }) {
                       {line.raw && <p className="mb-2 text-[13px] italic text-[#3D4A42]">“{line.raw}”</p>}
                       <div className="flex gap-2">
                         <input aria-label={`Item ${index + 1} name`} className={cn(inputClass(), 'flex-1 font-bold')} value={line.name} onChange={(e) => update(line.key, { name: e.target.value })} />
-                        <button type="button" aria-label={`Remove ${line.name}`} onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))} className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-[14px] border border-[#B3261E]/30 text-[#B3261E]"><Trash2 size={19} /></button>
+                        <button type="button" aria-label={`Remove ${line.name}`} onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))} className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-[14px] border border-[#B3261E]/30 text-[#B3261E]"><RemoveIcon size={19} /></button>
                       </div>
                       <div className="mt-2 grid grid-cols-[1.3fr_0.9fr_1fr] gap-2">
                         <div className="flex items-center rounded-[14px] border-[1.5px] border-[#13201A]/22 bg-white">

@@ -17,6 +17,7 @@ import { Place, useDeliveryActions, useDeliveryPlace } from '../lib/location';
 import { useAccount } from '../store/AccountContext';
 import { useStore } from '../store/StoreContext';
 import { colors, radius, shadow, volumeTheme } from '../theme';
+import { RemoveIcon } from '../components/RemoveIcon';
 
 const TITLES: Record<string, string> = {
   profile: 'Personal details',
@@ -315,7 +316,7 @@ function Addresses() {
             </View>
           </Pressable>
           <Pressable onPress={() => remove(saved.id)} style={styles.deleteAddress} accessibilityLabel={`Delete ${saved.label}`}>
-            <Ionicons name="trash-outline" size={20} color="#C62828" />
+            <RemoveIcon size={21} color="#C62828" />
           </Pressable>
         </View>
       ))}
@@ -426,7 +427,7 @@ function PaymentMethods() {
             <Text style={styles.cardBody}>{method.phone_e164}</Text>
           </View>
           <Pressable onPress={() => removeMethod(method)} disabled={busy} accessibilityRole="button" accessibilityLabel={`Remove ${method.label} number`}>
-            <Ionicons name="trash-outline" size={20} color="#B3261E" />
+            <RemoveIcon size={21} color="#B3261E" />
           </Pressable>
         </View>
       ))}

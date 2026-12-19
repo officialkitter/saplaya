@@ -77,12 +77,12 @@ export function MessageComposer({ quoteId, phone }: { quoteId: string; phone: st
         )}
       </div>
       <Field label={language ? `Message (${label(language)})` : 'Message'}>
-        <textarea dir="auto" value={busy ? 'Writing…' : text} readOnly={busy} onChange={(event) => setText(event.target.value)} rows={9} className={cn(inputClass(), 'resize-y font-mono text-[14px] leading-relaxed')} />
+        <textarea dir="auto" value={busy ? 'Writing…' : text} readOnly={busy} onChange={(event) => setText(event.target.value)} rows={9} className={cn(inputClass(), 'resize-y text-[15px] leading-relaxed')} />
       </Field>
       {note && <Notice tone="sun">{note}</Notice>}
       <div className="flex flex-wrap gap-2">
         <a aria-disabled={busy || !text} href={`sms:+${digits}?body=${encodeURIComponent(text)}`} className={cn(action, 'bg-[#2E7D32] text-white', (busy || !text) && 'pointer-events-none opacity-50')}>
-          <MessageSquareText size={18} /> Send as text (SMS)
+          <MessageSquareText size={18} /> Send SMS
         </a>
         <a aria-disabled={busy || !text} href={`https://wa.me/${digits}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className={cn(action, 'bg-[#FFD54F] text-[#13201A]', (busy || !text) && 'pointer-events-none opacity-50')}>
           <Send size={18} /> WhatsApp

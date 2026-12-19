@@ -5,7 +5,8 @@ import { customSlotLabel } from '@/lib/delivery-time';
 import { AnimatePresence, motion } from 'framer-motion';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, Loader2, Pause, Play, RotateCcw, SkipForward, Trash2, Truck } from 'lucide-react';
+import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, Loader2, Pause, Play, RotateCcw, SkipForward, Truck } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { useStorefrontCart } from '@/lib/cart';
@@ -334,7 +335,7 @@ function PlanTab({ options, focusPlan }: { options: DeliveryOption[]; focusPlan:
                     ? <button type="button" disabled={working === plan.id} onClick={() => void act(plan.id, () => update(plan.id, { status: 'paused' }), 'Plan paused.')} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-bold"><Pause size={15} aria-hidden /> Pause</button>
                     : <button type="button" disabled={working === plan.id} onClick={() => void act(plan.id, () => update(plan.id, { status: 'active' }), 'Plan resumed.')} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-bold"><Play size={15} aria-hidden /> Resume</button>}
                   {plan.cadence !== 'once' && plan.status === 'active' && <button type="button" disabled={working === plan.id} onClick={() => void act(plan.id, () => update(plan.id, { skip: true }), 'Skipped the next delivery.')} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-bold"><SkipForward size={15} aria-hidden /> Skip next</button>}
-                  <button type="button" disabled={working === plan.id} onClick={() => { if (window.confirm(`Cancel "${plan.name}"?`)) void act(plan.id, () => cancel(plan.id), 'Plan cancelled.'); }} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-bold text-red-700"><Trash2 size={15} aria-hidden /> Cancel</button>
+                  <button type="button" disabled={working === plan.id} onClick={() => { if (window.confirm(`Cancel "${plan.name}"?`)) void act(plan.id, () => cancel(plan.id), 'Plan cancelled.'); }} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-bold text-red-700"><RemoveIcon size={15} aria-hidden /> Cancel</button>
                 </div>
               </li>
             );

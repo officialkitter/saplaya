@@ -1,6 +1,7 @@
 'use client';
 
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useCallback, useEffect, useState } from 'react';
 import { Guarded, PageHeader, Panel } from '@/components/admin/Guard';
 import { Button } from '@/components/ui/Button';
@@ -62,7 +63,7 @@ function PickList({ section, title, initial, onSaved }: { section: Section; titl
             <span className="flex-1 font-semibold text-ink">{item}</span>
             <button type="button" aria-label={`Move ${item} up`} onClick={() => move(index, -1)} className="grid h-9 w-9 place-items-center rounded-lg hover:bg-leaf-soft"><ArrowUp size={16} /></button>
             <button type="button" aria-label={`Move ${item} down`} onClick={() => move(index, 1)} className="grid h-9 w-9 place-items-center rounded-lg hover:bg-leaf-soft"><ArrowDown size={16} /></button>
-            <button type="button" aria-label={`Remove ${item}`} onClick={() => setItems((current) => current.filter((_, i) => i !== index))} className="grid h-9 w-9 place-items-center rounded-lg text-red-700 hover:bg-red-50"><Trash2 size={16} /></button>
+            <button type="button" aria-label={`Remove ${item}`} onClick={() => setItems((current) => current.filter((_, i) => i !== index))} className="grid h-9 w-9 place-items-center rounded-lg text-red-700 hover:bg-red-50"><RemoveIcon size={16} /></button>
           </li>
         ))}
       </ol>
@@ -108,7 +109,7 @@ function ComboEditor({ combo, onSaved }: { combo: Combo; onSaved: () => void }) 
           <li key={index} className="flex gap-2">
             <Input value={item.match} onChange={(event) => setItem(index, { match: event.target.value })} placeholder="Product" maxLength={80} aria-label="Product" className="flex-1" />
             <Input type="number" inputMode="decimal" min={0.25} step={0.25} value={item.qty} onChange={(event) => setItem(index, { qty: Number(event.target.value) })} aria-label="Amount" className="w-24" />
-            <button type="button" aria-label="Remove product" onClick={() => setValue({ ...value, items: value.items.filter((_, i) => i !== index) })} className="grid h-11 w-11 place-items-center rounded-lg text-red-700 hover:bg-red-50"><Trash2 size={16} /></button>
+            <button type="button" aria-label="Remove product" onClick={() => setValue({ ...value, items: value.items.filter((_, i) => i !== index) })} className="grid h-11 w-11 place-items-center rounded-lg text-red-700 hover:bg-red-50"><RemoveIcon size={16} /></button>
           </li>
         ))}
       </ul>

@@ -458,12 +458,13 @@ export default function CheckoutPage() {
           </label>
           <fieldset className="space-y-2">
             <legend className="mb-1 text-sm font-bold">Delivery</legend>
-            <div role="radiogroup" aria-label="How should we deliver?" className="grid gap-2 sm:grid-cols-3">
+            <div role="radiogroup" aria-label="How should we deliver?" className="grid gap-2 sm:max-lg:grid-cols-3">
               {DELIVERY_KINDS.map((kind) => {
                 const look = DELIVERY_LOOK[kind];
                 const active = deliveryKind === kind;
                 const available = kindAvailable(kind);
                 const Icon = look.icon;
+                const price = available ? kindPrice(kind) : '';
                 return (
                   <button
                     key={kind}
@@ -473,14 +474,17 @@ export default function CheckoutPage() {
                     disabled={!available}
                     onClick={() => chooseKind(kind)}
                     style={{ borderColor: active ? look.color : undefined, background: active ? look.soft : undefined }}
-                    className="flex min-h-[5.5rem] flex-col gap-1 rounded-2xl border-2 border-line bg-white p-3 text-left transition hover:shadow-soft disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex w-full min-w-0 items-center gap-3 rounded-2xl border-2 border-line bg-white px-3.5 py-3 text-left transition hover:shadow-soft disabled:cursor-not-allowed disabled:opacity-55 sm:max-lg:min-h-[7rem] sm:max-lg:flex-col sm:max-lg:items-start sm:max-lg:gap-2"
                   >
-                    <span className="flex items-center gap-2">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white" style={{ background: look.color }}><Icon size={16} aria-hidden /></span>
-                      <span className="text-sm font-extrabold" style={{ color: active ? look.ink : undefined }}>{look.title}</span>
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-white" style={{ background: look.color }}><Icon size={17} aria-hidden /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-extrabold leading-snug" style={{ color: active ? look.ink : undefined }}>{look.title}</span>
+                      <span className="mt-0.5 block text-xs leading-snug text-ink-soft">{available ? look.blurb : look.unavailable}</span>
                     </span>
-                    <span className="text-xs text-ink-soft">{available ? look.blurb : look.unavailable}</span>
-                    <span className="mt-auto text-xs font-extrabold" style={{ color: look.ink }}>{available ? kindPrice(kind) : ''}</span>
+                    {price && <span className="shrink-0 text-right text-xs font-extrabold sm:max-lg:mt-auto sm:max-lg:text-left" style={{ color: look.ink }}>{price}</span>}
+                    <span aria-hidden className={'grid h-5 w-5 shrink-0 place-items-center rounded-full border-2 sm:max-lg:hidden ' + (active ? '' : 'border-line')} style={active ? { borderColor: look.color } : undefined}>
+                      {active && <span className="h-2.5 w-2.5 rounded-full" style={{ background: look.color }} />}
+                    </span>
                   </button>
                 );
               })}

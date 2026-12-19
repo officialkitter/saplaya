@@ -3,7 +3,8 @@
 import { labeledName } from '@/lib/product-variants';
 import { AnimatePresence, Reorder, motion, useDragControls } from 'framer-motion';
 import Link from 'next/link';
-import { Copy, GripVertical, Heart, ListPlus, Loader2, MessageCircle, Pencil, Share2, ShoppingBasket, Trash2, X } from 'lucide-react';
+import { Copy, GripVertical, Heart, ListPlus, Loader2, MessageCircle, Pencil, Share2, ShoppingBasket, X } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Modal } from '@/components/ui/Modal';
 import { accountRequest } from '@/lib/account-api';
@@ -335,7 +336,7 @@ export function ListsView({ initialListId }: { initialListId?: string | null }) 
               <button type="button" onClick={() => (signedIn ? setSharing(true) : openAuth('Log in to share this list with family or your shop staff.'))} className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 text-sm font-bold text-leaf-deep hover:bg-leaf-soft"><Share2 size={15} aria-hidden /> Share</button>
             )}
             {selected.kind === 'list' && (
-              <button type="button" aria-label={selected.role === 'owner' ? `Throw away ${selected.name}` : `Leave ${selected.name}`} onClick={() => { if (window.confirm(selected.role === 'owner' ? `Throw away "${selected.name}"? This can't be undone.` : `Leave "${selected.name}"?`)) deleteList(selected.id); }} className="grid h-10 w-10 place-items-center rounded-full text-ink-mute hover:bg-red-50 hover:text-red-700"><Trash2 size={16} aria-hidden /></button>
+              <button type="button" aria-label={selected.role === 'owner' ? `Throw away ${selected.name}` : `Leave ${selected.name}`} onClick={() => { if (window.confirm(selected.role === 'owner' ? `Throw away "${selected.name}"? This can't be undone.` : `Leave "${selected.name}"?`)) deleteList(selected.id); }} className="grid h-10 w-10 place-items-center rounded-full text-ink-mute hover:bg-red-50 hover:text-red-700"><RemoveIcon size={16} aria-hidden /></button>
             )}
           </div>
         </div>

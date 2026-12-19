@@ -1,7 +1,8 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { ArrowLeft, AudioLines, BadgeCheck, Brain, Camera, Check, Crown, Ear, Gauge, Languages, MessageCircle, Mic, Play, Receipt, Shield, Trash2, User, Vibrate, Volume2, Zap } from 'lucide-react';
+import { ArrowLeft, AudioLines, BadgeCheck, Brain, Camera, Check, Crown, Ear, Gauge, Languages, MessageCircle, Mic, Play, Receipt, Shield, User, Vibrate, Volume2, Zap } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { cn, formatTZS } from '@/lib/format';
 import { REPLY_LANGUAGES, pickVoice, voicesFor, type AssistantSettings } from './settings';
@@ -354,7 +355,7 @@ function BinButton({ label, onConfirm }: { label: string; onConfirm: () => Promi
       }}
       className={cn('inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full transition', armed ? 'bg-red-600 px-3 text-xs font-extrabold text-white' : 'w-10 justify-center text-ink-soft hover:bg-red-50 hover:text-red-700')}
     >
-      <Trash2 size={17} aria-hidden />{armed && 'Delete'}
+      <RemoveIcon size={17} aria-hidden />{armed && 'Delete'}
     </button>
   );
 }

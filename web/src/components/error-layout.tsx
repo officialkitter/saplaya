@@ -1,29 +1,27 @@
 'use client';
 
 import Link from 'next/link';
-import {
-  ArrowLeft, CircleHelp, Clock, CreditCard, FileWarning, Gauge, LockKeyhole, Mail, Package, Search, SearchX,
-  ServerCrash, ShieldAlert, Store, Wrench, type LucideIcon,
-} from 'lucide-react';
+import { ArrowLeft, CircleHelp, Mail, Package, Search, Store, type LucideIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { MARKET_LABEL, marketHref, siteHref } from '@/lib/market-brand';
 import { useMarketPath } from '@/lib/market-base';
+import { ErrorIllustration } from '@/components/ErrorIllustration';
 
 export type ErrorKind =
   | 'bad-request' | 'unauthorized' | 'payment' | 'forbidden' | 'not-found'
   | 'timeout' | 'rate-limit' | 'server' | 'unavailable';
 
-/** A plain icon and a short name for each kind of error. */
-const KIND: Record<ErrorKind, { icon: LucideIcon; name: string }> = {
-  'bad-request': { icon: FileWarning, name: 'Request not understood' },
-  unauthorized: { icon: LockKeyhole, name: 'Login required' },
-  payment: { icon: CreditCard, name: 'Payment required' },
-  forbidden: { icon: ShieldAlert, name: 'Access denied' },
-  'not-found': { icon: SearchX, name: 'Page not found' },
-  timeout: { icon: Clock, name: 'Took too long' },
-  'rate-limit': { icon: Gauge, name: 'Too many requests' },
-  server: { icon: ServerCrash, name: 'Server error' },
-  unavailable: { icon: Wrench, name: 'Temporarily unavailable' },
+/** A short name for each kind of error. */
+const KIND: Record<ErrorKind, { name: string }> = {
+  'bad-request': { name: 'Request not understood' },
+  unauthorized: { name: 'Login required' },
+  payment: { name: 'Payment required' },
+  forbidden: { name: 'Access denied' },
+  'not-found': { name: 'Page not found' },
+  timeout: { name: 'Took too long' },
+  'rate-limit': { name: 'Too many requests' },
+  server: { name: 'Server error' },
+  unavailable: { name: 'Temporarily unavailable' },
 };
 
 type ErrorPageProps = {
@@ -57,7 +55,7 @@ export default function ErrorPageLayout({
   const inApp = variant === 'app';
   const market = (path: string) => (inApp ? marketPath(path) : marketHref(path));
   const site = (path: string) => (inApp ? siteHref(path) : path);
-  const { icon: Icon, name } = KIND[kind] ?? KIND.server;
+  const { name } = KIND[kind] ?? KIND.server;
   const primary = primaryHref ?? (inApp ? marketPath('/') : '/');
   const primaryText = primaryLabel ?? (inApp ? `${MARKET_LABEL.en} home` : 'Saplaya home');
   const links: { label: string; hint: string; href: string; icon: LucideIcon }[] = [
@@ -68,50 +66,45 @@ export default function ErrorPageLayout({
   ];
 
   return (
-    <main className="flex flex-1 justify-center bg-milk px-4 py-10 sm:px-6 sm:py-16">
-      <section className="w-full max-w-3xl" aria-labelledby="error-title">
-        <div className="rounded-3xl border border-line bg-white p-6 shadow-sm sm:p-10">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-            <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-leaf-soft text-leaf-deep" aria-hidden>
-              <Icon size={28} strokeWidth={1.8} />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-ink-mute">
-                {statusCode ? <><span className="tabular-nums">Error {statusCode}</span><span aria-hidden> · </span></> : null}{name}
-              </p>
-              <h1 id="error-title" className="mt-1.5 font-display text-2xl font-extrabold leading-tight text-ink sm:text-3xl">{title}</h1>
-              <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-soft sm:text-lg">{description}</p>
-            </div>
-          </div>
+    <main className="flex flex-1 justify-center bg-milk px-4 pb-14 pt-8 sm:px-6 sm:pb-20 sm:pt-12">
+      <section className="w-full max-w-3xl text-center" aria-labelledby="error-title">
+        <ErrorIllustration kind={kind} className="mx-auto h-auto w-full max-w-[22rem] sm:max-w-[26rem]" />
 
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            {onPrimaryAction ? (
-              <button type="button" onClick={onPrimaryAction} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-leaf px-6 font-extrabold text-white transition hover:bg-leaf-deep">
-                {primaryText}
-              </button>
-            ) : (
-              <a href={primary} className="inline-flex min-h-12 items-center justify-center rounded-xl bg-leaf px-6 font-extrabold text-white transition hover:bg-leaf-deep">
-                {primaryText}
-              </a>
-            )}
-            <button type="button" onClick={() => (window.history.length > 1 ? window.history.back() : window.location.assign(primary))} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-line bg-white px-6 font-bold text-ink transition hover:border-leaf hover:text-leaf-deep">
-              <ArrowLeft size={18} aria-hidden /> Go back
+        <p className="mt-2 inline-flex items-center gap-2 rounded-full border border-line bg-white px-3.5 py-1.5 text-[13px] font-bold text-ink-soft shadow-sm">
+          {statusCode ? <span className="font-display font-extrabold tabular-nums text-leaf-deep">{statusCode}</span> : null}
+          {statusCode ? <span aria-hidden className="h-3.5 w-px bg-line" /> : null}
+          <span>{name}</span>
+        </p>
+        <h1 id="error-title" className="mx-auto mt-4 max-w-2xl font-display text-[2rem] font-extrabold leading-[1.1] tracking-tight text-ink sm:text-5xl">{title}</h1>
+        <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-ink-soft sm:text-lg">{description}</p>
+
+        <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
+          {onPrimaryAction ? (
+            <button type="button" onClick={onPrimaryAction} className="inline-flex min-h-12 items-center justify-center rounded-full bg-leaf px-7 font-extrabold text-white shadow-[0_10px_24px_-12px_rgba(46,125,50,0.9)] transition hover:bg-leaf-deep">
+              {primaryText}
             </button>
-          </div>
-
-          <form action={market('/market')} method="get" role="search" className="mt-7 border-t border-line pt-7">
-            <label htmlFor={searchId} className="text-sm font-bold text-ink">Looking for something?</label>
-            <div className="mt-2 flex gap-2">
-              <span className="relative min-w-0 flex-1">
-                <Search size={18} aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-mute" />
-                <input id={searchId} name="q" type="search" maxLength={100} placeholder="Search tomatoes, rice, oil" className="h-12 w-full rounded-xl border border-line bg-white pl-11 pr-4 text-[16px] text-ink focus:border-leaf focus:outline-none focus:ring-4 focus:ring-leaf/15" />
-              </span>
-              <button type="submit" className="h-12 shrink-0 rounded-xl bg-ink px-5 font-bold text-white transition hover:bg-leaf-deep">Search</button>
-            </div>
-          </form>
+          ) : (
+            <a href={primary} className="inline-flex min-h-12 items-center justify-center rounded-full bg-leaf px-7 font-extrabold text-white shadow-[0_10px_24px_-12px_rgba(46,125,50,0.9)] transition hover:bg-leaf-deep">
+              {primaryText}
+            </a>
+          )}
+          <button type="button" onClick={() => (window.history.length > 1 ? window.history.back() : window.location.assign(primary))} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-line bg-white px-7 font-bold text-ink transition hover:border-leaf hover:text-leaf-deep">
+            <ArrowLeft size={18} aria-hidden /> Go back
+          </button>
         </div>
 
-        <nav aria-label="Helpful links" className="mt-6">
+        <form action={market('/market')} method="get" role="search" className="mx-auto mt-10 max-w-xl">
+          <label htmlFor={searchId} className="text-sm font-bold text-ink-soft">Or find what you came for</label>
+          <div className="mt-2 flex gap-2 rounded-full border border-line bg-white p-1.5 shadow-sm focus-within:border-leaf focus-within:ring-4 focus-within:ring-leaf/15">
+            <span className="relative min-w-0 flex-1">
+              <Search size={18} aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-mute" />
+              <input id={searchId} name="q" type="search" maxLength={100} placeholder="Search the market" className="h-11 w-full rounded-full bg-transparent pl-11 pr-3 text-[16px] text-ink focus:outline-none" />
+            </span>
+            <button type="submit" className="h-11 shrink-0 rounded-full bg-ink px-5 font-bold text-white transition hover:bg-leaf-deep">Search</button>
+          </div>
+        </form>
+
+        <nav aria-label="Helpful links" className="mt-12 text-left">
           <ul className="grid gap-3 sm:grid-cols-2">
             {links.map(({ label, hint, href, icon: LinkIcon }) => {
               const body = (

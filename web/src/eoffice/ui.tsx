@@ -2,7 +2,8 @@
 
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import { X } from 'lucide-react';
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '@/lib/format';
 import s from './eoffice.module.css';
 
@@ -104,37 +105,66 @@ export function Rolling({ value, format = (v: number) => Math.round(v).toLocaleS
   return <motion.span className={className}>{text}</motion.span>;
 }
 
-export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+/**
+ * Modal sheet. Rendered into <body> so it always lines up with the window, even when a parent is
+ * animated (a transformed parent would otherwise trap "position: fixed"). The header stays put while
+ * the body scrolls, the page behind does not scroll, and focus moves in and back out.
+ */
+export function Sheet({ open, onClose, title, children, wide = false }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean }) {
+  const [mounted, setMounted] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => setMounted(true), []);
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    const before = document.activeElement as HTMLElement | null;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Tab' || !panel.current) return;
+      const items = [...panel.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter((el) => el.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const focus = window.setTimeout(() => panel.current?.focus(), 30);
+    return () => {
+      window.clearTimeout(focus);
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflow;
+      before?.focus?.();
+    };
   }, [open, onClose]);
-  return (
+  if (!mounted) return null;
+  return createPortal(
     <AnimatePresence>
       {open && (
-        <motion.div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-          <button type="button" aria-label="Close" className="absolute inset-0 bg-[#13201A]/45" onClick={onClose} />
+        <motion.div className={cn(s.layer, 'fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-6')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <div aria-hidden className="absolute inset-0 bg-[#13201A]/45 backdrop-blur-[2px]" onClick={onClose} />
           <motion.div
+            ref={panel}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            className={cn(s.card, 'relative max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-b-none p-5 sm:rounded-[22px]')}
+            className={cn(s.card, 'relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-b-none outline-none sm:max-h-[min(86dvh,860px)] sm:rounded-[22px]', wide ? 'max-w-3xl' : 'max-w-xl')}
             initial={{ y: 60, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 60, opacity: 0 }}
             transition={{ type: 'spring', damping: 28, stiffness: 300 }}
           >
-            <div className="mb-3 flex items-start justify-between gap-3">
-              <h2 className={cn(s.serif, 'text-[28px] font-bold leading-tight')}>{title}</h2>
-              <button type="button" onClick={onClose} aria-label="Close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#13201A]/15 bg-white"><X size={20} /></button>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#13201A]/10 px-5 pb-3 pt-4 sm:px-6">
+              <h2 className={cn(s.serif, 'min-w-0 truncate text-[26px] font-bold leading-tight')}>{title}</h2>
+              <button type="button" onClick={onClose} aria-label="Close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#13201A]/15 bg-white transition hover:bg-[#13201A]/[0.05]"><X size={20} /></button>
             </div>
-            {children}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:pb-6">{children}</div>
           </motion.div>
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 

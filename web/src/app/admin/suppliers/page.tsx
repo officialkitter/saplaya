@@ -2,7 +2,8 @@
 
 import { userFacingMessage } from '@/lib/user-facing-error';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, GitMerge, Mail, MapPin, Pause, Phone, Play, Plus, Sprout, Trash2, X } from 'lucide-react';
+import { Check, GitMerge, Mail, MapPin, Pause, Phone, Play, Plus, Sprout, X } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useEffect, useMemo, useState } from 'react';
 import { Guarded, PageHeader } from '@/components/admin/Guard';
 import { Button } from '@/components/ui/Button';
@@ -436,7 +437,7 @@ function Farms() {
                       </Button>
                     )}
                     {canManageRecords && (
-                      <Button size="sm" variant="danger" icon={<Trash2 size={16} />} onClick={() => setArchiveFarm(s)}>
+                      <Button size="sm" variant="danger" icon={<RemoveIcon size={16} />} onClick={() => setArchiveFarm(s)}>
                         Remove farm
                       </Button>
                     )}
@@ -474,7 +475,7 @@ function Farms() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={cn('rounded-full px-3 py-1 text-sm font-bold', a.status === 'approved' ? 'bg-leaf-soft text-leaf-deep' : 'bg-[#FFEBEE] text-[#B71C1C]')}>{a.status === 'approved' ? 'Approved' : 'Declined'}</span>
                       {a.status === 'rejected' && canDeleteApplication && (
-                        <Button variant="danger" size="sm" icon={<Trash2 size={16} />} onClick={() => setDeletingApplication(a)}>Delete</Button>
+                        <Button variant="danger" size="sm" icon={<RemoveIcon size={16} />} onClick={() => setDeletingApplication(a)}>Delete</Button>
                       )}
                     </div>
                   )}
@@ -681,7 +682,7 @@ function Farms() {
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" disabled={farmActionBusy} onClick={() => setArchiveFarm(null)}>Cancel</Button>
-            <Button variant="danger" icon={<Trash2 size={17} />} disabled={farmActionBusy} onClick={() => { void removeFarmRecord(); }}>
+            <Button variant="danger" icon={<RemoveIcon size={17} />} disabled={farmActionBusy} onClick={() => { void removeFarmRecord(); }}>
               {farmActionBusy ? 'Removing…' : 'Remove farm'}
             </Button>
           </div>

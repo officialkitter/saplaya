@@ -1,7 +1,8 @@
 'use client';
 
 import { userFacingMessage } from '@/lib/user-facing-error';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Select } from '@/components/ui/Fields';
@@ -136,7 +137,7 @@ export function OperationScopeEditor({ scopes, onChange }: {
         {scopes.map((scope, index) => (
           <li key={`${scope.countryCode}-${scope.regionCode}-${scope.districtCode ?? 'all'}-${index}`} className="flex min-w-0 max-w-full items-center gap-1 rounded-full bg-white py-1 pl-3 pr-1 text-sm font-semibold">
             <span className="min-w-0 break-words">{scope.countryName} · {scope.regionName}{scope.districtName ? ` · ${scope.districtName}` : ' · all districts'}</span>
-            <button type="button" aria-label="Remove operation area" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-milk" onClick={() => onChange(scopes.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={15} /></button>
+            <button type="button" aria-label="Remove operation area" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-milk" onClick={() => onChange(scopes.filter((_, itemIndex) => itemIndex !== index))}><RemoveIcon size={15} /></button>
           </li>
         ))}
       </ul>

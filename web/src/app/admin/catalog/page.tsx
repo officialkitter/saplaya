@@ -2,7 +2,8 @@
 
 import { userFacingMessage } from '@/lib/user-facing-error';
 import Image from 'next/image';
-import { Check, Layers, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, Layers, Pencil, Plus, Search, X } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Guarded, PageHeader, Panel } from '@/components/admin/Guard';
 import { VariantEditor, type VariantFields } from '@/components/admin/VariantEditor';
@@ -351,7 +352,7 @@ function SharedCatalog() {
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
                   <Button variant="soft" size="sm" className="w-full" onClick={() => startEdit(item)} icon={<Pencil size={16} />}>Edit</Button>
                   <Button variant="soft" size="sm" className="w-full" onClick={() => setOptionsFor(item)} icon={<Layers size={16} />}>Options</Button>
-                  {item.price_approved && <Button variant="danger" size="sm" className="w-full" disabled={saving} onClick={() => setRemoving(item)} icon={<Trash2 size={16} />}>Remove</Button>}
+                  {item.price_approved && <Button variant="danger" size="sm" className="w-full" disabled={saving} onClick={() => setRemoving(item)} icon={<RemoveIcon size={16} />}>Remove</Button>}
                 </div>
               </li>
             ))}
@@ -394,7 +395,7 @@ function SharedCatalog() {
                       <div className="flex justify-end gap-2">
                         <Button variant="soft" onClick={() => startEdit(item)} icon={<Pencil size={16} />}>Edit</Button>
                         <Button variant="soft" onClick={() => setOptionsFor(item)} icon={<Layers size={16} />}>Options</Button>
-                        {item.price_approved && <Button variant="danger" disabled={saving} onClick={() => setRemoving(item)} icon={<Trash2 size={16} />}>Remove</Button>}
+                        {item.price_approved && <Button variant="danger" disabled={saving} onClick={() => setRemoving(item)} icon={<RemoveIcon size={16} />}>Remove</Button>}
                       </div>
                     </td>
                   </tr>
@@ -460,7 +461,7 @@ function SharedCatalog() {
             </p>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button variant="ghost" disabled={saving} onClick={() => setRemoving(null)}>Cancel</Button>
-              <Button variant="danger" icon={<Trash2 size={17} />} disabled={saving} onClick={() => { void removeApprovedProduct(); }}>
+              <Button variant="danger" icon={<RemoveIcon size={17} />} disabled={saving} onClick={() => { void removeApprovedProduct(); }}>
                 {saving ? 'Removing…' : 'Remove from approved'}
               </Button>
             </div>

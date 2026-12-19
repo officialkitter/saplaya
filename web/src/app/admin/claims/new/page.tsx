@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Banknote, CheckCircle2, ExternalLink, MapPin, Minus, Plus, RefreshCw, Search, ShoppingBasket, Smartphone, Trash2, UserRound } from 'lucide-react';
+import { ArrowLeft, Banknote, CheckCircle2, ExternalLink, MapPin, Minus, Plus, RefreshCw, Search, ShoppingBasket, Smartphone, UserRound } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { Guarded, PageHeader, Panel } from '@/components/admin/Guard';
 import { Button } from '@/components/ui/Button';
 import { SmartImage } from '@/components/ui/SmartImage';
@@ -351,7 +352,7 @@ function AssistedOrder() {
                       <input value={qty} inputMode="decimal" onChange={(event) => { const value = Number(event.target.value); if (Number.isFinite(value)) setQty(product.id, value); }} aria-label={`Quantity of ${product.name}`} className="w-12 bg-transparent text-center text-sm font-bold" />
                       <button type="button" onClick={() => add(product)} aria-label={`More ${product.name}`} className="grid h-9 w-9 place-items-center"><Plus size={16} aria-hidden /></button>
                     </div>
-                    <button type="button" onClick={() => setQty(product.id, 0)} aria-label={`Remove ${product.name}`} className="grid h-9 w-9 place-items-center rounded-full text-red-700 hover:bg-red-50"><Trash2 size={16} aria-hidden /></button>
+                    <button type="button" onClick={() => setQty(product.id, 0)} aria-label={`Remove ${product.name}`} className="grid h-9 w-9 place-items-center rounded-full text-red-700 hover:bg-red-50"><RemoveIcon size={16} aria-hidden /></button>
                   </li>
                 ))}
               </ul>

@@ -2,7 +2,8 @@
 
 import { userFacingMessage } from '@/lib/user-facing-error';
 import { motion } from 'framer-motion';
-import { EyeOff, GitMerge, PackagePlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { EyeOff, GitMerge, PackagePlus, Pencil, Plus, Search } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Guarded, PageHeader } from '@/components/admin/Guard';
 import { RestockModal } from '@/components/admin/RestockModal';
@@ -405,7 +406,7 @@ function Products() {
                 <div className="flex items-center gap-2">
                   <span className="shrink-0 rounded-full bg-sun-soft px-3 py-1.5 text-xs font-extrabold text-sun-deep">Pending</span>
                   {canEdit && (
-                    <Button size="sm" variant="danger" className="min-h-10" icon={<Trash2 size={17} />} onClick={() => setRemovingProduct(product)}>
+                    <Button size="sm" variant="danger" className="min-h-10" icon={<RemoveIcon size={17} />} onClick={() => setRemovingProduct(product)}>
                       Remove
                     </Button>
                   )}
@@ -495,7 +496,7 @@ function Products() {
                           </Button>
                         </>
                       )}
-                      {canEdit && <Button size="sm" variant="danger" className="min-h-10" icon={<Trash2 size={17} />} onClick={() => setRemovingProduct(p)}>Remove</Button>}
+                      {canEdit && <Button size="sm" variant="danger" className="min-h-10" icon={<RemoveIcon size={17} />} onClick={() => setRemovingProduct(p)}>Remove</Button>}
                     </div>
                   )}
                 </div>
@@ -619,7 +620,7 @@ function Products() {
           </p>
           <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-end">
             <Button variant="ghost" disabled={productActionBusy} onClick={() => setRemovingProduct(null)}>Cancel</Button>
-            <Button variant="danger" icon={<Trash2 size={17} />} disabled={productActionBusy} onClick={() => { void removeFarmProduct(); }}>
+            <Button variant="danger" icon={<RemoveIcon size={17} />} disabled={productActionBusy} onClick={() => { void removeFarmProduct(); }}>
               {productActionBusy ? 'Removing…' : 'Remove product'}
             </Button>
           </div>

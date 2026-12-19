@@ -1,7 +1,8 @@
 'use client';
 
 import { userFacingMessage } from '@/lib/user-facing-error';
-import { Plus, Save, Trash2 } from 'lucide-react';
+import { Plus, Save } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useCallback, useEffect, useState } from 'react';
 import { Guarded, PageHeader, Panel } from '@/components/admin/Guard';
 import { Button } from '@/components/ui/Button';
@@ -354,7 +355,7 @@ function Management() {
                         tiers: current.tiers.map((item, itemIndex) => itemIndex === index ? { ...item, commission_rate_pct: Number(event.target.value) } : item),
                       }))} />
                     </Field>
-                    <Button className="justify-self-end self-end" variant="ghost" aria-label="Remove target tier" onClick={() => setPolicyForm((current) => ({ ...current, tiers: current.tiers.filter((_, itemIndex) => itemIndex !== index) }))}><Trash2 size={18} /></Button>
+                    <Button className="justify-self-end self-end" variant="ghost" aria-label="Remove target tier" onClick={() => setPolicyForm((current) => ({ ...current, tiers: current.tiers.filter((_, itemIndex) => itemIndex !== index) }))}><RemoveIcon size={18} /></Button>
                   </div>
                 ))}
               </div>
@@ -449,7 +450,7 @@ function Management() {
                           {draftScopes.map((scope, index) => (
                             <li key={`${scope.country_code}-${scope.region_code}-${scope.district_code ?? 'all'}-${index}`} className="flex min-w-0 max-w-full items-center gap-1 rounded-full bg-white py-1 pl-3 pr-1 text-sm font-semibold">
                               <span className="min-w-0 break-words">{scope.country_name} · {scope.region_name}{scope.district_name ? ` · ${scope.district_name}` : ' · all districts'}</span>
-                              <button type="button" aria-label="Remove operation area" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-milk" onClick={() => setDraftScopes((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={15} /></button>
+                              <button type="button" aria-label="Remove operation area" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-milk" onClick={() => setDraftScopes((current) => current.filter((_, itemIndex) => itemIndex !== index))}><RemoveIcon size={15} /></button>
                             </li>
                           ))}
                         </ul>

@@ -139,7 +139,7 @@ export function QuoteSheet({ id, perms, onClose, onChanged }: { id: string | nul
   };
 
   return (
-    <Sheet open={Boolean(id)} onClose={() => { setMessage(null); setWriting(false); onClose(); }} title={quote?.code ?? 'Quotation'}>
+    <Sheet wide open={Boolean(id)} onClose={() => { setMessage(null); setWriting(false); onClose(); }} title={quote?.code ?? 'Quotation'}>
       {!quote && detail.loading && <p className="py-6 text-center font-semibold text-[#3D4A42]">Opening…</p>}
       {detail.error && <Notice tone="red">{detail.error}</Notice>}
       {quote && (

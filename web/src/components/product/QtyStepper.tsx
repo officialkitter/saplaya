@@ -1,6 +1,7 @@
 'use client';
 
-import { Minus, Plus, Trash2 } from 'lucide-react';
+import { Minus, Plus } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/format';
 
@@ -51,7 +52,7 @@ export function QtyStepper({ value, onChange, max, step = 1, unit, label, size =
         aria-label={value - step <= 0 ? `Remove ${label}` : `One less ${unit ?? ''} of ${label}`.replace('  ', ' ')}
         className={cn(button, 'grid shrink-0 place-items-center rounded-full transition active:scale-90 active:bg-leaf-soft')}
       >
-        {value - step <= 0 ? <Trash2 size={size === 'sm' ? 16 : 18} aria-hidden className="text-red-700" /> : <Minus size={size === 'sm' ? 16 : 18} aria-hidden />}
+        {value - step <= 0 ? <RemoveIcon size={size === 'sm' ? 17 : 19} /> : <Minus size={size === 'sm' ? 16 : 18} aria-hidden />}
       </button>
       <label className="flex items-baseline justify-center gap-1">
         <span className="sr-only">Quantity of {label}{unit ? ` in ${unit}` : ''}</span>

@@ -1,6 +1,7 @@
 'use client';
 
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
+import { RemoveIcon } from '@/components/ui/RemoveIcon';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Select } from '@/components/ui/Fields';
@@ -360,7 +361,7 @@ export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
                 <Select aria-label="Pack type" value={pack.kind} onChange={(event) => setPacks((current) => current.map((entry, i) => (i === index ? { ...entry, kind: event.target.value as Pack['kind'] } : entry)))}>
                   <option value="piece">Piece</option><option value="bundle">Bundle</option><option value="weight">Weight</option>
                 </Select>
-                <Button variant="ghost" aria-label="Remove pack" onClick={() => setPacks((current) => current.filter((_, i) => i !== index))} icon={<Trash2 size={16} />}>{''}</Button>
+                <Button variant="ghost" aria-label="Remove pack" onClick={() => setPacks((current) => current.filter((_, i) => i !== index))} icon={<RemoveIcon size={16} />}>{''}</Button>
               </li>
             ))}
           </ul>
@@ -377,7 +378,7 @@ export function VariantEditor({ item, onClose, onSaved, onRepriced }: {
               <li key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
                 <Input aria-label="Option name" value={extra.name} maxLength={30} placeholder="Cut" onChange={(event) => setExtras((current) => current.map((entry, i) => (i === index ? { ...entry, name: event.target.value } : entry)))} />
                 <Input aria-label="Option value" value={extra.value} maxLength={40} placeholder="Sliced" onChange={(event) => setExtras((current) => current.map((entry, i) => (i === index ? { ...entry, value: event.target.value } : entry)))} />
-                <Button variant="ghost" aria-label="Remove option" onClick={() => setExtras((current) => current.filter((_, i) => i !== index))} icon={<Trash2 size={16} />}>{''}</Button>
+                <Button variant="ghost" aria-label="Remove option" onClick={() => setExtras((current) => current.filter((_, i) => i !== index))} icon={<RemoveIcon size={16} />}>{''}</Button>
               </li>
             ))}
           </ul>

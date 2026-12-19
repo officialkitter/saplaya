@@ -158,7 +158,7 @@ function MallAdmin({ malls, onChanged }: { malls: Mall[]; onChanged: () => void 
           </li>
         ))}
       </ul>
-      <Sheet open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'New mall' : editing?.name ?? ''}>
+      <Sheet wide open={editing !== null} onClose={() => setEditing(null)} title={editing === 'new' ? 'New mall' : editing?.name ?? ''}>
         {editing && <MallEditor mall={editing === 'new' ? null : editing} onDone={() => { setEditing(null); onChanged(); }} />}
       </Sheet>
     </Section>
