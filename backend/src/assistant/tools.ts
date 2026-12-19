@@ -341,6 +341,34 @@ const json = (value: unknown): ToolOutcome => ({ content: JSON.stringify(value) 
 const fail = (message: string): ToolOutcome => ({ content: message, isError: true });
 
 /** Validates the model's input and runs the tool. Never throws for expected failures. */
+/** Tools that only read: several in one step can run at the same time. */
+const READ_ONLY_TOOLS = new Set(['search_products', 'get_product', 'get_delivery_options', 'get_recent_orders', 'get_help', 'get_highlights', 'plan_meals']);
+
+/**
+ * Runs one step's tool calls, keeping their order: look-ups side by side, anything that
+ * changes the basket or the page one at a time, so the basket never races.
+ */
+export async function runTools<T>(calls: { name: string; input: unknown }[], ctx: ToolContext, onFailure: (name: string, error: unknown) => T, wrap: (outcome: ToolOutcome) => T): Promise<T[]> {
+  const results: T[] = new Array(calls.length);
+  const one = async (index: number) => {
+    const call = calls[index];
+    try {
+      results[index] = wrap(await runTool(call.name, call.input, ctx));
+    } catch (error) {
+      results[index] = onFailure(call.name, error);
+    }
+  };
+  let batch: number[] = [];
+  const flush = async () => { await Promise.all(batch.map(one)); batch = []; };
+  for (let index = 0; index < calls.length; index += 1) {
+    if (READ_ONLY_TOOLS.has(calls[index].name)) { batch.push(index); continue; }
+    await flush();
+    await one(index);
+  }
+  await flush();
+  return results;
+}
+
 export async function runTool(name: string, rawInput: unknown, ctx: ToolContext): Promise<ToolOutcome> {
   if (!(name in inputs)) return fail(`Unknown tool ${name}.`);
   const parsed = inputs[name as ToolName].safeParse(rawInput ?? {});

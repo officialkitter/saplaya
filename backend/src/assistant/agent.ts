@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { runTool, toolDefinitions, type AssistantEvent, type ToolContext } from './tools.js';
+import { runTools, toolDefinitions, type AssistantEvent, type ToolContext } from './tools.js';
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage;
 export type BetaMessageParam = Anthropic.Beta.Messages.BetaMessageParam;
@@ -204,17 +204,18 @@ export async function runTurn({ client, model, messages, tools, onText, signal, 
     }
 
     messages.push({ role: 'assistant', content: message.content as any });
-    const results: BetaToolResultBlockParam[] = [];
-    for (const toolUse of toolUses) {
-      let outcome;
-      try {
-        outcome = await runTool(toolUse.name, toolUse.input, tools);
-      } catch (error) {
-        console.error('Assistant tool failed:', toolUse.name, error instanceof Error ? error.message : error);
-        outcome = { content: 'The tool failed. Apologise briefly and offer handoff_to_human.', isError: true };
-      }
-      results.push({ type: 'tool_result', tool_use_id: toolUse.id, content: outcome.content, ...(outcome.isError ? { is_error: true } : {}) });
-    }
+    const outcomes = await runTools(
+      toolUses.map((toolUse) => ({ name: toolUse.name, input: toolUse.input })),
+      tools,
+      (name, error) => {
+        console.error('Assistant tool failed:', name, error instanceof Error ? error.message : error);
+        return { content: 'The tool failed. Apologise briefly and offer handoff_to_human.', isError: true };
+      },
+      (outcome) => outcome,
+    );
+    const results: BetaToolResultBlockParam[] = toolUses.map((toolUse, index) => ({
+      type: 'tool_result', tool_use_id: toolUse.id, content: outcomes[index].content, ...(outcomes[index].isError ? { is_error: true } : {}),
+    }));
     messages.push({ role: 'user', content: results });
   }
   return { stopReason: 'max_iterations', text };

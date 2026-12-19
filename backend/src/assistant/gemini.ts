@@ -1,4 +1,4 @@
-import { runTool, toolDefinitions, type ToolContext } from './tools.js';
+import { runTools, toolDefinitions, type ToolContext } from './tools.js';
 
 /** The standard (free) Saplaya Intelligence model: fast and generally available. Override with GEMINI_MODEL. */
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
@@ -103,6 +103,9 @@ export type GeminiTurnInput = {
  * One turn with Gemini: stream the reply, run any function calls, loop until the model answers.
  * The model's parts are stored unchanged (thought signatures included), as Gemini requires.
  */
+/** Thinking level for every turn; drops to "low" for good if a model rejects "minimal". */
+let thinkingLevel = 'minimal';
+
 export async function runGeminiTurn({ apiKey, model, fallbackModels = [], system, contents, tools, onText, signal, fetchImpl, maxIterations = 8 }: GeminiTurnInput) {
   const doFetch: GeminiFetch = fetchImpl ?? ((url, init) => fetch(url, init) as any);
   const models = [model, ...fallbackModels.filter((name) => name && name !== model)];
@@ -142,14 +145,23 @@ export async function runGeminiTurn({ apiKey, model, fallbackModels = [], system
   };
 
   let text = '';
+  // The least thinking answers fastest (shoppers expect a reply within a second or two).
+  // A model that does not accept "minimal" is asked again with "low", and remembered.
+  const request = (level: string) => JSON.stringify({
+    systemInstruction: { parts: [{ text: system }] },
+    contents,
+    tools: geminiTools(),
+    generationConfig: { maxOutputTokens: 2048, temperature: 0.6, thinkingConfig: { thinkingLevel: level } },
+  });
   for (let iteration = 0; iteration < maxIterations; iteration += 1) {
-    const responseBody = await open(JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents,
-      tools: geminiTools(),
-      // Low thinking keeps spoken replies quick; 2048 leaves room for both thinking and the answer.
-      generationConfig: { maxOutputTokens: 2048, temperature: 0.6, thinkingConfig: { thinkingLevel: 'low' } },
-    }));
+    let responseBody;
+    try {
+      responseBody = await open(request(thinkingLevel));
+    } catch (error) {
+      if (thinkingLevel === 'low' || !(error instanceof GeminiError) || error.status !== 400 || !/thinking/i.test(error.message)) throw error;
+      thinkingLevel = 'low';
+      responseBody = await open(request(thinkingLevel));
+    }
 
     const parts: GeminiPart[] = [];
     let finishReason = '';
@@ -179,18 +191,20 @@ export async function runGeminiTurn({ apiKey, model, fallbackModels = [], system
     const calls = parts.filter((part) => part.functionCall);
     if (!calls.length) return { stopReason: finishReason === 'MAX_TOKENS' ? 'max_tokens' : 'end_turn', text };
 
-    const responses: GeminiPart[] = [];
-    for (const { functionCall } of calls) {
+    const outcomes = await runTools(
+      calls.map(({ functionCall }) => ({ name: functionCall!.name, input: functionCall!.args ?? {} })),
+      tools,
+      (name, error) => {
+        console.error('Assistant tool failed:', name, error instanceof Error ? error.message : error);
+        return { content: 'The tool failed. Apologise briefly and offer handoff_to_human.', isError: true };
+      },
+      (outcome) => outcome,
+    );
+    const responses: GeminiPart[] = calls.map(({ functionCall }, index) => {
       const call = functionCall!;
-      let outcome;
-      try {
-        outcome = await runTool(call.name, call.args ?? {}, tools);
-      } catch (error) {
-        console.error('Assistant tool failed:', call.name, error instanceof Error ? error.message : error);
-        outcome = { content: 'The tool failed. Apologise briefly and offer handoff_to_human.', isError: true };
-      }
-      responses.push({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: outcome.isError ? { error: outcome.content } : { result: outcome.content } } });
-    }
+      const outcome = outcomes[index];
+      return { functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response: outcome.isError ? { error: outcome.content } : { result: outcome.content } } };
+    });
     contents.push({ role: 'user', parts: responses });
   }
   return { stopReason: 'max_iterations', text };

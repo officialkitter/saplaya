@@ -13,7 +13,7 @@ export function LogoMark({ size = 40, grow = false }: { size?: number; grow?: bo
       className="relative block shrink-0 overflow-hidden rounded-[26%]"
       style={{ width: size, height: size }}
     >
-      <Image src="/saplaya-icon.png" alt="" width={size} height={size} priority className="h-full w-full object-contain" />
+      <Image src="/saplaya-logo.png" alt="" width={size} height={size} priority className="h-full w-full object-contain" />
     </motion.span>
   );
 }

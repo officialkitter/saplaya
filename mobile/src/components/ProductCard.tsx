@@ -2,92 +2,155 @@ import React, { useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Product } from '../types';
 import { useStore } from '../store/StoreContext';
-import { colors, glass, glassElevated, radius, volumeTheme } from '../theme';
+import { colors, radius, volumeTheme } from '../theme';
 import { useCurrency } from '../lib/currency';
-import { quickAddQuantity } from '../lib/volume';
+import { quickAddQuantity, volumeTier } from '../lib/volume';
 import { useFly } from '../store/FlyContext';
 import ProductImage from './ProductImage';
 import { optionLabel } from '../lib/variants';
 
+function formatQty(qty: number) {
+  return Number.isInteger(qty) ? String(qty) : qty.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/**
+ * The same card as on www.saplaya.org: the whole card is the photo, with the category at the
+ * top-left and a round basket button at the bottom-right. A tap on the photo slides up the name,
+ * price and details; "View details" opens the product page.
+ */
 export default function ProductCard({ product, index, wide, onPress }: { product: Product; index: number; wide?: boolean; onPress: () => void }) {
   const [revealed, setRevealed] = useState(false);
+  const [bump, setBump] = useState<{ key: number; delta: number } | null>(null);
   const buttonRef = useRef<View>(null);
   const reduceMotion = useReducedMotion();
   const { fly } = useFly();
-  const { mode, baseMode, priceOf, lines, add } = useStore();
-  const tierTheme = volumeTheme(mode);
+  const { baseMode, priceOf, lines, add, setQty } = useStore();
   const { formatPrice } = useCurrency();
   const qty = lines.find((line) => line.product.id === product.id)?.qty ?? 0;
   const increment = quickAddQuantity(product, qty, baseMode);
   const price = priceOf(product, qty + increment || 1);
+  const tierTheme = volumeTheme(volumeTier(product, Math.max(qty, baseMode === 'wholesale' ? product.wholesale_min_qty : 1), baseMode));
+  const soldOut = product.stock < 1;
+  const fill = product.image_fit === 'fill' && Boolean(product.image_url);
+  const minimum = Math.max(1, product.wholesale_min_qty);
+  const option = optionLabel(product);
+
+  const addOne = () => {
+    if (!increment) return;
+    if (!reduceMotion) buttonRef.current?.measureInWindow((x, y, width, height) => fly({ x: x + width / 2, y: y + height / 2 }));
+    add(product, increment);
+    setBump({ key: Date.now(), delta: increment });
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    AccessibilityInfo.announceForAccessibility(`${product.name} added to your basket`);
+  };
+  const removeOne = () => {
+    const next = baseMode === 'wholesale' && qty - 1 < minimum ? 0 : qty - 1;
+    setQty(product.id, Math.max(0, Number(next.toFixed(2))));
+  };
+
   return (
     <MotiView
       from={reduceMotion ? { opacity: 1, translateY: 0 } : { opacity: 0, translateY: 18 }}
       animate={{ opacity: 1, translateY: 0 }}
-      transition={{ type: 'timing', duration: reduceMotion ? 0 : 350, delay: reduceMotion ? 0 : (index % 6) * 50 }}
+      transition={{ type: 'timing', duration: reduceMotion ? 0 : 380, delay: reduceMotion ? 0 : (index % 6) * 60 }}
       style={styles.wrap}
     >
-      <View style={[styles.card, glassElevated]}>
+      <View style={[styles.card, wide && styles.wideCard]}>
         <Pressable
           onPress={() => setRevealed((value) => !value)}
           accessibilityRole="button"
-          accessibilityLabel={`${revealed ? 'Hide' : 'Show'} details for ${product.name}`}
+          accessibilityLabel={`${product.name}${price === null ? '' : `, ${formatPrice(price)} per ${product.unit}`}. ${revealed ? 'Hide' : 'Show'} details`}
           accessibilityState={{ expanded: revealed }}
-          style={({ pressed }) => pressed && !reduceMotion ? { transform: [{ scale: 0.98 }] } : undefined}
+          style={({ pressed }) => [StyleSheet.absoluteFill, pressed && !reduceMotion ? { transform: [{ scale: 0.985 }] } : null]}
         >
           <ProductImage
             uri={product.image_url}
             name={product.name}
             fit={product.image_fit}
             frame={product.image_frame}
-            style={[styles.img, wide && styles.wideImage]}
+            style={fill ? StyleSheet.absoluteFill : styles.cutout}
             fallbackColor={tierTheme.soft}
             iconColor={tierTheme.icon}
           />
+          {soldOut && <View style={styles.soldOutShade} />}
         </Pressable>
+
+        {/* Top-left: the category, as on the website. */}
+        <View pointerEvents="none" style={styles.category}>
+          <Text numberOfLines={1} style={styles.categoryText}>{product.category}</Text>
+        </View>
+
+        {/* Bottom-right: add to basket, with the quantity already in the basket. */}
+        <View style={styles.basketSpot}>
+          <Pressable
+            ref={buttonRef}
+            collapsable={false}
+            onPress={addOne}
+            disabled={!increment}
+            accessibilityRole="button"
+            accessibilityLabel={soldOut ? `${product.name} is out of stock` : qty > 0 ? `Add more ${product.name}, ${formatQty(qty)} ${product.unit} in basket` : `Add ${product.name} to basket`}
+            accessibilityState={{ disabled: !increment }}
+            style={({ pressed }) => [styles.basket, qty > 0 ? styles.basketActive : { backgroundColor: tierTheme.button }, !increment && styles.disabled, pressed && !reduceMotion && styles.pressed]}
+          >
+            <Ionicons name="basket-outline" size={21} color={qty > 0 ? colors.green : tierTheme.buttonText} />
+            {qty > 0 && (
+              <View style={styles.badge}><Text style={styles.badgeText}>{formatQty(qty)}</Text></View>
+            )}
+          </Pressable>
+          {bump && (
+            <MotiView
+              key={bump.key}
+              pointerEvents="none"
+              from={{ opacity: 1, translateY: 0 }}
+              animate={{ opacity: 0, translateY: reduceMotion ? 0 : -34 }}
+              transition={{ type: 'timing', duration: 800 }}
+              onDidAnimate={(key, finished) => { if (key === 'opacity' && finished) setBump(null); }}
+              style={styles.bump}
+            >
+              <Text style={styles.bumpText}>+{formatQty(bump.delta)}</Text>
+            </MotiView>
+          )}
+        </View>
+
+        {/* Details slide up over the photo, leaving the basket button free. */}
         {revealed && (
           <MotiView
-            from={reduceMotion ? { opacity: 1, translateY: 0 } : { opacity: 0, translateY: 6 }}
+            from={reduceMotion ? { opacity: 1, translateY: 0 } : { opacity: 0, translateY: 40 }}
             animate={{ opacity: 1, translateY: 0 }}
-            transition={{ type: 'timing', duration: reduceMotion ? 0 : 180 }}
-            style={styles.body}
+            transition={{ type: 'timing', duration: reduceMotion ? 0 : 240 }}
+            style={styles.panel}
           >
             <Text numberOfLines={2} style={styles.name}>{product.name}</Text>
-            <Text style={styles.description}>{optionLabel(product) || product.category} · sold per {product.unit}</Text>
+            {option ? <Text numberOfLines={1} style={styles.option}>{option}</Text> : null}
             <Text style={[styles.price, { color: tierTheme.accent }]}>
-              {price === null ? 'Confirmed at checkout' : formatPrice(price)}
+              {price === null ? 'Price at checkout' : formatPrice(price)}
               <Text style={styles.unit}> / {product.unit}</Text>
             </Text>
-            {baseMode === 'wholesale' && <Text style={[styles.min, { color: tierTheme.accent }]}>Min {product.wholesale_min_qty} {product.unit}</Text>}
+            {baseMode === 'wholesale' && <Text style={[styles.note, { color: tierTheme.accent }]}>Min {product.wholesale_min_qty} {product.unit}</Text>}
             {baseMode === 'mixed' && product.wholesale_price > 0 && product.wholesale_price < product.retail_price && (
-              <Text style={[styles.min, { color: '#8F6B00' }]}>Wholesale {formatPrice(product.wholesale_price)} from {product.wholesale_min_qty} {product.unit}</Text>
+              <Text style={[styles.note, { color: '#8F6B00' }]}>Wholesale {formatPrice(product.wholesale_price)}</Text>
             )}
-            {typeof product.farm_distance_km === 'number' && <Text style={styles.distance}>{product.farm_distance_km.toFixed(1)} km away</Text>}
-            {qty > 0 && <Text accessibilityLiveRegion="polite" style={styles.distance}>{qty} {product.unit} in your basket</Text>}
-            <Pressable
-              ref={buttonRef}
-              collapsable={false}
-              onPress={() => {
-                if (!increment) return;
-                if (!reduceMotion) buttonRef.current?.measureInWindow((x, y, width, height) => fly({ x: x + width / 2, y: y + height / 2 }));
-                add(product, increment);
-                AccessibilityInfo.announceForAccessibility(`${product.name} added to your basket`);
-              }}
-              disabled={!increment}
-              accessibilityRole="button"
-              accessibilityLabel={`Add ${product.name} to basket`}
-              accessibilityState={{ disabled: !increment }}
-              style={({ pressed }) => [styles.add, { backgroundColor: tierTheme.button }, !increment && styles.disabled, pressed && !reduceMotion && styles.pressed]}
-            >
-              <Ionicons name="basket-outline" size={18} color={tierTheme.buttonText} />
-              <Text style={[styles.addText, { color: tierTheme.buttonText }]}>{increment ? 'Add to basket' : 'Unavailable'}</Text>
-            </Pressable>
-            <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`} style={styles.details}>
-              <Text style={[styles.detailsText, { color: tierTheme.accent }]}>View details</Text>
-            </Pressable>
+            <Text numberOfLines={2} style={styles.description}>
+              Wholesale from {minimum} {product.unit}.{typeof product.farm_distance_km === 'number' ? ` ${product.farm_distance_km.toFixed(1)} km away.` : ''}
+            </Text>
+            <View style={styles.row}>
+              {qty > 0 && (
+                <View style={styles.stepper}>
+                  <Pressable onPress={removeOne} accessibilityRole="button" accessibilityLabel={`One less ${product.unit} of ${product.name}`} hitSlop={6} style={styles.stepButton}>
+                    <Ionicons name="remove" size={14} color={colors.green} />
+                  </Pressable>
+                  <Text accessibilityLiveRegion="polite" style={styles.stepText}>{formatQty(qty)} {product.unit}</Text>
+                </View>
+              )}
+              <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`} hitSlop={8} style={styles.details}>
+                <Text style={styles.detailsText}>View details</Text>
+                <Ionicons name="arrow-forward" size={13} color={colors.green} />
+              </Pressable>
+            </View>
           </MotiView>
         )}
       </View>
@@ -95,22 +158,44 @@ export default function ProductCard({ product, index, wide, onPress }: { product
   );
 }
 
+const shadow = { shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4 };
+
 const styles = StyleSheet.create({
   wrap: { flex: 1, padding: 6 },
-  card: { backgroundColor: 'rgba(255,255,255,0.88)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.92)', borderRadius: radius.lg, overflow: 'hidden' },
-  img: { width: '100%', aspectRatio: 1, backgroundColor: '#FFFFFF' },
-  wideImage: { aspectRatio: 2 },
-  body: { ...glass, padding: 12 },
-  name: { fontSize: 16, fontWeight: '700', color: colors.ink },
-  description: { marginTop: 3, fontSize: 12, color: colors.muted },
-  price: { fontSize: 17, fontWeight: '800', color: colors.green, marginTop: 4 },
-  unit: { fontSize: 13, fontWeight: '500', color: colors.muted },
-  min: { marginTop: 4, fontSize: 12, fontWeight: '700', color: colors.yellowDeep },
-  distance: { marginTop: 4, fontSize: 10, fontWeight: '700', color: colors.muted },
-  add: { minHeight: 44, marginTop: 10, paddingHorizontal: 8, borderRadius: radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
-  addText: { flexShrink: 1, fontSize: 13, fontWeight: '800', textAlign: 'center' },
-  disabled: { opacity: 0.55 },
-  pressed: { transform: [{ scale: 0.96 }] },
-  details: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  detailsText: { fontSize: 13, fontWeight: '800', textDecorationLine: 'underline' },
+  card: {
+    aspectRatio: 4 / 5,
+    borderRadius: radius.lg + 4,
+    backgroundColor: colors.white,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(0,0,0,0.06)',
+    shadowColor: '#1B5E20', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 3,
+  },
+  wideCard: { aspectRatio: 8 / 5 },
+  cutout: { position: 'absolute', left: 12, right: 12, top: 44, bottom: 56 },
+  soldOutShade: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.45)' },
+  category: { position: 'absolute', left: 10, top: 10, maxWidth: '70%', borderRadius: 999, backgroundColor: 'rgba(255,213,79,0.96)', paddingHorizontal: 11, paddingVertical: 5, ...shadow },
+  categoryText: { fontSize: 11, fontWeight: '800', color: colors.ink },
+  basketSpot: { position: 'absolute', right: 10, bottom: 10, zIndex: 3 },
+  basket: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', ...shadow },
+  basketActive: { backgroundColor: colors.white, borderWidth: 2, borderColor: colors.green },
+  badge: { position: 'absolute', right: -5, top: -5, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4, backgroundColor: colors.yellow, borderWidth: 2, borderColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { fontSize: 10, fontWeight: '800', color: colors.ink },
+  bump: { position: 'absolute', top: -26, alignSelf: 'center', borderRadius: 999, backgroundColor: colors.green, paddingHorizontal: 8, paddingVertical: 2 },
+  bumpText: { fontSize: 11, fontWeight: '800', color: colors.white },
+  disabled: { opacity: 0.5 },
+  pressed: { transform: [{ scale: 0.92 }] },
+  panel: { position: 'absolute', left: 8, right: 8, bottom: 8, zIndex: 2, borderRadius: radius.md + 2, backgroundColor: 'rgba(255,255,255,0.97)', padding: 10, paddingRight: 58, ...shadow },
+  name: { fontSize: 15, fontWeight: '800', color: colors.ink, lineHeight: 19 },
+  option: { marginTop: 1, fontSize: 11, fontWeight: '700', color: colors.muted },
+  price: { marginTop: 3, fontSize: 16, fontWeight: '800' },
+  unit: { fontSize: 11, fontWeight: '600', color: colors.muted },
+  note: { marginTop: 2, fontSize: 11, fontWeight: '700' },
+  description: { marginTop: 3, fontSize: 11, color: colors.muted },
+  row: { marginTop: 6, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: 1, borderColor: 'rgba(46,125,50,0.4)', backgroundColor: '#E8F5E9' },
+  stepButton: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  stepText: { minWidth: 40, paddingRight: 8, textAlign: 'center', fontSize: 11, fontWeight: '800', color: colors.green },
+  details: { minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: 3 },
+  detailsText: { fontSize: 12, fontWeight: '800', color: colors.green },
 });

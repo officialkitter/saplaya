@@ -208,6 +208,17 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
     if (!parsed.success) return res.status(400).json({ error: 'Invalid message.' });
     const input = parsed.data;
     if (!input.text && !input.images.length) return res.status(400).json({ error: 'Invalid message.' });
+    // Start loading the conversation and memory now, while the pass and limits are checked.
+    const memoryWanted = input.memory && req.isAnonymous !== true;
+    const sessionLoad = input.session_id
+      ? Promise.resolve(db.from('assistant_sessions').select('id, messages, state').eq('id', input.session_id).eq('user_id', userId).maybeSingle())
+      : null;
+    const memoryLoad = memoryWanted
+      ? Promise.resolve(db.from('assistant_memory').select('key, value').eq('user_id', userId).limit(30))
+      : null;
+    // Never leave a rejected early load unhandled when the turn stops before using it.
+    sessionLoad?.catch(() => {});
+    memoryLoad?.catch(() => {});
     let isPro = !access;
     if (access) {
       try {
@@ -266,11 +277,7 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
     let history: unknown[] = [];
     let stored: StoredState = {};
     if (input.session_id) {
-      const { data, error } = await db.from('assistant_sessions')
-        .select('id, messages, state')
-        .eq('id', input.session_id)
-        .eq('user_id', userId)
-        .maybeSingle();
+      const { data, error } = await sessionLoad!;
       if (error) {
         console.error('Could not load assistant session:', error.message);
         return res.status(503).json({ error: 'The assistant is not available right now.' });
@@ -286,7 +293,7 @@ export function createAssistantRouter({ db, requireUser, client, model, proEnabl
 
     const memory: Record<string, string> = {};
     if (memoryEnabled) {
-      const { data } = await db.from('assistant_memory').select('key, value').eq('user_id', userId).limit(30);
+      const { data } = await memoryLoad!;
       for (const row of data ?? []) memory[row.key] = row.value;
     }
     const memoryStore: MemoryStore = {

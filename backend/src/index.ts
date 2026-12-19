@@ -51,6 +51,7 @@ import { locationSearchRouter } from './location-search.js';
 import { publicErrorMessage } from './middleware.js';
 import { createMeRouter } from './me.js';
 import { createProductFeedbackRouter } from './product-feedback.js';
+import { createOccasionsRouter } from './occasions.js';
 import { createPhotoRouter } from './photo-routes.js';
 import { photoFit, photoFrame, type PhotoBox, type PhotoFit, type PhotoFitChoice, type PhotoFrame } from './photos.js';
 import { createListsRouter } from './lists.js';
@@ -1002,6 +1003,12 @@ app.use(createPhotoRouter({
   requireCatalog: requirePerm('catalog.manage') as unknown as express.RequestHandler,
   anthropic: process.env.ANTHROPIC_API_KEY ? new Anthropic() : null,
   model: process.env.PHOTO_FINDER_MODEL?.trim() || 'claude-opus-5-5',
+}));
+
+app.use(createOccasionsRouter({
+  db,
+  requireManager: requirePerm('settings.manage') as unknown as express.RequestHandler,
+  userId: (req) => (req as AuthedRequest).userId,
 }));
 
 app.use(createProductFeedbackRouter({

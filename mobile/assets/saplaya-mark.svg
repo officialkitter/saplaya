@@ -1,10 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" fill="#F9FBF7"/>
-  <rect x="72" y="72" width="880" height="880" rx="260" fill="#2E7D32" stroke="#FFD54F" stroke-width="18"/>
-  <g fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round" stroke-width="42">
-    <path d="M512 756V318"/>
-    <path d="M512 604C414 604 346 535 346 426c99 0 166 69 166 178Z"/>
-    <path d="M512 496c0-103 73-176 176-176 0 103-73 176-176 176Z"/>
+  <defs>
+    <linearGradient id="field" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E7D32"/>
+      <stop offset="1" stop-color="#1B5E20"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFE082"/>
+      <stop offset="1" stop-color="#FFC107"/>
+    </linearGradient>
+    <clipPath id="sky"><rect x="0" y="0" width="1024" height="742"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="992" height="992" rx="232" fill="url(#field)"/>
+  <rect x="70" y="70" width="884" height="884" rx="184" fill="none" stroke="#FFD54F" stroke-width="12"/>
+  <rect x="96" y="96" width="832" height="832" rx="162" fill="none" stroke="#FFD54F" stroke-opacity="0.45" stroke-width="4"/>
+  <g stroke="#FFD54F" stroke-width="20" stroke-linecap="round"><path d="M779.8 644.5L826.8 627.4"/><path d="M713.5 540.5L748.9 505.1"/><path d="M609.5 474.2L626.6 427.2"/><path d="M414.5 474.2L397.4 427.2"/><path d="M310.5 540.5L275.1 505.1"/><path d="M244.2 644.5L197.2 627.4"/></g>
+  <g clip-path="url(#sky)">
+    <circle cx="512" cy="742" r="250" fill="url(#sun)"/>
   </g>
-  <circle cx="758" cy="752" r="88" fill="#FFB300" stroke="#F9FBF7" stroke-width="22"/>
+  <path d="M262 760H762" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round"/>
+  <path d="M512 742V352" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round"/>
+  <path d="M506 612C392 616 312 548 300 430C414 424 496 492 506 612Z" fill="#FFFFFF"/>
+  <path d="M518 512C522 392 604 312 724 300C722 420 640 506 518 512Z" fill="#FFFFFF"/>
+  <path d="M492 596C430 566 380 518 344 466" stroke="#2E7D32" stroke-width="12" stroke-linecap="round" fill="none"/>
+  <path d="M532 496C592 470 648 412 690 340" stroke="#2E7D32" stroke-width="12" stroke-linecap="round" fill="none"/>
 </svg>

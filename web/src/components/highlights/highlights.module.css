@@ -73,3 +73,23 @@
   .slide, .heroSlide, .heroSlide[data-active='true'] .heroText > *, .heroSlide[data-active='true'] .heroPhoto, .shine::after { animation: none !important; transition: none !important; }
   .dotFill[data-running='true'] { animation: none; transform: scaleX(1); }
 }
+
+/* Almanac cover: deep field green with faint gold contour lines, like a farm survey map. */
+.almanac {
+  background-color: #123F17;
+  background-image:
+    radial-gradient(120% 90% at 85% 10%, rgba(46, 125, 50, 0.75), transparent 60%),
+    repeating-radial-gradient(circle at 78% 62%, rgba(255, 213, 79, 0.09) 0 1px, transparent 1px 26px),
+    linear-gradient(160deg, #1B5E20, #0E3312);
+}
+/* Market-window arch around the main product photo. */
+.arch {
+  border-radius: 999px 999px 22px 22px;
+  box-shadow: 0 0 0 6px rgba(255, 213, 79, 0.85), 0 0 0 7px rgba(255, 255, 255, 0.25), 0 28px 50px -20px rgba(0, 0, 0, 0.6);
+}
+.heroSlide[data-active='true'] .arch :global(img) { animation: slowZoom 9s ease-out both; }
+.tag { transform: rotate(3deg); }
+@keyframes slowZoom { from { transform: scale(1.08); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .heroSlide[data-active='true'] .arch :global(img) { animation: none !important; }
+}

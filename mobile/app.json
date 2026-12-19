@@ -20,8 +20,8 @@
       "package": "com.saplaya.app",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#F9FBF7"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#246F2A"
       },
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",

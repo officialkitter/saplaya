@@ -3,6 +3,7 @@ import './globals.css';
 import { Providers } from '@/components/Providers';
 import { BackToTop } from '@/components/ui/BackToTop';
 import { AssistantWidget } from '@/components/assistant/AssistantWidget';
+import { SeasonalLayer } from '@/components/seasonal/SeasonalLayer';
 import { BRAND_IMAGE, MARKETPLACE_DESCRIPTION } from '@/lib/seo';
 
 const googleSiteVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION;
@@ -26,9 +27,14 @@ export const metadata: Metadata = {
   },
   ...(googleSiteVerification ? { verification: { google: googleSiteVerification } } : {}),
   icons: {
-    icon: '/saplaya-icon.png',
-    shortcut: '/saplaya-icon.png',
-    apple: '/saplaya-icon.png',
+    // Small sizes use a simpler drawing so the mark stays crisp in a browser tab.
+    icon: [
+      { url: '/favicon-32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/favicon-16.png', sizes: '16x16', type: 'image/png' },
+      { url: '/saplaya-logo.png', sizes: '1024x1024', type: 'image/png' },
+    ],
+    shortcut: '/favicon-32.png',
+    apple: { url: '/apple-touch-icon.png', sizes: '180x180' },
   },
 };
 
@@ -50,7 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
-        <Providers>{children}<BackToTop /><AssistantWidget /></Providers>
+        <Providers><SeasonalLayer />{children}<BackToTop /><AssistantWidget /></Providers>
       </body>
     </html>
   );

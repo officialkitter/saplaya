@@ -12,6 +12,7 @@ import { deliveryFee } from '@/lib/stats';
 import { useDB, useToast } from '@/lib/store';
 import { fetchAdmin } from '@/lib/supabase';
 import { DELIVERY_ETAS, type DeliveryEta } from '@/lib/types';
+import { builtInOccasion, tanzaniaDay, type OccasionTheme } from '@/lib/occasions';
 
 /** Packaging may add up to ten times the base price, for care and logistics (matches the server). */
 const MAX_PACKAGE_PERCENT = 1000;
@@ -98,6 +99,95 @@ function PaymentGatewayPanel() {
             </div>
           )}
         </div>
+      )}
+    </Panel>
+  );
+}
+
+type AdminOccasion = { id: string; title: string; message: string; theme: OccasionTheme; starts_on: string; ends_on: string; active: boolean };
+const OCCASION_THEMES: { value: OccasionTheme; label: string }[] = [
+  { value: 'eid', label: 'Eid or Maulid (crescent)' },
+  { value: 'celebration', label: 'Celebration (gold star)' },
+  { value: 'national', label: 'National day (flag stripe)' },
+  { value: 'christmas', label: 'Christmas (falling stars)' },
+  { value: 'new_year', label: 'New Year (confetti)' },
+];
+
+/** Days whose dates are announced each year (Eid, Easter, Maulid) or special days of our own. */
+function OccasionsPanel() {
+  const push = useToast((s) => s.push);
+  const [items, setItems] = useState<AdminOccasion[]>([]);
+  const [title, setTitle] = useState('');
+  const [message, setMessage] = useState('');
+  const [theme, setTheme] = useState<OccasionTheme>('eid');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const today = tanzaniaDay();
+  const builtIn = builtInOccasion(today);
+
+  useEffect(() => {
+    fetchAdmin<AdminOccasion[]>('/admin/occasions').then(setItems).catch(() => setItems([]));
+  }, []);
+
+  async function add() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const created = await fetchAdmin<AdminOccasion>('/admin/occasions', {
+        method: 'POST',
+        body: JSON.stringify({ title: title.trim(), message: message.trim(), theme, starts_on: from, ends_on: to || from }),
+      });
+      setItems((current) => [...current, created].sort((a, b) => a.starts_on.localeCompare(b.starts_on)));
+      setTitle(''); setMessage(''); setFrom(''); setTo('');
+      push(`${created.title} will show on the site from ${created.starts_on}.`);
+    } catch (error) {
+      push(userFacingMessage(error, 'Could not save the special day.'), 'bad');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(item: AdminOccasion) {
+    try {
+      const updated = await fetchAdmin<AdminOccasion>(`/admin/occasions/${item.id}`, { method: 'PATCH', body: JSON.stringify({ active: !item.active }) });
+      setItems((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
+    } catch (error) {
+      push(userFacingMessage(error, 'Could not update the special day.'), 'bad');
+    }
+  }
+
+  return (
+    <Panel title="Holidays and special days" subtitle="Tanzania's fixed public holidays, Christmas and the New Year show automatically. Announce days whose dates change, such as Eid, Easter or Maulid, here.">
+      <p className="rounded-2xl bg-leaf-soft p-3 text-sm text-leaf-deep">
+        {builtIn ? <>Showing today: <b>{builtIn.title}</b> until {builtIn.ends_on}.</> : 'No built-in holiday today.'}
+      </p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <Field label="Title"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Eid Mubarak" maxLength={80} /></Field>
+        <Field label="Look">
+          <select value={theme} onChange={(e) => setTheme(e.target.value as OccasionTheme)} className="h-12 w-full rounded-2xl border-2 border-line bg-white px-4 text-[16px]">
+            {OCCASION_THEMES.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </Field>
+        <div className="sm:col-span-2"><Field label="Message (optional)"><Input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Wishing you and your family peace and plenty." maxLength={160} /></Field></div>
+        <Field label="First day"><Input type="date" value={from} min={today} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field label="Last day"><Input type="date" value={to} min={from || today} onChange={(e) => setTo(e.target.value)} /></Field>
+      </div>
+      <div className="mt-4 flex justify-end">
+        <Button disabled={busy || title.trim().length < 2 || !from} onClick={() => { void add(); }}>{busy ? 'Saving…' : 'Announce day'}</Button>
+      </div>
+      {items.length > 0 && (
+        <ul className="mt-5 divide-y divide-line rounded-2xl border border-line">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center gap-3 p-3">
+              <div className="min-w-0 flex-1">
+                <p className={`truncate font-bold ${item.active ? 'text-ink' : 'text-ink-mute line-through'}`}>{item.title}</p>
+                <p className="text-sm text-ink-mute">{item.starts_on}{item.ends_on !== item.starts_on ? ` to ${item.ends_on}` : ''}</p>
+              </div>
+              <Button size="sm" variant="soft" onClick={() => { void toggle(item); }}>{item.active ? 'Hide' : 'Show'}</Button>
+            </li>
+          ))}
+        </ul>
       )}
     </Panel>
   );
@@ -299,6 +389,8 @@ function SettingsPage() {
             </div>
             <p className="mt-2 text-sm text-ink-mute">{fee === 0 ? 'The customer sees the cheerful scooter banner in their basket.' : 'The customer sees this price before they order.'}</p>
           </Panel>
+
+          <OccasionsPanel />
 
           <PaymentGatewayPanel />
         </div>

@@ -1,6 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import nodemailer from 'nodemailer';
 import PDFDocument from 'pdfkit';
+import { BRAND_LOGO_PNG } from './brand-logo.js';
+
+/** As shown on www.saplaya.org. */
+const COMPANY_LINE = 'Dodoma, Tanzania  ·  info@saplaya.org  ·  +255 752 444 010  ·  www.saplaya.org';
+const EMAIL_LOGO_URL = 'https://www.saplaya.org/email-logo.png';
+const GOLD = '#C9A227';
 
 /**
  * Receipt and invoice email for every order that has an email address.
@@ -117,9 +123,14 @@ export function receiptHtml(document: OrderDocument) {
   return `<!DOCTYPE html>
 <html><body style="margin:0;background:#f5f7f5;font-family:Arial,Helvetica,sans-serif;color:#1b1b1b">
   <div style="max-width:600px;margin:0 auto;padding:24px">
-    <div style="background:${GREEN};color:#fff;border-radius:14px 14px 0 0;padding:20px 24px">
-      <div style="font-size:22px;font-weight:bold">Saplaya</div>
-      <div style="font-size:14px;margin-top:4px">${paid ? 'Payment receipt' : 'Order receipt'} &middot; Order ${e(document.reference)}</div>
+    <div style="background:${GREEN};color:#fff;border-radius:14px 14px 0 0;padding:20px 24px;border-bottom:3px solid #FFD54F">
+      <table role="presentation" style="border-collapse:collapse"><tr>
+        <td style="padding:0 14px 0 0;vertical-align:middle"><img src="${EMAIL_LOGO_URL}" width="52" height="52" alt="Saplaya" style="display:block;border:0;border-radius:12px"></td>
+        <td style="vertical-align:middle">
+          <div style="font-family:Georgia,'Times New Roman',serif;font-size:24px;font-weight:bold;letter-spacing:0.5px">Saplaya</div>
+          <div style="font-size:13px;margin-top:3px;color:#E8F5E9">${paid ? 'Payment receipt' : 'Order receipt'} &middot; Order ${e(document.reference)}</div>
+        </td>
+      </tr></table>
     </div>
     <div style="background:#fff;border-radius:0 0 14px 14px;padding:24px">
       <p style="margin:0 0 12px">Hello ${e(document.customer.name)},</p>
@@ -135,6 +146,7 @@ export function receiptHtml(document: OrderDocument) {
       ${document.address ? `<p style="margin:6px 0 0;font-size:14px"><strong>Address:</strong> ${e(document.address)}</p>` : ''}
       ${document.note ? `<p style="margin:6px 0 0;font-size:14px"><strong>Note for the rider:</strong> ${e(document.note)}</p>` : ''}
     </div>
+    <p style="margin:14px 0 0;text-align:center;font-size:12px;color:#6b6b6b">${e(COMPANY_LINE)}</p>
   </div>
 </body></html>`;
 }
@@ -153,12 +165,32 @@ export function invoicePdf(document: OrderDocument): Promise<Buffer> {
     const width = right - left;
     const paid = document.payment.kind === 'paid';
 
-    pdf.rect(0, 0, pdf.page.width, 90).fill(GREEN);
-    pdf.fillColor('#FFFFFF').font('Helvetica-Bold').fontSize(24).text('Saplaya', left, 30);
-    pdf.fontSize(18).text('INVOICE', left, 34, { width, align: 'right' });
+    // Letterhead: the mark, the name in a classic serif, company details, and a gold rule.
+    pdf.image(BRAND_LOGO_PNG, left, 36, { width: 54, height: 54 });
+    pdf.fillColor(GREEN).font('Times-Bold').fontSize(26).text('Saplaya', left + 66, 40, { lineBreak: false });
+    pdf.fillColor('#5F6B5F').font('Helvetica').fontSize(8.5).text('Dodoma, Tanzania', left + 67, 72, { lineBreak: false });
+    pdf.fillColor(GREEN).font('Times-Bold').fontSize(22).text('INVOICE', left, 42, { width, align: 'right', characterSpacing: 2 });
+    pdf.moveTo(left, 102).lineTo(right, 102).lineWidth(1.5).strokeColor(GOLD).stroke();
+    pdf.moveTo(left, 105).lineTo(right, 105).lineWidth(0.5).strokeColor(GOLD).stroke();
+    pdf.lineWidth(1);
+    // Footer on every page.
+    const footer = () => {
+      const bottom = pdf.page.height - 40;
+      const keepY = pdf.y;
+      const keepMargin = pdf.page.margins.bottom;
+      pdf.page.margins.bottom = 0;
+      pdf.moveTo(left, bottom - 10).lineTo(right, bottom - 10).lineWidth(0.5).strokeColor(GOLD).stroke();
+      pdf.lineWidth(1);
+      pdf.fillColor('#6B6B6B').font('Helvetica').fontSize(8).text(COMPANY_LINE, left, bottom - 2, { width, align: 'center', lineBreak: false });
+      pdf.page.margins.bottom = keepMargin;
+      pdf.y = keepY;
+      pdf.fillColor('#1B1B1B').font('Helvetica').fontSize(10);
+    };
+    footer();
+    pdf.on('pageAdded', footer);
 
     pdf.fillColor('#1B1B1B').font('Helvetica').fontSize(10);
-    let y = 115;
+    let y = 122;
     pdf.font('Helvetica-Bold').text('Invoice number', left, y).font('Helvetica').text(document.invoiceNumber, left + 110, y);
     pdf.font('Helvetica-Bold').text('Order', left, y + 15).font('Helvetica').text(document.reference, left + 110, y + 15);
     pdf.font('Helvetica-Bold').text('Date', left, y + 30).font('Helvetica').text(formatDate(document.createdAt), left + 110, y + 30);

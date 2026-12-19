@@ -26,16 +26,22 @@ const LOOK: Record<HighlightSectionId | 'combos', Look> = {
   budget: { icon: PiggyBank, bg: 'bg-sun-soft', ink: 'text-ink', chip: 'bg-leaf text-white' },
 };
 
-const HERO_MS = 6000;
+const HERO_MS = 6500;
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+/**
+ * The page's front cover, set like a market almanac: a numbered chapter, a serif headline,
+ * the product in an arched market-window frame and a chapter bar to move between sections.
+ */
 function Hero({ data }: { data: HighlightsData }) {
+  const market = useGlobalMarket();
   const slides = useMemo(() => {
     const fromSections = data.sections.filter((section) => section.items.length).map((section) => ({
       id: section.id as HighlightSectionId | 'combos', title: section.title, subtitle: section.subtitle,
-      photos: section.items.filter((item) => item.image_url).slice(0, 3),
+      photos: section.items.filter((item) => item.image_url).slice(0, 2),
     }));
     if (data.combos.length) {
-      const photos = data.combos.flatMap((combo) => combo.lines.map((line) => line.product)).filter((item) => item.image_url).slice(0, 3);
+      const photos = data.combos.flatMap((combo) => combo.lines.map((line) => line.product)).filter((item) => item.image_url).slice(0, 2);
       fromSections.splice(Math.min(2, fromSections.length), 0, { id: 'combos', title: 'Combos', subtitle: 'Ready baskets for a meal or a week', photos });
     }
     return fromSections;
@@ -43,10 +49,12 @@ function Hero({ data }: { data: HighlightsData }) {
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reduced, setReduced] = useState(false);
+  const [month, setMonth] = useState('');
 
   useEffect(() => {
     const query = window.matchMedia('(prefers-reduced-motion: reduce)');
     setReduced(query.matches);
+    setMonth(MONTHS[new Date().getMonth()]);
   }, []);
   useEffect(() => {
     if (paused || reduced || slides.length < 2) return;
@@ -55,6 +63,7 @@ function Hero({ data }: { data: HighlightsData }) {
   }, [active, paused, reduced, slides.length]);
 
   if (!slides.length) return null;
+  const number = (index: number) => String(index + 1).padStart(2, '0');
   return (
     <section
       aria-roledescription="carousel"
@@ -63,57 +72,76 @@ function Hero({ data }: { data: HighlightsData }) {
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
-      className={cn(styles.hero, 'overflow-hidden rounded-[28px] shadow-[0_24px_60px_-30px_rgba(27,94,32,0.55)]')}
+      className={cn(styles.hero, styles.almanac, 'overflow-hidden rounded-[28px] text-white shadow-[0_30px_70px_-34px_rgba(15,61,20,0.9)]')}
     >
-      <div className="relative h-[300px] sm:h-[340px]">
+      <div className="relative h-[360px] sm:h-[380px]">
         {slides.map((slide, index) => {
-          const look = LOOK[slide.id];
-          const Icon = look.icon;
+          const Icon = LOOK[slide.id].icon;
+          const [main, second] = slide.photos;
           return (
-            <div key={slide.id} data-active={index === active} aria-hidden={index !== active} className={cn(styles.heroSlide, look.bg, look.ink, 'grid grid-cols-1 items-center gap-4 p-6 sm:grid-cols-[1.1fr_1fr] sm:p-10', slide.id === 'trending' && 'border border-line')}>
-              <div className={cn(styles.heroText, 'relative z-10 max-w-md')}>
-                <span className={cn('inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold uppercase tracking-[0.16em]', look.chip)}>
-                  <Icon size={14} aria-hidden /> {slide.title}
-                </span>
-                <h2 className="mt-3 font-display text-3xl font-extrabold leading-tight sm:text-4xl">{slide.subtitle}</h2>
-                <a href={`#${slide.id}`} tabIndex={index === active ? 0 : -1} className={cn(styles.shine, 'mt-5 inline-flex min-h-11 items-center gap-2 rounded-full px-5 text-sm font-extrabold shadow-md transition hover:gap-3', look.chip)}>
+            <div key={slide.id} data-active={index === active} aria-hidden={index !== active} className={cn(styles.heroSlide, 'grid grid-cols-1 items-center gap-6 px-6 pb-6 pt-7 sm:grid-cols-[1.15fr_1fr] sm:px-10 sm:py-9')}>
+              <div className={cn(styles.heroText, 'relative z-10 max-w-lg')}>
+                <p className="flex items-center gap-3 text-[11px] font-bold uppercase tracking-[0.28em] text-[#FFD54F]">
+                  <span>Saplaya Highlights{month ? ` · ${month}` : ''}</span>
+                  <span aria-hidden className="hidden h-px w-10 bg-[#FFD54F]/60 sm:block" />
+                </p>
+                <p className="mt-4 flex items-baseline gap-3">
+                  <span className="font-serif text-5xl leading-none text-white/25 sm:text-6xl" aria-hidden>{number(index)}</span>
+                  <span className="inline-flex items-center gap-1.5 font-serif text-lg italic text-[#FFE082]"><Icon size={16} aria-hidden /> {slide.title}</span>
+                </p>
+                <h2 className="mt-2 font-serif text-[28px] leading-[1.12] sm:text-[40px]">{slide.subtitle}</h2>
+                <a href={`#${slide.id}`} tabIndex={index === active ? 0 : -1} className={cn(styles.shine, 'mt-6 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#FFD54F] px-5 text-sm font-extrabold text-[#15261A] shadow-md transition hover:gap-3')}>
                   Shop {slide.title.toLowerCase()} <ArrowRight size={16} aria-hidden />
                 </a>
               </div>
-              <div className="absolute inset-y-0 right-0 hidden w-1/2 items-center justify-center gap-3 pr-8 sm:flex" aria-hidden>
-                {slide.photos.map((photo, photoIndex) => (
-                  <div key={photo.id} className={cn(styles.heroPhoto, 'relative overflow-hidden rounded-3xl bg-white shadow-xl ring-4 ring-white/70', photoIndex === 1 ? 'h-48 w-40 -translate-y-4' : 'h-40 w-32')}>
-                    <SmartImage src={photo.image_url ?? undefined} alt="" label={photo.name} className="absolute inset-0" frame={photo.image_frame} frameMode={photo.image_fit === 'fill' ? 'cover' : 'contain'} imgClassName={photo.image_fit === 'fill' ? '!object-cover' : 'object-contain p-2'} sizes="160px" />
+              {main && (
+                <div className="relative hidden h-full items-center justify-center sm:flex" aria-hidden>
+                  <div className={cn(styles.heroPhoto, styles.arch, 'relative h-[290px] w-[220px] overflow-hidden bg-[#FBF8EF]')}>
+                    <SmartImage src={main.image_url ?? undefined} alt="" label={main.name} className="absolute inset-0" frame={main.image_frame} frameMode={main.image_fit === 'fill' ? 'cover' : 'contain'} imgClassName={main.image_fit === 'fill' ? '!object-cover' : 'object-contain p-4'} sizes="240px" />
                   </div>
-                ))}
-              </div>
+                  {second && (
+                    <div className={cn(styles.heroPhoto, 'absolute bottom-6 left-[8%] h-24 w-24 overflow-hidden rounded-full bg-white ring-4 ring-[#FFD54F]')}>
+                      <SmartImage src={second.image_url ?? undefined} alt="" label={second.name} className="absolute inset-0" frame={second.image_frame} frameMode={second.image_fit === 'fill' ? 'cover' : 'contain'} imgClassName={second.image_fit === 'fill' ? '!object-cover' : 'object-contain p-2'} sizes="96px" />
+                    </div>
+                  )}
+                  <div className={cn(styles.heroPhoto, styles.tag, 'absolute right-[6%] top-8 rounded-2xl bg-white px-3.5 py-2 text-[#15261A] shadow-lg')}>
+                    <p className="max-w-[9rem] truncate text-[11px] font-bold uppercase tracking-wider text-[#5F6B5F]">{main.name}</p>
+                    <p className="font-serif text-lg font-bold leading-tight">from {market.formatPrice(main.retail_price)}</p>
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}
       </div>
-      <div className="flex items-center justify-center gap-2 bg-white px-4 py-3">
+      <nav aria-label="Highlights chapters" className="relative z-10 flex gap-1 overflow-x-auto border-t border-white/10 bg-black/15 px-3 py-2 [scrollbar-width:none] sm:px-6">
         {slides.map((slide, index) => (
           <button key={slide.id} type="button" onClick={() => setActive(index)} aria-label={`Show ${slide.title}`} aria-current={index === active}
-            className={cn('relative h-2 overflow-hidden rounded-full bg-line transition-all', index === active ? 'w-12' : 'w-4 hover:bg-sun')}>
-            {index === active && <span key={active} data-running="true" data-paused={paused} className={cn(styles.dotFill, 'absolute inset-0 rounded-full bg-leaf')} style={{ ['--duration' as string]: `${HERO_MS}ms` }} />}
+            className={cn('group relative min-h-11 shrink-0 rounded-xl px-3 pb-2 pt-1.5 text-left transition', index === active ? 'text-white' : 'text-white/55 hover:text-white/85')}>
+            <span className="flex items-baseline gap-2 whitespace-nowrap">
+              <span className="font-serif text-xs text-[#FFD54F]">{number(index)}</span>
+              <span className="text-sm font-bold">{slide.title}</span>
+            </span>
+            <span className="absolute inset-x-3 bottom-1 h-0.5 overflow-hidden rounded-full bg-white/15">
+              {index === active && <span key={active} data-running="true" data-paused={paused} className={cn(styles.dotFill, 'absolute inset-0 rounded-full bg-[#FFD54F]')} style={{ ['--duration' as string]: `${HERO_MS}ms` }} />}
+            </span>
           </button>
         ))}
-      </div>
+      </nav>
     </section>
   );
 }
 
 function SectionHeading({ id, title, subtitle, action }: { id: HighlightSectionId | 'combos'; title: string; subtitle: string; action?: React.ReactNode }) {
-  const look = LOOK[id];
-  const Icon = look.icon;
+  const Icon = LOOK[id].icon;
   return (
-    <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-      <div className="flex items-center gap-3">
-        <span className={cn('grid h-11 w-11 place-items-center rounded-2xl', id === 'special' || id === 'budget' ? 'bg-sun text-ink' : 'bg-leaf text-white')}><Icon size={20} aria-hidden /></span>
-        <div>
-          <h2 className="font-display text-2xl font-extrabold text-ink">{title}</h2>
-          {subtitle && <p className="text-sm text-ink-soft">{subtitle}</p>}
-        </div>
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.24em] text-leaf">
+          <Icon size={14} aria-hidden /> {title}
+          <span aria-hidden className="h-px w-8 bg-[#C9A227]/70" />
+        </p>
+        <h2 className="mt-1 font-serif text-[26px] leading-tight text-ink">{subtitle || title}</h2>
       </div>
       {action}
     </div>

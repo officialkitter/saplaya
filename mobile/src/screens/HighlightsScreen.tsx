@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Dimensions, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Dimensions, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -216,21 +216,32 @@ export default function HighlightsScreen({ navigation }: any) {
         <Text style={styles.pageTitle}>Highlights</Text>
         {hero.length > 0 && (
           <AutoRow data={hero} keyOf={(slide) => slide.id} width={HERO_W} interval={5500} render={(slide) => {
-            const look = HERO_LOOK[slide.id];
+            // The almanac cover, as on the website: a numbered chapter, a serif headline and an arched photo.
+            const number = String(hero.findIndex((item) => item.id === slide.id) + 1).padStart(2, '0');
+            const main = slide.photos[0];
             return (
-              <LinearGradient colors={look.bg} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-                <View style={[styles.heroChip, { backgroundColor: look.chip }]}>
-                  <Ionicons name={ICONS[slide.id]} size={13} color={look.chipInk} />
-                  <Text style={[styles.heroChipText, { color: look.chipInk }]}>{slide.title.toUpperCase()}</Text>
+              <LinearGradient colors={['#1F6B24', '#0E3312']} start={{ x: 0.9, y: 0 }} end={{ x: 0.1, y: 1 }} style={styles.hero}>
+                <View pointerEvents="none" style={styles.heroRings}>
+                  {[70, 120, 170, 220].map((size) => <View key={size} style={[styles.heroRing, { width: size * 2, height: size * 2, borderRadius: size }]} />)}
                 </View>
-                <Text style={[styles.heroTitle, { color: look.ink }]}>{slide.subtitle}</Text>
-                <View style={styles.heroPhotos}>
-                  {slide.photos.map((photo, index) => (
-                    <View key={photo.id} style={[styles.heroPhoto, index === 1 && { transform: [{ translateY: -10 }] }]}>
-                      <ProductImage uri={photo.image_url} name={photo.name} style={StyleSheet.absoluteFill} />
-                    </View>
-                  ))}
+                <Text style={styles.heroKicker}>SAPLAYA HIGHLIGHTS</Text>
+                <View style={styles.heroChapter}>
+                  <Text style={styles.heroNumber}>{number}</Text>
+                  <Ionicons name={ICONS[slide.id]} size={13} color="#FFE082" />
+                  <Text style={styles.heroSection}>{slide.title}</Text>
                 </View>
+                <Text numberOfLines={3} style={styles.heroTitle}>{slide.subtitle}</Text>
+                {main && (
+                  <View style={styles.heroArch}>
+                    <ProductImage uri={main.image_url} name={main.name} style={StyleSheet.absoluteFill} />
+                  </View>
+                )}
+                {main && (
+                  <View style={styles.heroTag}>
+                    <Text numberOfLines={1} style={styles.heroTagName}>{main.name}</Text>
+                    <Text style={styles.heroTagPrice}>from {formatPrice(main.retail_price)}</Text>
+                  </View>
+                )}
               </LinearGradient>
             );
           }} />
@@ -309,12 +320,18 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   pageTitle: { fontSize: 28, fontWeight: '900', color: colors.ink, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
-  hero: { height: 190, borderRadius: 26, padding: 18, overflow: 'hidden' },
-  heroChip: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
-  heroChipText: { fontSize: 11, fontWeight: '900', letterSpacing: 1.4 },
-  heroTitle: { marginTop: 10, fontSize: 21, fontWeight: '900', maxWidth: '62%' },
-  heroPhotos: { position: 'absolute', right: 12, bottom: 16, flexDirection: 'row', gap: 6 },
-  heroPhoto: { width: 62, height: 72, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.white, borderWidth: 3, borderColor: 'rgba(255,255,255,0.8)' },
+  hero: { height: 210, borderRadius: 26, padding: 18, overflow: 'hidden' },
+  heroRings: { position: 'absolute', right: -60, top: -40, width: 440, height: 440, alignItems: 'center', justifyContent: 'center' },
+  heroRing: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,213,79,0.10)' },
+  heroKicker: { fontSize: 10, fontWeight: '800', letterSpacing: 2.4, color: '#FFD54F' },
+  heroChapter: { marginTop: 8, flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  heroNumber: { fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontSize: 34, lineHeight: 36, color: 'rgba(255,255,255,0.28)' },
+  heroSection: { fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontStyle: 'italic', fontSize: 15, color: '#FFE082' },
+  heroTitle: { marginTop: 4, maxWidth: '58%', fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontSize: 20, lineHeight: 25, color: colors.white },
+  heroArch: { position: 'absolute', right: 18, bottom: 16, width: 104, height: 140, borderTopLeftRadius: 52, borderTopRightRadius: 52, borderBottomLeftRadius: 14, borderBottomRightRadius: 14, overflow: 'hidden', backgroundColor: '#FBF8EF', borderWidth: 3, borderColor: '#FFD54F' },
+  heroTag: { position: 'absolute', right: 96, bottom: 22, maxWidth: 130, borderRadius: 12, backgroundColor: colors.white, paddingHorizontal: 9, paddingVertical: 5, transform: [{ rotate: '-3deg' }] },
+  heroTagName: { fontSize: 9, fontWeight: '800', letterSpacing: 0.6, color: colors.muted },
+  heroTagPrice: { fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontSize: 13, fontWeight: '700', color: colors.ink },
   block: { marginTop: 26 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, marginBottom: 10 },
   headingIcon: { width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },

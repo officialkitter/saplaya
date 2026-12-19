@@ -1,10 +1,11 @@
 import {
   Apple, Bean, Candy, Carrot, Coffee, CookingPot, Croissant, Droplet, Drumstick, Egg, Fish, Flame,
-  Leaf, LeafyGreen, LayoutGrid, Milk, Nut, Salad, Shrub, ShoppingBasket, Sprout, Wheat, type LucideIcon,
+  Leaf, LeafyGreen, LayoutGrid, Milk, Nut, Salad, Shrub, ShoppingBasket, Sprout, Sun, Wheat, type LucideIcon,
 } from 'lucide-react';
 
 /** Keyword (checked in order) to icon, so new categories still get a fitting picture. */
 const RULES: [RegExp, LucideIcon][] = [
+  [/dried|dry/, Sun],
   [/cooking|essential|pantry/, CookingPot],
   [/flour|bak/, Croissant],
   [/grain|cereal|rice|maize/, Wheat],

@@ -495,3 +495,17 @@ Plain, professional pages for 400, 401, 402, 403, 404, 408, 429, 500, 502, 503 a
 - The API picks the delivery band from the distance rounded to two decimals, as stored, so the database check agrees at band edges. When the database refuses an order, the shopper now sees the reason instead of "Could not place your order".
 - Shoppers can choose Retail, Wholesale or Mixed on the website and in the app. Mixed shows retail and wholesale prices together; checkout and the app basket label a basket "Mixed" with a chip for each tier in it. Saved plans store Mixed as Retail.
 - The app now has Saplaya photos (up to 3 per message; Standard 5 a day) and the same settings as the website (Plan, Voice, Personal, Privacy). It needs a new app build.
+
+## Holidays, logo and new catalog options (19 Dec 2026)
+
+- **Holidays:** Christmas (1 to 26 Dec), the New Year and Tanzania's fixed public holidays show automatically
+  (greeting ribbon; falling gold stars at Christmas; confetti once at the New Year). Days with changing dates
+  (Eid, Easter, Maulid) are announced in Admin > Settings > Holidays and special days (table `site_occasions`,
+  hide instead of delete). Effects never show on staff pages or for people who ask for less motion.
+- **Logo:** master drawings in `web/public/saplaya-mark.svg`; favicons `favicon-16/32.png`, `apple-touch-icon.png`,
+  site logo `saplaya-logo.png`; app icon `mobile/assets/icon.png`, Android `adaptive-icon.png` on #246F2A.
+  Invoices and receipts carry the mark (`backend/src/brand-logo.ts`, `web/public/email-logo.png`).
+- **Catalog proposals:** 27 options (Sembe/Dona by maker, rice by origin, sugar by mill, cooking oils, beans,
+  and dried foods including a new Dried sardines / Dagaa family) were added as "Needs approval" with recommended
+  prices; they show in the shop only after approval and once a farm adds stock. Matching open-licence photos
+  wait in Photo review.
