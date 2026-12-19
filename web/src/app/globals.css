@@ -103,5 +103,9 @@ summary,
 }
 
 /* Space for the holiday greeting ribbon, reserved before first paint so the page never jumps. */
-html[data-ribbon] .seasonal-slot { min-height: 3rem; }
-html[data-ribbon='national'] .seasonal-slot { min-height: 3.25rem; }
+html[data-ribbon] .seasonal-slot { min-height: 4.25rem; }
+html[data-ribbon='national'] .seasonal-slot { min-height: 4.5rem; }
+@media (min-width: 640px) {
+  html[data-ribbon] .seasonal-slot { min-height: 3rem; }
+  html[data-ribbon='national'] .seasonal-slot { min-height: 3.25rem; }
+}

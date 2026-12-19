@@ -1,0 +1,57 @@
+{
+  "expo": {
+    "name": "Saplaya e-Office",
+    "slug": "saplaya-eoffice",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FAF8F1",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.saplaya.eoffice",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F9FBF7"
+      },
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.INTERNET"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.saplaya.eoffice",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "The e-Office uses your location to open the mall nearest to you."
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#FAF8F1"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "43fc0de7-442a-4879-b89e-2b50c4df3e08"
+      }
+    },
+    "owner": "officialkitter"
+  }
+}

@@ -11,6 +11,7 @@ import { useDeliveryPlace } from '../lib/location';
 import { ModeBackdrop, ModeToggle } from '../components/ModeToggle';
 import AssistantLauncher from '../components/AssistantLauncher';
 import PromoSlider from '../components/PromoSlider';
+import HolidayGreeting from '../components/HolidayGreeting';
 import ProductCard from '../components/ProductCard';
 import ProductImage from '../components/ProductImage';
 import { useStore } from '../store/StoreContext';
@@ -250,6 +251,7 @@ export default function HomeScreen({ navigation }: any) {
             ? <Text style={styles.marketNote}>{currency} prices · rate dated {ratesUpdatedAt}. Review the supported payment currency at checkout.</Text>
             : null}
 
+      <HolidayGreeting />
       <PromoSlider promos={promos} />
       {promoError && <Text style={styles.marketNote}>Promotions could not be refreshed. Pull down to try again.</Text>}
 

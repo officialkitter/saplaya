@@ -10,21 +10,74 @@ import { API_URL } from './supabase';
 export type OccasionTheme = 'christmas' | 'new_year' | 'national' | 'eid' | 'celebration';
 export type Occasion = { id: string; title: string; message: string; theme: OccasionTheme; starts_on: string; ends_on: string };
 
-type Fixed = { id: string; title: string; message: string; theme: OccasionTheme; from: [number, number]; to: [number, number]; rank: number };
+type Fixed = { id: string; title: string; lines: string[]; theme: OccasionTheme; from: [number, number]; to: [number, number]; rank: number };
 
-/** Month and day (1-based). A higher rank wins when two overlap: a holiday beats a season. */
+/**
+ * Month and day (1-based). A higher rank wins when two overlap: a holiday beats a season.
+ * Every day greets people warmly: a welcoming title and a few lines that take turns, one per day.
+ */
 const FIXED: Fixed[] = [
-  { id: 'new-year', title: 'Happy New Year', message: 'Wishing you a healthy and plentiful year ahead.', theme: 'new_year', from: [12, 31], to: [1, 2], rank: 3 },
-  { id: 'zanzibar-revolution', title: 'Zanzibar Revolution Day', message: 'Celebrating Zanzibar Revolution Day with you.', theme: 'national', from: [1, 12], to: [1, 12], rank: 2 },
-  { id: 'karume', title: 'Karume Day', message: 'Remembering Sheikh Abeid Amani Karume.', theme: 'national', from: [4, 7], to: [4, 7], rank: 2 },
-  { id: 'union', title: 'Union Day', message: 'Happy Union Day, Tanzania.', theme: 'national', from: [4, 26], to: [4, 26], rank: 2 },
-  { id: 'labour', title: 'Workers’ Day', message: 'Thank you to everyone who grows, packs and delivers our food.', theme: 'celebration', from: [5, 1], to: [5, 1], rank: 2 },
-  { id: 'saba-saba', title: 'Saba Saba', message: 'Happy Saba Saba.', theme: 'national', from: [7, 7], to: [7, 7], rank: 2 },
-  { id: 'nane-nane', title: 'Nane Nane, Farmers’ Day', message: 'Celebrating the farmers who feed Tanzania.', theme: 'national', from: [8, 1], to: [8, 8], rank: 2 },
-  { id: 'nyerere', title: 'Nyerere Day', message: 'Remembering Mwalimu Julius Nyerere.', theme: 'national', from: [10, 14], to: [10, 14], rank: 2 },
-  { id: 'independence', title: 'Independence Day', message: 'Happy Independence Day, Tanzania.', theme: 'national', from: [12, 9], to: [12, 9], rank: 2 },
-  { id: 'christmas', title: 'Merry Christmas', message: 'Season’s greetings from all of us at Saplaya. Fresh food for your festive table.', theme: 'christmas', from: [12, 1], to: [12, 26], rank: 1 },
+  { id: 'new-year', title: 'A warm welcome to {year}', theme: 'new_year', from: [12, 31], to: [1, 2], rank: 3, lines: [
+    'May the year ahead bring good health, peace and a full table to your home.',
+    'Thank you for a wonderful year together. Here is to an even better one.',
+    'New year, fresh start, fresh food. We are so glad you are here.',
+  ] },
+  { id: 'zanzibar-revolution', title: 'A proud Zanzibar Revolution Day', theme: 'national', from: [1, 12], to: [1, 12], rank: 2, lines: [
+    'Celebrating Zanzibar and everyone who calls the islands home.',
+    'Wishing you a proud and peaceful Revolution Day.',
+  ] },
+  { id: 'karume', title: 'Honouring Karume Day together', theme: 'national', from: [4, 7], to: [4, 7], rank: 2, lines: [
+    'Remembering Sheikh Abeid Amani Karume with gratitude.',
+    'A day to remember, give thanks and be together.',
+  ] },
+  { id: 'union', title: 'Happy Union Day, one Tanzania', theme: 'national', from: [4, 26], to: [4, 26], rank: 2, lines: [
+    'Two shores, one family. Wishing you a joyful Union Day.',
+    'Celebrating the bond that makes us one nation.',
+  ] },
+  { id: 'labour', title: 'Thank you, hands that feed us', theme: 'celebration', from: [5, 1], to: [5, 1], rank: 2, lines: [
+    'To everyone who grows, packs and delivers our food: today is yours.',
+    'Every fresh basket starts with someone’s hard work. Happy Workers’ Day.',
+  ] },
+  { id: 'saba-saba', title: 'Welcome to Saba Saba', theme: 'national', from: [7, 7], to: [7, 7], rank: 2, lines: [
+    'Celebrating Tanzanian trade, makers and the markets that bring us together.',
+    'Wishing you a bright and busy Saba Saba.',
+  ] },
+  { id: 'nane-nane', title: 'Happy Nane Nane, dear farmers', theme: 'national', from: [8, 1], to: [8, 8], rank: 2, lines: [
+    'Every meal begins on a farm. Thank you to the farmers who feed Tanzania.',
+    'A week to celebrate the land, the harvest and the hands behind it.',
+    'From their fields to your table: thank you, farmers.',
+  ] },
+  { id: 'nyerere', title: 'Remembering Julius Nyerere', theme: 'national', from: [10, 14], to: [10, 14], rank: 2, lines: [
+    'Remembering the Father of the Nation with gratitude and pride.',
+    'A day to honour unity, peace and the spirit of togetherness.',
+  ] },
+  { id: 'independence', title: 'Happy Independence Day, Tanzania', theme: 'national', from: [12, 9], to: [12, 9], rank: 2, lines: [
+    'Celebrating Tanzania’s freedom and everyone who makes it home.',
+    'Wishing you a proud and joyful Independence Day.',
+  ] },
+  { id: 'christmas', title: 'Welcome home for Christmas', theme: 'christmas', from: [12, 1], to: [12, 26], rank: 1, lines: [
+    'May your home be warm, your table full and your heart at peace this Christmas.',
+    'Christmas is better shared. Gather your loved ones, and we will bring the food.',
+    'From our farms to your family: joy, peace and plenty this festive season.',
+    'Wishing you a season of love, laughter and good food around the table.',
+  ] },
 ];
+
+/** Warm lines for days staff announce without a message of their own. */
+const THEME_LINES: Record<OccasionTheme, string[]> = {
+  christmas: FIXED[FIXED.length - 1].lines,
+  new_year: FIXED[0].lines,
+  national: ['Celebrating this proud day with you and your family.'],
+  eid: ['Eid Mubarak. May your home be filled with peace, blessings and a full table.', 'Wishing you and your loved ones a joyful and blessed Eid.'],
+  celebration: ['Thank you for celebrating with us. You are always welcome at Saplaya.'],
+};
+
+/** One line per day, taking turns, so the greeting feels fresh each visit. */
+function lineFor(lines: string[], day: string) {
+  if (!lines.length) return '';
+  const index = Math.floor(Date.parse(`${day}T00:00:00Z`) / 86_400_000);
+  return lines[(Number.isFinite(index) ? index : 0) % lines.length];
+}
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -51,8 +104,8 @@ export function builtInOccasion(day: string): Occasion | null {
   const newYear = month === 12 ? year + 1 : year;
   return {
     id: `${best.id}-${startYear}`,
-    title: best.theme === 'new_year' ? `Happy New Year ${newYear}` : best.title,
-    message: best.message,
+    title: best.title.replace('{year}', String(newYear)),
+    message: lineFor(best.lines, day),
     theme: best.theme,
     starts_on: `${startYear}-${pad(best.from[0])}-${pad(best.from[1])}`,
     ends_on: `${endYear}-${pad(best.to[0])}-${pad(best.to[1])}`,
@@ -70,7 +123,7 @@ export function currentOccasion(day: string, announced: unknown): Occasion | nul
     if (typeof value.id === 'string' && typeof value.title === 'string' && THEMES.includes(value.theme as OccasionTheme)
       && typeof value.starts_on === 'string' && typeof value.ends_on === 'string'
       && value.starts_on <= day && value.ends_on >= day) {
-      return { id: value.id, title: value.title, message: typeof value.message === 'string' ? value.message : '', theme: value.theme as OccasionTheme, starts_on: value.starts_on, ends_on: value.ends_on };
+      return { id: value.id, title: value.title, message: typeof value.message === 'string' && value.message.trim() ? value.message : lineFor(THEME_LINES[value.theme as OccasionTheme], day), theme: value.theme as OccasionTheme, starts_on: value.starts_on, ends_on: value.ends_on };
     }
   }
   return builtInOccasion(day);

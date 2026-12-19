@@ -96,11 +96,11 @@ export function SeasonalLayer() {
       <div className="seasonal-slot">
       {!hidden && (
         <div role="note" aria-label={occasion.title} className={styles.ribbon} style={{ background: look.bar, color: look.ink }}>
-          <div className="mx-auto flex h-12 max-w-7xl items-center gap-3 px-4 text-sm sm:px-6">
+          <div className="mx-auto flex h-[4.25rem] max-w-7xl items-center gap-3 px-4 text-sm sm:h-12 sm:px-6">
             <Icon size={18} aria-hidden className={`${styles.twinkle} shrink-0 text-[#FFD54F]`} />
-            <p className="min-w-0 flex-1 truncate">
-              <span className="font-serif text-[15px] font-bold">{occasion.title}</span>
-              {occasion.message && <span className="hidden text-white/85 sm:inline">{'  ·  '}{occasion.message}</span>}
+            <p className="flex min-w-0 flex-1 flex-col leading-tight sm:block sm:truncate">
+              <span className="truncate font-serif text-[15px] font-bold">{occasion.title}</span>
+              {occasion.message && <span className="mt-0.5 line-clamp-2 text-[12.5px] text-white/85 sm:mt-0 sm:inline sm:text-sm"><span className="hidden sm:inline">{'  ·  '}</span>{occasion.message}</span>}
             </p>
             <button type="button" onClick={close} aria-label="Close greeting" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-white/80 hover:bg-white/10 hover:text-white">
               <X size={16} aria-hidden />

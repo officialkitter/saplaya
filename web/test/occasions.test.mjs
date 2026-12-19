@@ -10,12 +10,12 @@ test('Christmas season runs through 26 December', () => {
 });
 
 test('a holiday inside the season wins over the season', () => {
-  assert.equal(builtInOccasion('2026-12-09')?.title, 'Independence Day');
+  assert.equal(builtInOccasion('2026-12-09')?.title, 'Happy Independence Day, Tanzania');
 });
 
 test('the New Year spans the year end and names the new year', () => {
-  assert.equal(builtInOccasion('2026-12-31')?.title, 'Happy New Year 2027');
-  assert.equal(builtInOccasion('2027-01-02')?.title, 'Happy New Year 2027');
+  assert.equal(builtInOccasion('2026-12-31')?.title, 'A warm welcome to 2027');
+  assert.equal(builtInOccasion('2027-01-02')?.title, 'A warm welcome to 2027');
   assert.equal(builtInOccasion('2027-01-02')?.starts_on, '2026-12-31');
 });
 
@@ -29,4 +29,21 @@ test('a day staff announced comes first, and bad data is ignored', () => {
   assert.equal(currentOccasion('2027-03-10', [eid])?.title, 'Eid Mubarak');
   assert.equal(currentOccasion('2027-03-12', [eid]), null);
   assert.equal(currentOccasion('2026-12-19', [{ theme: 'nope' }, null])?.theme, 'christmas');
+});
+
+test('every holiday greets warmly, and the line takes turns by day', () => {
+  const first = builtInOccasion('2026-12-19');
+  assert.equal(first?.title, 'Welcome home for Christmas');
+  assert.ok(first && first.message.length > 20 && !/merry christmas/i.test(first.title));
+  const lines = new Set(['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'].map((day) => builtInOccasion(day)?.message));
+  assert.equal(lines.size, 4);
+  for (const day of ['2027-01-01', '2027-01-12', '2027-04-07', '2027-04-26', '2027-05-01', '2027-07-07', '2027-08-08', '2027-10-14', '2027-12-09']) {
+    assert.ok((builtInOccasion(day)?.message ?? '').length > 20, day);
+  }
+});
+
+test('a day staff announce without a message still gets a warm line', () => {
+  const eid = { id: 'e', title: 'Eid Mubarak', message: '', theme: 'eid', starts_on: '2027-03-09', ends_on: '2027-03-11' };
+  assert.match(currentOccasion('2027-03-10', [eid])?.message ?? '', /Eid/);
+  assert.equal(currentOccasion('2027-03-10', [{ ...eid, message: 'Our own words.' }])?.message, 'Our own words.');
 });
