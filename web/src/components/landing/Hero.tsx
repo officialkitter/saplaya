@@ -40,7 +40,7 @@ export function Hero({ initialData, initialError = false }: { initialData?: Stor
               className="group inline-flex min-h-[60px] items-center gap-3 rounded-full py-2 pl-7 pr-2 text-lg font-extrabold shadow-[0_14px_30px_-12px_rgba(27,94,32,0.65)] transition hover:-translate-y-0.5"
               style={{ backgroundColor: theme.button, color: theme.buttonText }}
             >
-              Shop the market
+              Explore the market
               <span className="grid h-11 w-11 place-items-center rounded-full bg-white/20 transition group-hover:translate-x-0.5 group-hover:bg-white/30">
                 <ArrowRight size={21} aria-hidden />
               </span>
