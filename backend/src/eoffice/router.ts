@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { City, State } from 'country-state-city';
 import { z } from 'zod';
 import { tanzaniaDay } from '../occasions.js';
+import { addDays, weekSummary, type WeekLine, type WeekQuote } from './week.js';
 import { englishMessage, languageCode } from './message.js';
 import { buildDraft, IntakeError, MIN_LINE_TZS, type CatalogEntry } from './intake.js';
 import type { RunnerLine } from './logic.js';
@@ -332,6 +333,46 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
       due: dueToday.slice(0, 8),
       activity: activity.data ?? [],
     });
+  }));
+
+  // ---------- Weekly summary: seven days of orders from every channel, against the week before ----------
+  router.get('/eoffice/week', ...route(null, async ({ req, res, m, hubs }) => {
+    const query = z.object({ hub_id: uuid, end: day.optional() }).parse(req.query);
+    const hub = hubFrom(hubs, query.hub_id);
+    const today = tanzaniaDay();
+    const end = query.end && query.end < today ? query.end : today;
+    const start = addDays(end, -6);
+    const from = `${addDays(start, -7)}T00:00:00+03:00`;
+    const until = `${end}T23:59:59.999+03:00`;
+    const { data: rows, error } = await db.from('eoffice_quotes')
+      .select('id, status, source, payment_method, subtotal, delivery_fee, customer_name, customer_phone, created_at')
+      .eq('hub_id', hub.id).gte('created_at', from).lte('created_at', until).limit(5000);
+    if (error) throw new Error(error.message);
+    const boundary = `${start}T00:00:00+03:00`;
+    const all = (rows ?? []) as WeekQuote[];
+    const current = all.filter((quote) => new Date(quote.created_at).getTime() >= new Date(boundary).getTime());
+    const previous = all.filter((quote) => new Date(quote.created_at).getTime() < new Date(boundary).getTime());
+    const lines: WeekLine[] = [];
+    const ids = current.filter((quote) => !['cancelled', 'quoted'].includes(quote.status)).map((quote) => quote.id);
+    for (let index = 0; index < ids.length; index += 300) {
+      const { data, error: linesError } = await db.from('eoffice_quote_lines').select('quote_id, name, unit, qty, line_total').in('quote_id', ids.slice(index, index + 300)).limit(5000);
+      if (linesError) throw new Error(linesError.message);
+      lines.push(...((data ?? []) as WeekLine[]));
+    }
+    let batches: { market_cost: number; bought_sales: number }[] | undefined;
+    if (has(m, 'eoffice.ledger')) {
+      const { data, error: batchError } = await db.from('procurement_batches').select('procurement_batch_items(selling_value, total_qty, actual_buy_price)')
+        .eq('hub_id', hub.id).gte('batch_date', start).lte('batch_date', end).neq('status', 'cancelled').limit(200);
+      if (batchError) throw new Error(batchError.message);
+      batches = (data ?? []).map((batch) => {
+        const priced = ((batch.procurement_batch_items ?? []) as { selling_value: number; total_qty: number; actual_buy_price: number | null }[]).filter((item) => item.actual_buy_price !== null);
+        return {
+          bought_sales: priced.reduce((sum, item) => sum + item.selling_value, 0),
+          market_cost: priced.reduce((sum, item) => sum + Math.floor(item.actual_buy_price! * Number(item.total_qty) + 0.5), 0),
+        };
+      });
+    }
+    return res.json({ hub: { id: hub.id, name: hub.name }, today, ...weekSummary({ end, quotes: current, previous, lines, batches }) });
   }));
 
   router.get('/eoffice/catalog', ...route(null, async ({ res }) => {

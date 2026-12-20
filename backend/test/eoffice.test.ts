@@ -168,3 +168,32 @@ test('platform orders run end to end; ledger splits channels and the cash drawer
   assert.equal(channelOf('quote.dispatched'), 'road');
   assert.equal(channelOf('quote.create'), 'office');
 });
+
+test('the weekly summary covers every channel and compares with the week before', async () => {
+  const { weekSummary } = await import('../src/eoffice/week.ts');
+  const q = (id: string, at: string, source: string, subtotal: number, status = 'delivered', phone = '0712345678') =>
+    ({ id, status, source, subtotal, delivery_fee: 0, customer_name: `C${id}`, customer_phone: phone, created_at: at, payment_method: null });
+  const summary = weekSummary({
+    end: '2026-12-20',
+    quotes: [
+      q('a', '2026-12-14T06:00:00Z', 'platform', 10000),
+      q('b', '2026-12-20T05:00:00Z', 'pos', 3000, 'delivered', ''),
+      q('c', '2026-12-19T22:30:00Z', 'text', 7000, 'accepted', '0799999999'), // 01:30 on the 20th in Tanzania
+      q('d', '2026-12-18T08:00:00Z', 'manual', 9999, 'cancelled'),
+      q('e', '2026-12-18T08:00:00Z', 'manual', 5000, 'quoted'),
+    ],
+    previous: [q('p', '2026-12-10T08:00:00Z', 'text', 10000)],
+    lines: [
+      { quote_id: 'a', name: 'Tomatoes', unit: 'kg', qty: 2, line_total: 6000 },
+      { quote_id: 'c', name: 'Tomatoes', unit: 'kg', qty: 1.5, line_total: 4000 },
+      { quote_id: 'd', name: 'Rice', unit: 'kg', qty: 9, line_total: 9999 },
+    ],
+  });
+  assert.equal(summary.start, '2026-12-14');
+  assert.deepEqual(summary.totals, { orders: 3, value: 20000, average: 6667, delivered: 2, cancelled: 1, waiting: 1, customers: 2 });
+  assert.equal(summary.change.value, 100);
+  assert.deepEqual(summary.channels, { online: { orders: 1, value: 10000 }, office: { orders: 1, value: 7000 }, store: { orders: 1, value: 3000 } });
+  assert.equal(summary.by_day.at(-1)!.value, 10000, 'the 01:30 order counts on the 20th');
+  assert.deepEqual(summary.top_items, [{ name: 'Tomatoes', unit: 'kg', qty: 3.5, value: 10000, orders: 2 }]);
+  assert.equal(summary.market, null);
+});

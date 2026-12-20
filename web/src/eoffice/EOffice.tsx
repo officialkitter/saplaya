@@ -1,7 +1,7 @@
 'use client';
 
 import { motion, useReducedMotion } from 'framer-motion';
-import { BookOpen, Building2, ChevronsUpDown, ClipboardList, Eye, EyeOff, Inbox, LayoutDashboard, LogOut, MoreHorizontal, PackageCheck, Settings as SettingsIcon, ShoppingBasket, Store } from 'lucide-react';
+import { BookOpen, Building2, CalendarRange, ChevronsUpDown, ClipboardList, Eye, EyeOff, Inbox, LayoutDashboard, LogOut, MoreHorizontal, PackageCheck, Settings as SettingsIcon, ShoppingBasket, Store } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { LogoMark } from '@/components/ui/Logo';
 import { cn } from '@/lib/format';
@@ -14,13 +14,15 @@ import { Ledger } from './Ledger';
 import { Market } from './Market';
 import { Overview } from './Overview';
 import { Pos } from './Pos';
+import { Week } from './Week';
 import { Settings } from './Settings';
 import { Quotes } from './Quotes';
 import { Btn, Field, inputClass, Notice, Sheet, ease } from './ui';
 
-type Tab = 'overview' | 'store' | 'intake' | 'quotes' | 'market' | 'dispatch' | 'ledger' | 'settings';
+type Tab = 'overview' | 'week' | 'store' | 'intake' | 'quotes' | 'market' | 'dispatch' | 'ledger' | 'settings';
 const TABS: { id: Tab; label: string; icon: typeof Inbox; perms: Perm[] }[] = [
   { id: 'overview', label: 'Today', icon: LayoutDashboard, perms: [] },
+  { id: 'week', label: 'Week', icon: CalendarRange, perms: [] },
   { id: 'store', label: 'Store', icon: Store, perms: ['eoffice.intake'] },
   { id: 'intake', label: 'Intake', icon: Inbox, perms: ['eoffice.intake'] },
   { id: 'quotes', label: 'Quotes', icon: ClipboardList, perms: ['eoffice.intake', 'eoffice.dispatch', 'eoffice.procure', 'eoffice.ledger'] },
@@ -314,6 +316,7 @@ function Office({ me, stale, onReload }: { me: Me; stale: boolean; onReload: () 
               transition={{ duration: 0.35, ease }}
             >
               {tab === 'overview' && <Overview me={me} hub={mall} go={go} />}
+              {tab === 'week' && <Week me={me} hub={mall} />}
               {tab === 'store' && <Pos me={me} hub={mall} />}
               {tab === 'intake' && <Intake me={me} hub={mall} />}
               {tab === 'quotes' && <Quotes me={me} hub={mall} />}

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/format';
 import { tzs, useCached, type Hub, type Me } from './api';
 import { sentence } from './audit-story';
+import { WeekCard } from './Week';
 import s from './eoffice.module.css';
 import { STATUS } from './Quotes';
 import { Card, Chip, Empty, Notice, Rolling, Title, ease, listItem } from './ui';
@@ -43,7 +44,7 @@ function Spark({ points }: { points: { date: string; value: number }[] }) {
   );
 }
 
-export function Overview({ me, hub, go }: { me: Me; hub: Hub; go: (tab: 'intake' | 'quotes' | 'market' | 'dispatch' | 'store') => void }) {
+export function Overview({ me, hub, go }: { me: Me; hub: Hub; go: (tab: 'intake' | 'quotes' | 'market' | 'dispatch' | 'store' | 'week') => void }) {
   const [refresh, setRefresh] = useState(0);
   const view = useCached<Overview>(`/eoffice/overview?hub_id=${hub.id}`, refresh);
   const data = view.data;
@@ -107,6 +108,8 @@ export function Overview({ me, hub, go }: { me: Me; hub: Hub; go: (tab: 'intake'
               );
             })}
           </div>
+
+          <WeekCard hub={hub} onOpen={() => go('week')} />
 
           {can('eoffice.intake') && (
             <button type="button" onClick={() => go('intake')} className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#13201A] font-bold text-[#FFD54F] transition active:scale-[0.99]">

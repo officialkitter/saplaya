@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Grid2X2, LayoutGrid, Search, Store } from 'lucide-react';
+import { ArrowUpRight, Grid2X2, LayoutGrid, Search } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
 import { ProductCard } from '@/components/product/ProductCard';
@@ -94,18 +94,24 @@ export function FreshToday({
   return (
     <section id="fresh" className="py-12 sm:py-16" style={{ backgroundColor: theme.background }}>
       <div className="mx-auto max-w-7xl px-5">
-        <h2 className="max-w-xl font-display text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-          On the shelf {localPeriod ? `this ${localPeriod}` : 'today'}.
-        </h2>
-        <p className="mt-4 max-w-xl text-lg text-ink-soft">
-          Find ingredients for everyday meals or stock up for your business, with produce from farms and pantry essentials in one place.
-        </p>
-        <a
-          href={marketHref('/market', { q: query.trim() || undefined, category: category || undefined, mode: preferredMode })}
-          className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-2xl bg-leaf px-5 text-base font-extrabold text-white shadow-soft transition hover:bg-leaf-deep"
-        >
-          <Store size={20} aria-hidden /> Go to {MARKET_LABEL.en}
-        </a>
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+          <div>
+            <h2 className="max-w-xl font-display text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
+              On the shelf {localPeriod ? `this ${localPeriod}` : 'today'}.
+            </h2>
+            <p className="mt-4 max-w-xl text-lg text-ink-soft">
+              Find ingredients for everyday meals or stock up for your business, with produce from farms and pantry essentials in one place.
+            </p>
+          </div>
+          <a
+            href={marketHref('/market', { q: query.trim() || undefined, category: category || undefined, mode: preferredMode })}
+            className="group inline-flex min-h-11 items-center gap-1.5 border-b-2 pb-0.5 text-base font-extrabold transition"
+            style={{ color: theme.accent, borderColor: `${theme.accent}40` }}
+          >
+            Browse the full {MARKET_LABEL.en.toLowerCase()}
+            <ArrowUpRight size={18} aria-hidden className="transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+          </a>
+        </div>
         {showShoppingMode && (
           <div className="mt-6">
             <ModeSlide value={preferredMode} onChange={setPreferredMode} />
@@ -135,7 +141,8 @@ export function FreshToday({
         ) : null}
 
         <div className="mt-6 max-w-3xl">
-          <label className="relative block">
+          <div className="flex items-center gap-2 sm:gap-3">
+          <label className="relative block min-w-0 flex-1">
             <span className="sr-only">Search products</span>
             <Search size={19} aria-hidden className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-mute" />
             <input
@@ -148,18 +155,33 @@ export function FreshToday({
               style={{ borderColor: theme.button, backgroundColor: mode === 'wholesale' ? theme.soft : '#FFFFFF' }}
             />
           </label>
+            <div role="radiogroup" aria-label="Grid density" className="relative inline-flex shrink-0 rounded-full border border-line bg-white p-1">
+              {([['large', Grid2X2, 'Larger cards'], ['compact', LayoutGrid, 'More per row']] as const).map(([value, Icon, label]) => {
+                const active = (value === 'compact') === compact;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={label}
+                    title={label}
+                    style={active ? { color: theme.buttonText } : undefined}
+                    onClick={() => setCompact(value === 'compact')}
+                    className={`relative grid h-9 w-11 place-items-center rounded-full transition-colors ${active ? '' : 'text-ink-mute hover:text-ink'}`}
+                  >
+                    {active && <motion.span layoutId="grid-density" className="absolute inset-0 rounded-full" style={{ backgroundColor: theme.button }} transition={{ type: 'spring', damping: 26, stiffness: 340 }} />}
+                    <Icon size={17} aria-hidden className="relative" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="mt-3 flex gap-2 overflow-x-auto pb-2" aria-label="Product filters">
             <button type="button" aria-pressed={fresh} onClick={() => setFresh(!fresh)} className="shrink-0 rounded-full border px-3 py-2 text-sm font-bold" style={fresh ? { color: theme.accent, backgroundColor: theme.soft, borderColor: theme.accent } : undefined}>Harvested today</button>
             {['', ...categories].map((value) => (
               <button key={value || 'all'} type="button" aria-pressed={category === value} onClick={() => setCategory(value)} className="shrink-0 rounded-full border px-3 py-2 text-sm font-bold" style={category === value ? { color: theme.accent, backgroundColor: theme.soft, borderColor: theme.accent } : undefined}>{value || 'All'}</button>
             ))}
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-ink-soft">Choose a view that suits you.</p>
-            <div role="group" aria-label="Product grid size" className="inline-flex rounded-2xl border border-white/80 bg-white/80 p-1 shadow-soft backdrop-blur-sm">
-              <button type="button" aria-pressed={!compact} onClick={() => setCompact(false)} className={`flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-bold ${!compact ? 'bg-leaf text-white' : 'text-ink-soft hover:bg-leaf-soft'}`}><Grid2X2 size={17} aria-hidden /> Large</button>
-              <button type="button" aria-pressed={compact} onClick={() => setCompact(true)} className={`flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-bold ${compact ? 'bg-leaf text-white' : 'text-ink-soft hover:bg-leaf-soft'}`}><LayoutGrid size={17} aria-hidden /> Compact</button>
-            </div>
           </div>
         </div>
 
