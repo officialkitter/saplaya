@@ -35,7 +35,7 @@ function Offline({ onRetry }: { onRetry: () => void }) {
     <View style={styles.offline}>
       <Image source={require('./assets/icon.png')} style={styles.logo} />
       <Text style={styles.offlineTitle}>The office could not open</Text>
-      <Text style={styles.offlineText}>Check the phone’s internet connection, then try again. Changes you made offline stay saved and send when you are back.</Text>
+      <Text style={styles.offlineText}>Open it once with internet and it will work offline after that.</Text>
       <Pressable onPress={onRetry} style={styles.retry} accessibilityRole="button">
         <Text style={styles.retryText}>Try again</Text>
       </Pressable>
@@ -49,6 +49,8 @@ function Office() {
   const [progress, setProgress] = useState(0);
   const [failed, setFailed] = useState(false);
   const [key, setKey] = useState(0);
+  // With no signal, open the copy saved on the phone (the office keeps its own data offline too).
+  const [fromCache, setFromCache] = useState(false);
 
   // Ask for location once so the office can open the nearest mall.
   useEffect(() => { Location.requestForegroundPermissionsAsync().catch(() => {}); }, []);
@@ -62,31 +64,43 @@ function Office() {
   }, [canGoBack]);
 
   const onRequest = useCallback((request: ShouldStartLoadRequest) => {
+    // Maps and other frames inside the office page load in place; only whole-page moves are checked.
+    if (request.isTopFrame === false) return true;
     if (stays(request.url)) return true;
     // Calls, SMS, WhatsApp, email and outside pages go to the phone's own apps.
     Linking.openURL(request.url).catch(() => {});
     return false;
   }, []);
 
-  const retry = () => { setFailed(false); setKey((value) => value + 1); };
+  const retry = () => { setFailed(false); setFromCache(false); setKey((value) => value + 1); };
+  const loadFailed = () => {
+    if (!fromCache) { setFromCache(true); setKey((value) => value + 1); return; }
+    setFailed(true);
+    SplashScreen.hideAsync().catch(() => {});
+  };
 
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
       <StatusBar style="dark" />
       {progress > 0 && progress < 1 && <View style={[styles.bar, { width: `${Math.round(progress * 100)}%` }]} />}
+      {fromCache && !failed && (
+        <Pressable onPress={retry} style={styles.offlineBar} accessibilityRole="button">
+          <Text style={styles.offlineBarText}>Offline · saved copy · tap to refresh</Text>
+        </Pressable>
+      )}
       {failed ? <Offline onRetry={retry} /> : (
         <WebView
           key={key}
           ref={web}
           source={{ uri: OFFICE }}
           style={styles.web}
-          applicationNameForUserAgent="SaplayaEOfficeApp/1.0"
+          applicationNameForUserAgent="SaplayaEOfficeApp/1.1"
           originWhitelist={['https://*', 'about:*', 'blob:*', 'data:*', 'tel:*', 'sms:*', 'mailto:*', 'whatsapp:*', 'intent:*']}
           onShouldStartLoadWithRequest={onRequest}
           onNavigationStateChange={(state: WebViewNavigation) => setCanGoBack(state.canGoBack)}
           onLoadProgress={({ nativeEvent }) => setProgress(nativeEvent.progress)}
           onLoadEnd={() => { SplashScreen.hideAsync().catch(() => {}); }}
-          onError={() => { setFailed(true); SplashScreen.hideAsync().catch(() => {}); }}
+          onError={loadFailed}
           onHttpError={({ nativeEvent }) => { if (nativeEvent.statusCode >= 500 && nativeEvent.url.startsWith(OFFICE)) setFailed(true); }}
           onRenderProcessGone={() => retry()}
           onContentProcessDidTerminate={() => web.current?.reload()}
@@ -95,6 +109,7 @@ function Office() {
           javaScriptEnabled
           domStorageEnabled
           cacheEnabled
+          cacheMode={fromCache ? 'LOAD_CACHE_ELSE_NETWORK' : 'LOAD_DEFAULT'}
           geolocationEnabled
           pullToRefreshEnabled
           allowsBackForwardNavigationGestures
@@ -125,6 +140,8 @@ export default function App() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: PAPER },
   web: { flex: 1, backgroundColor: PAPER },
+  offlineBar: { backgroundColor: INK, paddingVertical: 6, alignItems: 'center' },
+  offlineBarText: { color: '#FFD54F', fontSize: 13, fontWeight: '700' },
   bar: { position: 'absolute', top: 0, left: 0, height: 3, backgroundColor: GREEN, zIndex: 2 },
   loading: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: PAPER },
   offline: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, backgroundColor: PAPER },

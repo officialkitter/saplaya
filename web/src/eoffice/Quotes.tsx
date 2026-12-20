@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { cn } from '@/lib/format';
 import { downloadCsv, qtyText, send, tzs, useCached, type Hub, type Me, type Perm } from './api';
 import { MessageComposer } from './Message';
+import { WhereTo } from './Where';
 import s from './eoffice.module.css';
 import { Btn, Chip, Empty, Field, inputClass, listItem, Notice, Seg, Sheet, Title } from './ui';
 
@@ -14,7 +15,7 @@ type QuoteRow = {
   delivery_window: string; delivery_date: string; subtotal: number; delivery_fee: number; source: string; order_id?: string | null; created_at: string; created_by_name: string;
   eoffice_quote_lines?: { count: number }[];
 };
-type QuoteDetail = QuoteRow & { delivery_address: string | null; notes: string | null; lines: { id: string; name: string; unit: string; grade: string | null; qty: number; line_total: number; micro: boolean; off_catalog: boolean }[] };
+type QuoteDetail = QuoteRow & { delivery_address: string | null; notes: string | null; destination?: { lat: number; lng: number } | null; directions?: string | null; lines: { id: string; name: string; unit: string; grade: string | null; qty: number; line_total: number; micro: boolean; off_catalog: boolean }[] };
 
 export const STATUS: Record<string, { label: string; tone: 'plain' | 'green' | 'sun' | 'red' | 'ink' }> = {
   quoted: { label: 'Quoted', tone: 'plain' },
@@ -165,6 +166,9 @@ export function QuoteSheet({ id, perms, onClose, onChanged }: { id: string | nul
           </div>
           <Chip tone={STATUS[quote.status]?.tone}>{STATUS[quote.status]?.label ?? quote.status}</Chip>
           {writing && <div className="rounded-[14px] border border-[#13201A]/12 bg-[#FCFBF7] p-3"><MessageComposer quoteId={quote.id} phone={quote.customer_phone} /></div>}
+          {quote.status !== 'cancelled' && (
+            <WhereTo key={quote.id} quoteId={quote.id} code={quote.code} name={quote.customer_name} platform={quote.source === 'platform'} canEdit={perms.includes('eoffice.intake') || perms.includes('eoffice.dispatch')} initial={{ destination: quote.destination ?? null, directions: quote.directions ?? null }} />
+          )}
           <ul className="divide-y divide-[#13201A]/10 rounded-[14px] border border-[#13201A]/12 bg-[#FCFBF7]">
             {quote.lines.map((line) => (
               <li key={line.id} className="flex items-center justify-between gap-3 px-4 py-3">

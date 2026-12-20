@@ -1,7 +1,8 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Check, MapPin, Phone, Printer } from 'lucide-react';
+import { Check, MapPin, Navigation, Phone, Printer } from 'lucide-react';
+import { DeliveryGuide } from '@/components/delivery/DeliveryGuide';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/format';
 import { qtyText, send, tzs, useCached, type Hub, type Me } from './api';
@@ -13,6 +14,7 @@ type Batch = { id: string; batch_date: string; run: string; status: string };
 type Slip = {
   id: string; code: string; status: string; customer_name: string; customer_phone: string; delivery_area: string; delivery_address: string | null;
   delivery_window: string; delivery_fee: number; subtotal: number; total: number;
+  destination?: { lat: number; lng: number } | null; directions?: string | null;
   items: { line_id: string; name: string; unit: string; grade: string | null; qty: number; line_total: number }[];
 };
 type Slips = { slips: Slip[]; dispatch: { delivery_area: string; delivery_window: string; quote_ids: string[]; stops: number; cash_to_collect: number }[] };
@@ -69,6 +71,7 @@ function SlipCard({ slip, me, index, onChanged }: { slip: Slip; me: Me; index: n
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
+  const [guide, setGuide] = useState(false);
   useEffect(() => {
     try { setTicked(JSON.parse(window.localStorage.getItem(storageKey) ?? '{}')); } catch { /* fresh */ }
   }, [storageKey]);
@@ -130,6 +133,12 @@ function SlipCard({ slip, me, index, onChanged }: { slip: Slip; me: Me; index: n
         <p className="text-right"><span className="block text-[12px] font-bold text-[#3D4A42]">incl. delivery {tzs(slip.delivery_fee)}</span><span className={cn(s.serif, 'text-[24px] font-bold')}>{tzs(slip.total)}</span></p>
       </div>
       <div className={cn(s.noPrint, 'grid gap-2 px-4 pb-4')}>
+        {slip.destination && (
+          guide
+            ? <DeliveryGuide compact destination={slip.destination} name={slip.customer_name} directions={slip.directions} />
+            : <Btn tone="ghost" onClick={() => setGuide(true)}><Navigation size={17} /> Guide me there</Btn>
+        )}
+        {!slip.destination && slip.directions && <p className="rounded-[12px] bg-[#FFF8E1] px-3 py-2 text-[15px]"><b>Landmarks:</b> {slip.directions}</p>}
         {message && <Notice tone="sun">{message}</Notice>}
         {nextActions(slip.status, me.perms).filter((action) => action.to !== 'cancelled').map((action) => (
           <Btn key={action.to} tone={action.tone === 'danger' ? 'ghost' : action.tone} busy={busy === action.to} disabled={action.to === 'packed' && !allTicked} onClick={() => move(action.to, action.label)}>

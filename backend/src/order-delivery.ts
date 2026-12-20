@@ -1,3 +1,5 @@
+import { validPin } from './geo.js';
+
 export type OperationalOrder = {
   contact_name?: string | null;
   contact_phone?: string | null;
@@ -30,6 +32,8 @@ export function orderDeliveryDetails(
       phone: order.recipient_phone ?? '',
     } : null,
     delivery_address: deliveryAddress,
+    /** The customer's map pin from checkout, for directions; null when they gave none. */
+    destination: validPin(order?.dest_lat, order?.dest_lng),
     area: deliveryAddress ?? (hasCoordinates
       ? `${Number(order.dest_lat).toFixed(4)}, ${Number(order.dest_lng).toFixed(4)}`
       : 'Delivery location'),

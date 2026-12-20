@@ -1,7 +1,8 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Check, Download, MoreVertical, PlusSquare, Share, Smartphone } from 'lucide-react';
+import { Check, Download, PlusSquare, Share, ShieldCheck, Smartphone } from 'lucide-react';
+import { EOFFICE_ANDROID_LINK } from './downloads';
 import Image from 'next/image';
 import { useState } from 'react';
 import { cn } from '@/lib/format';
@@ -22,9 +23,9 @@ const STEPS: Record<Platform, { title: string; steps: { icon: typeof Share; text
   android: {
     title: 'Android',
     steps: [
-      { icon: Smartphone, text: 'Open this page in Chrome.' },
-      { icon: MoreVertical, text: 'Tap the menu (three dots) at the top right.' },
-      { icon: Download, text: 'Choose “Install app”, then Install.' },
+      { icon: Download, text: 'Tap “Download for Android” and open the file.' },
+      { icon: ShieldCheck, text: 'If the phone asks, allow installing from this source, then Install.' },
+      { icon: Smartphone, text: 'Open Saplaya e-Office from your apps and sign in.' },
     ],
   },
   desktop: {
@@ -63,6 +64,8 @@ export function InstallPage() {
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             {installed ? (
               <a href="/e-office" className="inline-flex min-h-[56px] items-center justify-center gap-2 rounded-[16px] bg-[#2E7D32] px-7 text-[17px] font-extrabold text-white"><Check size={20} /> Installed. Open the e-Office</a>
+            ) : platform === 'android' ? (
+              <a href={EOFFICE_ANDROID_LINK} className="inline-flex min-h-[56px] items-center justify-center gap-2 rounded-[16px] bg-[#2E7D32] px-7 text-[17px] font-extrabold text-white shadow-[0_14px_30px_-14px_rgba(46,125,50,0.9)]"><Download size={20} /> Download for Android</a>
             ) : canPrompt ? (
               <button type="button" onClick={() => void install()} className="inline-flex min-h-[56px] items-center justify-center gap-2 rounded-[16px] bg-[#2E7D32] px-7 text-[17px] font-extrabold text-white shadow-[0_14px_30px_-14px_rgba(46,125,50,0.9)]"><Download size={20} /> Install the app</button>
             ) : (
@@ -95,6 +98,9 @@ export function InstallPage() {
               </li>
             ))}
           </ol>
+          {shown === 'android' && (
+            <a href={EOFFICE_ANDROID_LINK} className="mt-5 flex min-h-[56px] items-center justify-center gap-2 rounded-[16px] bg-[#13201A] px-6 text-[17px] font-extrabold text-white"><Download size={20} /> Download for Android</a>
+          )}
           <div className="mt-6 flex items-center gap-4 border-t border-[#13201A]/10 pt-5">
             <Image src="/e-office/install-qr.svg" alt="QR code for the e-Office download page" width={112} height={112} className="rounded-[10px] border border-[#13201A]/10 bg-white p-1" unoptimized />
             <div className="min-w-0">

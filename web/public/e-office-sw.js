@@ -1,7 +1,7 @@
 /* Saplaya e-Office service worker (scope /e-office).
    Keeps the office screen and its code on the phone so it opens with no signal.
    Data is kept separately by the page in IndexedDB; API calls are never cached here. */
-const CACHE = 'saplaya-eoffice-v1';
+const CACHE = 'saplaya-eoffice-v2';
 const SHELL = ['/e-office', '/e-office/manifest.webmanifest', '/saplaya-round.png', '/saplaya-brand.png'];
 
 self.addEventListener('install', (event) => {
@@ -27,11 +27,14 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('/e-office', copy));
+          // Only the office itself is kept for offline use, never the install page or other screens.
+          if (response.ok && (url.pathname === '/e-office' || url.pathname === '/e-office/')) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put('/e-office', copy));
+          }
           return response;
         })
-        .catch(() => caches.match('/e-office')),
+        .catch(() => caches.match(url.pathname.startsWith('/e-office/install') ? request : '/e-office').then((hit) => hit || caches.match('/e-office'))),
     );
     return;
   }

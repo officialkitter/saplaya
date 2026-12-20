@@ -197,10 +197,12 @@ export function PromoStage({ slides, label = 'Saplaya highlights' }: { slides: H
       })}
       <div className={styles.scrim} aria-hidden />
       <div className={styles.glow} aria-hidden />
+      <div className={styles.vignette} aria-hidden />
+      <div className={styles.frame} aria-hidden />
       {credit && <p className={styles.credit}>{credit}</p>}
 
       <div className={styles.content}>
-        <div key={slide.id} role="group" aria-roledescription="slide" aria-label={`${index + 1} of ${count}: ${slide.eyebrow || slide.headline}`} aria-live={paused ? 'polite' : 'off'}>
+        <div key={slide.id} className={styles.panel} role="group" aria-roledescription="slide" aria-label={`${index + 1} of ${count}: ${slide.eyebrow || slide.headline}`} aria-live={paused ? 'polite' : 'off'}>
           {slide.eyebrow && <p className={cn(styles.eyebrow, styles.rise)}>{slide.eyebrow}</p>}
           <h2 className={styles.headline} aria-label={slide.headline}>
             {words.map((word, position) => /^\s+$/.test(word)
@@ -238,7 +240,7 @@ export function PromoStage({ slides, label = 'Saplaya highlights' }: { slides: H
 
       {count > 1 && (
         <div className={styles.bar}>
-          <div className={styles.barInner}>
+          <div className={cn(styles.barInner, styles.glassBar)}>
             <button type="button" className={cn(styles.control, 'hidden sm:grid')} onClick={() => go(index - 1)} aria-label="Previous slide"><ChevronLeft size={20} aria-hidden /></button>
             {slides.map((item, position) => (
               <button key={item.id} type="button" className={styles.seg} aria-current={position === index} aria-label={`Slide ${position + 1}: ${item.eyebrow || item.headline}`} onClick={() => go(position)}>

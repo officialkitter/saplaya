@@ -13,6 +13,7 @@ import { tanzaniaDay } from '../occasions.js';
 import { englishMessage, languageCode } from './message.js';
 import { buildDraft, IntakeError, MIN_LINE_TZS, type CatalogEntry } from './intake.js';
 import type { RunnerLine } from './logic.js';
+import { parsePin, validPin } from '../geo.js';
 import type { Services } from './services.js';
 
 export const EOFFICE_PERMS = ['eoffice.intake', 'eoffice.procure', 'eoffice.approve', 'eoffice.dispatch', 'eoffice.ledger', 'eoffice.manage'] as const;
@@ -367,7 +368,43 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     const { quote } = await quoteInScope(hubs, uuid.parse(req.params.id));
     const { data: lines, error } = await db.from('eoffice_quote_lines').select('*').eq('quote_id', quote.id).order('position');
     if (error) throw new Error(error.message);
-    return res.json({ quote: { ...quote, lines: lines ?? [] } });
+    return res.json({ quote: { ...quote, lines: lines ?? [], ...(await whereTo(quote)) } });
+  }));
+
+  /** Where to deliver: a platform order's pin and note come from the order; office quotations keep their own. */
+  async function whereTo(quote: Record<string, unknown>) {
+    if (quote.source === 'platform' && typeof quote.order_id === 'string') {
+      const { data, error } = await db.from('orders').select('dest_lat, dest_lng, special_instructions').eq('id', quote.order_id).maybeSingle();
+      if (error) throw new Error(error.message);
+      return { destination: validPin(data?.dest_lat, data?.dest_lng), directions: (data?.special_instructions as string | null) || null };
+    }
+    return { destination: validPin(quote.dest_lat, quote.dest_lng), directions: (quote.directions as string | null) || null };
+  }
+
+  // Set where an office quotation is delivered: a pasted map link or coordinates, the phone's own position, and landmarks.
+  router.put('/eoffice/quotes/:id/location', ...route(null, async ({ req, res, m, hubs }) => {
+    if (!has(m, 'eoffice.intake') && !has(m, 'eoffice.dispatch')) throw new HttpError(403, 'Your role is not allowed to do this in the e-Office.');
+    const body = z.object({
+      pin: z.string().trim().max(2000).optional(),
+      lat: z.number().optional(),
+      lng: z.number().optional(),
+      directions: z.string().trim().max(400).optional(),
+      clear: z.boolean().optional(),
+    }).parse(req.body ?? {});
+    const { quote, hub } = await quoteInScope(hubs, uuid.parse(req.params.id));
+    if (quote.source === 'platform') throw new HttpError(409, 'This is a platform order. Its location comes from the customer’s map pin.');
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (body.clear) { patch.dest_lat = null; patch.dest_lng = null; }
+    else if (body.pin || body.lat !== undefined || body.lng !== undefined) {
+      const pin = body.pin ? parsePin(body.pin) : validPin(body.lat, body.lng);
+      if (!pin) throw new HttpError(422, 'Paste coordinates like -6.1630, 35.7516 or a full Google Maps link.');
+      patch.dest_lat = pin.lat; patch.dest_lng = pin.lng;
+    }
+    if (body.directions !== undefined) patch.directions = body.directions || null;
+    const { data, error } = await db.from('eoffice_quotes').update(patch).eq('id', quote.id).select('id, dest_lat, dest_lng, directions').single();
+    if (error) throw new Error(error.message);
+    await audit(m, 'quote.location', 'quote', quote.id, hub.id, { code: quote.code, pinned: data.dest_lat != null });
+    return res.json({ destination: validPin(data.dest_lat, data.dest_lng), directions: data.directions ?? null });
   }));
 
   // The quotation as a plain text message (SMS, WhatsApp, copy), in the customer's language.
@@ -625,14 +662,15 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     if (linesError) throw new Error(linesError.message);
     const quoteIds = [...new Set((lines ?? []).map((line) => line.quote_id))];
     const { data: quotes, error: quotesError } = await db.from('eoffice_quotes')
-      .select('id, code, status, customer_name, customer_phone, delivery_area, delivery_address, delivery_window, delivery_fee').in('id', quoteIds);
+      .select('id, code, status, customer_name, customer_phone, delivery_area, delivery_address, delivery_window, delivery_fee, dest_lat, dest_lng, directions').in('id', quoteIds);
     if (quotesError) throw new Error(quotesError.message);
     const status = new Map((quotes ?? []).map((quote) => [quote.id, quote.status]));
+    const where = new Map((quotes ?? []).map((quote) => [quote.id, { destination: validPin(quote.dest_lat, quote.dest_lng), directions: quote.directions ?? null }]));
     const result = await services.split({
-      quotes: (quotes ?? []).map(({ status: _status, ...quote }) => quote),
+      quotes: (quotes ?? []).map(({ status: _status, dest_lat: _lat, dest_lng: _lng, directions: _directions, ...quote }) => quote),
       lines: (lines ?? []).map((line) => ({ line_id: line.id, quote_id: line.quote_id, name: line.name, unit: line.unit, grade: line.grade, qty: Number(line.qty), line_total: line.line_total })),
     });
-    return { ...result, slips: result.slips.map((slip) => ({ ...slip, status: status.get(slip.id) ?? 'procured' })) };
+    return { ...result, slips: result.slips.map((slip) => ({ ...slip, status: status.get(slip.id) ?? 'procured', ...(where.get(slip.id) ?? { destination: null, directions: null }) })) };
   }
 
   router.post('/eoffice/batches/:id/split', ...route('eoffice.procure', async ({ req, res, m, hubs }) => {

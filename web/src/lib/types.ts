@@ -121,6 +121,8 @@ export interface SupplierOrder {
   /** The half hour a shopper chose for custom delivery. */
   requestedDeliveryAt?: string | null;
   deliveryNote?: string | null;
+  /** The customer's map pin from checkout. */
+  destination?: { lat: number; lng: number } | null;
   paymentMethod?: 'pesapal' | 'stripe' | 'snippe' | 'paypal' | 'cash_on_delivery';
   area: string;
   mode: Mode;

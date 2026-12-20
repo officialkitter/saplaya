@@ -153,6 +153,53 @@
 .card:hover { transform: translateY(-6px); }
 .card:nth-child(2) { margin-top: 2.5rem; }
 
+/* Glass: a frosted panel holds the words, so any photo reads cleanly behind them. */
+.panel {
+  position: relative;
+  max-width: 44rem;
+  padding: clamp(1.25rem, 1rem + 1.4vw, 2.25rem);
+  border-radius: 2rem;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04) 60%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 30px 80px -40px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  animation: rise 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Hairline border that catches the light at the top-left, like cut glass. */
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.08) 40%, color-mix(in srgb, var(--accent) 45%, transparent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.panel .headline { max-width: 14ch; }
+@media (max-width: 767px) {
+  .panel { border-radius: 1.5rem; padding: 1.1rem 1.15rem 1.2rem; }
+  .panel .headline { font-size: clamp(2rem, 1.2rem + 4.2vw, 2.6rem); margin-top: 0.6rem; }
+  .panel .body { margin-top: 0.7rem; font-size: 0.98rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .panel .cta { min-height: 2.75rem; padding: 0 1.1rem; font-size: 0.92rem; }
+  .panel > div:last-child { margin-top: 1.1rem; gap: 0.6rem; }
+}
+
+/* Classic finish: a soft vignette and a fine inset frame around the stage. */
+.vignette { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(0, 0, 0, 0.38) 100%); }
+.frame { position: absolute; inset: clamp(0.6rem, 1.2vw, 1rem); z-index: 3; pointer-events: none; border-radius: clamp(1.25rem, 2vw, 2rem); border: 1px solid rgba(255, 255, 255, 0.14); }
+
+.glassBar {
+  padding: 0.35rem 0.6rem 0.35rem 1rem;
+  border-radius: 999px;
+  background: rgba(12, 20, 12, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+
 /* Story-style progress, with chapter names on wide screens. */
 .bar {
   position: absolute;
@@ -183,6 +230,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .stage, .layer, .layer video { transition: none; }
-  .layer[data-active='true'] .kb, .glow, .word, .rise, .card { animation: none; }
+  .layer[data-active='true'] .kb, .glow, .word, .rise, .card, .panel { animation: none; }
   .fill[data-state='run'] { animation: none; transform: scaleX(1); }
 }

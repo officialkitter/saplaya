@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Building2, KeyRound, Laptop, LocateFixed, LogOut, MapPin, Plus, ShieldCheck, UserRound } from 'lucide-react';
+import { Building2, Download, KeyRound, Laptop, LocateFixed, LogOut, MapPin, Plus, ShieldCheck, UserRound } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/format';
 import { getSupabase } from '@/lib/supabase';
@@ -115,7 +115,8 @@ export function Settings({ me, mall, onMall, onReload }: { me: Me; mall: Mall | 
         <div className="mt-3 flex flex-wrap gap-2">
           <Btn tone="ghost" disabled={!online || !outbox.pending} onClick={() => void flushOutbox()}>Send waiting changes</Btn>
           <Btn tone="ghost" onClick={async () => { await clearCache(); setSaved('Saved data cleared'); onReload(); }}>Clear saved data</Btn>
-          <a href="/e-office/install" className="inline-flex min-h-[48px] items-center rounded-[14px] px-4 text-[15px] font-bold text-[#1B5E20] underline underline-offset-4">Get the e-Office app</a>
+          <a href="/e-office/android" className="inline-flex min-h-[48px] items-center gap-2 rounded-[14px] bg-[#2E7D32] px-4 text-[15px] font-extrabold text-white"><Download size={17} /> Android app</a>
+          <a href="/e-office/install" className="inline-flex min-h-[48px] items-center rounded-[14px] px-4 text-[15px] font-bold text-[#1B5E20] underline underline-offset-4">iPhone and computer</a>
         </div>
       </Section>
 

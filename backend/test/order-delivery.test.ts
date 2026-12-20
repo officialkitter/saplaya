@@ -25,6 +25,7 @@ test('operational order projection prefers the recipient and delivery address wi
     customer_phone: '+12025550123',
     recipient: { name: 'Recipient Name', phone: '+12025550123' },
     delivery_address: '12 Example Road',
+    destination: { lat: -6.16, lng: 35.75 },
     area: '12 Example Road',
   });
 });

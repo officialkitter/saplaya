@@ -34,6 +34,11 @@ type MemberResponse = {
 
 type Row = Record<string, unknown>;
 
+function pinFrom(value: unknown) {
+  const pin = value as { lat?: unknown; lng?: unknown } | null;
+  return pin && typeof pin.lat === 'number' && typeof pin.lng === 'number' ? { lat: pin.lat, lng: pin.lng } : null;
+}
+
 export function includeCurrentMember(team: TeamMember[], current: TeamMember): TeamMember[] {
   const found = team.some((person) => person.id === current.id);
   return found
@@ -188,6 +193,7 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
           ? relatedOrder?.delivery_window as import('./types').DeliveryEta
           : 'morning',
         requestedDeliveryAt: typeof relatedOrder?.requested_delivery_at === 'string' ? relatedOrder.requested_delivery_at : null,
+        destination: pinFrom(order.destination),
         deliveryNote: typeof relatedOrder?.special_instructions === 'string' && relatedOrder.special_instructions.trim() ? relatedOrder.special_instructions.trim() : null,
         paymentMethod: (['cash_on_delivery', 'stripe', 'snippe'] as const).find((method) => method === relatedOrder?.payment_method) ?? 'pesapal',
         area: text(order.area, 'Delivery location'),
