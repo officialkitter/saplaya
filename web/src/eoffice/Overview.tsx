@@ -1,10 +1,11 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { ArrowRight, ClipboardList, Inbox, PackageCheck, RefreshCw, ShoppingBasket, Truck, Globe } from 'lucide-react';
+import { ArrowRight, ClipboardList, Inbox, PackageCheck, RefreshCw, ShoppingBasket, Store, Truck, Globe } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/format';
 import { tzs, useCached, type Hub, type Me } from './api';
+import { sentence } from './audit-story';
 import s from './eoffice.module.css';
 import { STATUS } from './Quotes';
 import { Card, Chip, Empty, Notice, Rolling, Title, ease, listItem } from './ui';
@@ -13,7 +14,7 @@ type Overview = {
   today: string;
   kpis: {
     new_today: number; value_today: number; awaiting_customer: number; ready_for_market: number; at_market: number;
-    to_deliver: number; due_today: number; delivered_today: number; conversion_30d: number | null; platform_open?: number;
+    to_deliver: number; due_today: number; delivered_today: number; conversion_30d: number | null; platform_open?: number; store_today?: number;
   };
   trend: { date: string; value: number }[];
   runs: { id: string; batch_date: string; run: string; status: string }[];
@@ -21,16 +22,7 @@ type Overview = {
   activity: { id: number; at: string; actor_name: string; action: string; entity: string; detail: Record<string, unknown> }[];
 };
 
-export const ACTION_TEXT: Record<string, string> = {
-  'intake.read': 'read an order', 'quote.create': 'saved a quotation', 'quote.create_accepted': 'saved an agreed order',
-  'quote.accepted': 'marked an order agreed', 'quote.cancelled': 'cancelled an order', 'quote.packed': 'packed an order',
-  'quote.dispatched': 'sent an order out', 'quote.delivered': 'delivered an order', 'quote.message': 'wrote to a customer',
-  'batch.create': 'started a market run', 'batch.prices': 'logged market prices', 'item.approve': 'approved a price below the floor',
-  'item.procured': 'marked items bought', 'batch.split': 'split a run into packing slips', 'hub.update': 'changed mall settings',
-  'mall.update': 'changed mall settings', 'mall.create': 'opened a new mall', 'settings.primary_mall': 'changed their primary mall',
-};
-
-const time = (at: string) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Dar_es_Salaam' });
+export const time = (at: string) => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Dar_es_Salaam' });
 
 function Spark({ points }: { points: { date: string; value: number }[] }) {
   const max = Math.max(1, ...points.map((point) => point.value));
@@ -51,7 +43,7 @@ function Spark({ points }: { points: { date: string; value: number }[] }) {
   );
 }
 
-export function Overview({ me, hub, go }: { me: Me; hub: Hub; go: (tab: 'intake' | 'quotes' | 'market' | 'dispatch') => void }) {
+export function Overview({ me, hub, go }: { me: Me; hub: Hub; go: (tab: 'intake' | 'quotes' | 'market' | 'dispatch' | 'store') => void }) {
   const [refresh, setRefresh] = useState(0);
   const view = useCached<Overview>(`/eoffice/overview?hub_id=${hub.id}`, refresh);
   const data = view.data;
@@ -62,6 +54,7 @@ export function Overview({ me, hub, go }: { me: Me; hub: Hub; go: (tab: 'intake'
   const tiles = data ? [
     { label: 'Waiting for the customer', value: data.kpis.awaiting_customer, icon: ClipboardList, tab: 'quotes' as const, show: true },
     { label: 'Website and app orders open', value: data.kpis.platform_open ?? 0, icon: Globe, tab: 'quotes' as const, show: true },
+    { label: 'Sold in store today (TZS)', value: data.kpis.store_today ?? 0, icon: Store, tab: 'store' as const, show: can('eoffice.intake') },
     { label: 'Ready for the market', value: data.kpis.ready_for_market, icon: ShoppingBasket, tab: 'market' as const, show: can('eoffice.procure') },
     { label: 'At the market', value: data.kpis.at_market, icon: ShoppingBasket, tab: 'market' as const, show: can('eoffice.procure') },
     { label: 'To pack and deliver', value: data.kpis.to_deliver, icon: Truck, tab: 'dispatch' as const, show: can('eoffice.dispatch') || can('eoffice.procure') },
@@ -151,7 +144,7 @@ export function Overview({ me, hub, go }: { me: Me; hub: Hub; go: (tab: 'intake'
                   {data.activity.map((entry) => (
                     <li key={entry.id} className="flex gap-3 text-[14px]">
                       <span className="w-12 shrink-0 font-bold tabular-nums text-[#3D4A42]">{time(entry.at)}</span>
-                      <span><b>{entry.actor_name}</b> {ACTION_TEXT[entry.action] ?? entry.action.replace(/[._]/g, ' ')}{typeof entry.detail?.code === 'string' ? ` (${entry.detail.code})` : ''}</span>
+                      <span><b>{entry.actor_name}</b> · {sentence(entry)}{typeof entry.detail?.code === 'string' ? ` (${entry.detail.code})` : ''}</span>
                     </li>
                   ))}
                 </ol>

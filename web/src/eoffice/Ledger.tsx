@@ -6,20 +6,15 @@ import { useState } from 'react';
 import { cn } from '@/lib/format';
 import { api, downloadCsv, tzs, useCached, type Hub, type Me } from './api';
 import s from './eoffice.module.css';
+import { AuditTrail } from './Audit';
 import { Btn, Card, Empty, Field, inputClass, listItem, Notice, Rolling, Title, ease } from './ui';
 
 type Day = { date: string; orders: number; micro_orders: number; booked_sales: number; delivery_fees: number; bought_sales: number; market_cost: number; gross_profit: number; margin_pct: number | null };
-type LedgerData = { days: Day[]; totals: Omit<Day, 'date'>; engine: string };
-type AuditEntry = { id: number; at: string; actor_name: string; action: string; entity: string; entity_id: string; detail: Record<string, unknown>; hash: string };
+type Channels = Record<'online' | 'office' | 'store', { orders: number; value: number }>;
+type Cash = { sales_by_method: Record<string, number>; cash_in: number; cash_out: number; expenses: number; drawer: number };
+type LedgerData = { days: Day[]; totals: Omit<Day, 'date'>; engine: string; channels?: Channels; cash?: Cash };
+const METHOD: Record<string, string> = { cash: 'Cash', mobile_money: 'Mobile money', card: 'Card', bank: 'Bank', credit: 'On credit' };
 type Verify = { ok: boolean; checked: number; first_bad_id: number | null; reason: string | null; engine: string };
-
-const ACTION: Record<string, string> = {
-  'quote.create': 'made a quotation', 'quote.create_accepted': 'took an accepted order', 'quote.accepted': 'marked a quotation accepted',
-  'quote.cancelled': 'cancelled a quotation', 'quote.packed': 'packed an order', 'quote.dispatched': 'sent an order out', 'quote.delivered': 'delivered an order',
-  'intake.read': 'read an order with Smart intake', 'batch.start': 'started a market run', 'price.set': 'entered market prices',
-  'price.approve': 'approved a low-margin price', 'item.procured': 'marked an item bought', 'item.unprocured': 'unmarked an item',
-  'batch.split': 'split a run into packing slips', 'hub.update': 'changed mall settings', 'mall.update': 'changed mall settings', 'mall.create': 'opened a new mall', 'quote.message': 'wrote to a customer', 'settings.primary_mall': 'changed their primary mall',
-};
 
 function daysAgo(today: string, days: number) {
   const date = new Date(`${today}T00:00:00Z`);
@@ -31,7 +26,6 @@ export function Ledger({ me, hub }: { me: Me; hub: Hub }) {
   const [from, setFrom] = useState(daysAgo(me.today, 6));
   const [to, setTo] = useState(me.today);
   const ledger = useCached<LedgerData>(me.perms.includes('eoffice.ledger') ? `/eoffice/ledger?hub_id=${hub.id}&from=${from}&to=${to}` : null);
-  const audit = useCached<{ entries: AuditEntry[] }>(me.perms.includes('eoffice.ledger') ? `/eoffice/audit?hub_id=${hub.id}` : null);
   const totals = ledger.data?.totals;
   const best = Math.max(1, ...(ledger.data?.days ?? []).map((day) => day.bought_sales));
 
@@ -65,6 +59,38 @@ export function Ledger({ me, hub }: { me: Me; hub: Hub }) {
               </div>
             </Card>
           )}
+          {ledger.data?.channels && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Card>
+                <p className="mb-3 text-[12px] font-extrabold uppercase tracking-wider text-[#3D4A42]">Sales by channel</p>
+                {(['online', 'office', 'store'] as const).map((key, index) => {
+                  const channels = ledger.data!.channels!;
+                  const top = Math.max(1, channels.online.value, channels.office.value, channels.store.value);
+                  const label = { online: 'Website and app', office: 'Office orders', store: 'In store' }[key];
+                  const color = { online: '#1E88E5', office: '#2E7D32', store: '#FFB300' }[key];
+                  return (
+                    <div key={key} className="mb-3 last:mb-0">
+                      <div className="flex items-baseline justify-between text-[14px]"><span className="font-bold">{label} <span className="font-semibold text-[#3D4A42]">· {channels[key].orders}</span></span><span className="font-extrabold">{tzs(channels[key].value)}</span></div>
+                      <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#EFEBDD]"><motion.div className="h-full rounded-full" style={{ background: color }} initial={{ width: 0 }} animate={{ width: `${(channels[key].value / top) * 100}%` }} transition={{ duration: 0.8, ease, delay: index * 0.08 }} /></div>
+                    </div>
+                  );
+                })}
+              </Card>
+              {ledger.data.cash && (
+                <Card>
+                  <p className="text-[12px] font-extrabold uppercase tracking-wider text-[#3D4A42]">Cash drawer</p>
+                  <p className={cn(s.serif, 'text-[34px] font-bold leading-tight', ledger.data.cash.drawer < 0 ? 'text-[#B3261E]' : 'text-[#1B5E20]')}><Rolling value={ledger.data.cash.drawer} /></p>
+                  <p className="mb-2 text-[13px] text-[#3D4A42]">Cash sales and cash in, less cash out and cash expenses.</p>
+                  <ul className="space-y-1 text-[14px]">
+                    {Object.entries(ledger.data.cash.sales_by_method).map(([method, value]) => <li key={method} className="flex justify-between"><span>{METHOD[method] ?? method} sales</span><b>{tzs(value)}</b></li>)}
+                    {ledger.data.cash.cash_in > 0 && <li className="flex justify-between"><span>Cash in</span><b>{tzs(ledger.data.cash.cash_in)}</b></li>}
+                    {ledger.data.cash.cash_out > 0 && <li className="flex justify-between"><span>Cash out</span><b>-{tzs(ledger.data.cash.cash_out)}</b></li>}
+                    {ledger.data.cash.expenses > 0 && <li className="flex justify-between"><span>Expenses</span><b>-{tzs(ledger.data.cash.expenses)}</b></li>}
+                  </ul>
+                </Card>
+              )}
+            </div>
+          )}
           {ledger.data && !ledger.data.days.length && <Empty title="No trading in these days" />}
           {ledger.data && ledger.data.days.length > 0 && (
             <Card className="!p-0">
@@ -85,23 +111,8 @@ export function Ledger({ me, hub }: { me: Me; hub: Hub }) {
             </Card>
           )}
 
-          <section>
-            <div className="mb-2 flex items-end justify-between gap-3">
-              <h2 className={cn(s.serif, 'text-[28px] font-bold')}>Audit trail</h2>
-              <VerifyButton />
-            </div>
-            <p className="mb-3 text-[14px] text-[#3D4A42]">Every change is written here and cannot be edited or deleted. Each line is sealed with the one before it.</p>
-            {audit.error && <Notice tone="red">{audit.error}</Notice>}
-            <ol className="relative space-y-2 border-l-2 border-dashed border-[#2E7D32]/35 pl-4">
-              {(audit.data?.entries ?? []).slice(0, 60).map((entry, index) => (
-                <motion.li key={entry.id} custom={index} variants={listItem} initial="hidden" animate="show" className="relative">
-                  <span className="absolute -left-[23px] top-2 h-3 w-3 rounded-full border-2 border-[#2E7D32] bg-[#FAF8F1]" aria-hidden />
-                  <p className="text-[15px]"><b>{entry.actor_name}</b> {ACTION[entry.action] ?? entry.action}{typeof entry.detail?.code === 'string' ? ` ${entry.detail.code}` : ''}{typeof entry.detail?.item === 'string' ? `: ${entry.detail.item}` : ''}</p>
-                  <p className="font-mono text-[11px] text-[#3D4A42]">{new Date(entry.at).toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam' })} · seal {entry.hash.slice(0, 10)}</p>
-                </motion.li>
-              ))}
-            </ol>
-          </section>
+          <div className="flex justify-end"><VerifyButton /></div>
+          <AuditTrail me={me} hub={hub} />
         </>
       )}
     </div>

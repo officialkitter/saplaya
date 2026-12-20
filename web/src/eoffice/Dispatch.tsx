@@ -14,7 +14,7 @@ type Batch = { id: string; batch_date: string; run: string; status: string };
 type Slip = {
   id: string; code: string; status: string; customer_name: string; customer_phone: string; delivery_area: string; delivery_address: string | null;
   delivery_window: string; delivery_fee: number; subtotal: number; total: number;
-  destination?: { lat: number; lng: number } | null; directions?: string | null;
+  destination?: { lat: number; lng: number } | null; directions?: string | null; source?: string;
   items: { line_id: string; name: string; unit: string; grade: string | null; qty: number; line_total: number }[];
 };
 type Slips = { slips: Slip[]; dispatch: { delivery_area: string; delivery_window: string; quote_ids: string[]; stops: number; cash_to_collect: number }[] };
@@ -140,7 +140,7 @@ function SlipCard({ slip, me, index, onChanged }: { slip: Slip; me: Me; index: n
         )}
         {!slip.destination && slip.directions && <p className="rounded-[12px] bg-[#FFF8E1] px-3 py-2 text-[15px]"><b>Landmarks:</b> {slip.directions}</p>}
         {message && <Notice tone="sun">{message}</Notice>}
-        {nextActions(slip.status, me.perms).filter((action) => action.to !== 'cancelled').map((action) => (
+        {nextActions(slip.status, me.perms, slip.source).filter((action) => action.to !== 'cancelled').map((action) => (
           <Btn key={action.to} tone={action.tone === 'danger' ? 'ghost' : action.tone} busy={busy === action.to} disabled={action.to === 'packed' && !allTicked} onClick={() => move(action.to, action.label)}>
             {action.to === 'packed' && !allTicked ? 'Tick every item to mark packed' : action.label}
           </Btn>

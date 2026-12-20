@@ -139,3 +139,32 @@ test('order messages keep the code and exact amounts for every kind', async () =
   assert.match(summary, /- Rice, 1\.5 kg: TZS 4,500/);
   assert.match(summary, /Total: TZS 13,500/);
 });
+
+test('platform orders run end to end; ledger splits channels and the cash drawer', async () => {
+  const { allowedTransition: next, channelTotals, cashTotals, channelOf, ORDER_STATUS_FOR } = await import('../src/eoffice/router.ts');
+  assert.equal(next('accepted', 'packed'), null, 'office quotations go through the market first');
+  assert.equal(next('accepted', 'packed', 'platform'), 'eoffice.dispatch', 'farm-supplied platform orders may skip the market');
+  assert.equal(next('procured', 'packed', 'platform'), 'eoffice.dispatch');
+  assert.equal(ORDER_STATUS_FOR.dispatched, 'en_route');
+  const quotes = [
+    { status: 'delivered', source: 'platform', subtotal: 10000, delivery_fee: 2000 },
+    { status: 'accepted', source: 'text', subtotal: 5000, delivery_fee: 1000 },
+    { status: 'quoted', source: 'manual', subtotal: 9000, delivery_fee: 0 },
+    { status: 'delivered', source: 'pos', payment_method: 'cash', subtotal: 3000, delivery_fee: 0 },
+    { status: 'delivered', source: 'pos', payment_method: 'mobile_money', subtotal: 4000, delivery_fee: 0 },
+    { status: 'cancelled', source: 'pos', payment_method: 'cash', subtotal: 99999, delivery_fee: 0 },
+  ];
+  assert.deepEqual(channelTotals(quotes), { online: { orders: 1, value: 12000 }, office: { orders: 1, value: 6000 }, store: { orders: 2, value: 7000 } });
+  const cash = cashTotals([
+    { kind: 'cash_in', amount: 5000 }, { kind: 'expense', amount: 1500, payment_method: 'cash' },
+    { kind: 'expense', amount: 800, payment_method: 'mobile_money' }, { kind: 'cash_out', amount: 2000 }, { kind: 'note', amount: null },
+  ], quotes);
+  assert.equal(cash.drawer, 3000 + 5000 - 2000 - 1500);
+  assert.equal(cash.expenses, 2300);
+  assert.deepEqual(cash.sales_by_method, { cash: 3000, mobile_money: 4000 });
+  assert.equal(channelOf('online.placed'), 'online');
+  assert.equal(channelOf('pos.sale'), 'store');
+  assert.equal(channelOf('price.set'), 'market');
+  assert.equal(channelOf('quote.dispatched'), 'road');
+  assert.equal(channelOf('quote.create'), 'office');
+});

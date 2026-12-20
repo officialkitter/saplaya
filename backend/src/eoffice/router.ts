@@ -77,9 +77,65 @@ const NEXT_STATUS: Record<string, { to: string[]; perm: EofficePerm }[]> = {
   packed: [{ to: ['dispatched'], perm: 'eoffice.dispatch' }],
   dispatched: [{ to: ['delivered'], perm: 'eoffice.dispatch' }],
 };
-export function allowedTransition(from: string, to: string): EofficePerm | null {
+/** Platform orders may also go straight from accepted to packed: farm-supplied orders skip the market. */
+const PLATFORM_EXTRA: Record<string, { to: string[]; perm: EofficePerm }[]> = {
+  accepted: [{ to: ['packed'], perm: 'eoffice.dispatch' }],
+};
+export function allowedTransition(from: string, to: string, source?: string): EofficePerm | null {
   for (const rule of NEXT_STATUS[from] ?? []) if (rule.to.includes(to)) return rule.perm;
+  if (source === 'platform') for (const rule of PLATFORM_EXTRA[from] ?? []) if (rule.to.includes(to)) return rule.perm;
   return null;
+}
+
+/** The platform order status that matches an e-Office status, for the orders that came from the website or app. */
+export const ORDER_STATUS_FOR: Record<string, 'packing' | 'en_route' | 'delivered' | 'cancelled'> = {
+  packed: 'packing', dispatched: 'en_route', delivered: 'delivered', cancelled: 'cancelled',
+};
+const ORDER_RANK: Record<string, number> = { pending: 1, packing: 2, en_route: 3, delivered: 4 };
+
+/** Who or where an audit entry came from, for the grouped timeline. */
+export function channelOf(action: string, detail: Record<string, unknown> = {}): 'online' | 'store' | 'office' | 'market' | 'road' | 'system' {
+  if (typeof detail.channel === 'string' && ['online', 'store', 'office', 'market', 'road'].includes(detail.channel)) return detail.channel as 'online';
+  if (action.startsWith('online.')) return 'online';
+  if (action.startsWith('pos.') || action.startsWith('activity.')) return 'store';
+  if (action.startsWith('batch.') || action.startsWith('price.') || action.startsWith('item.')) return 'market';
+  if (['quote.packed', 'quote.dispatched', 'quote.delivered', 'quote.location'].includes(action)) return 'road';
+  if (action.startsWith('quote.') || action.startsWith('intake.')) return 'office';
+  return 'system';
+}
+
+export type ChannelQuote = { status: string; source: string; payment_method?: string | null; subtotal: number; delivery_fee: number };
+export type CashMove = { kind: string; amount: number | null; payment_method?: string | null };
+
+/** Sales by where they came from: online (website or app), office (phone, text, photo) and store (point of sale). */
+export function channelTotals(quotes: ChannelQuote[]) {
+  const totals = { online: { orders: 0, value: 0 }, office: { orders: 0, value: 0 }, store: { orders: 0, value: 0 } };
+  for (const quote of quotes) {
+    if (quote.status === 'cancelled' || quote.status === 'quoted') continue;
+    const key = quote.source === 'platform' ? 'online' : quote.source === 'pos' ? 'store' : 'office';
+    totals[key].orders += 1;
+    totals[key].value += Number(quote.subtotal) + Number(quote.delivery_fee);
+  }
+  return totals;
+}
+
+/** The cash drawer: store sales paid in cash, plus cash in, less cash out and expenses. Other methods are listed apart. */
+export function cashTotals(moves: CashMove[], quotes: ChannelQuote[]) {
+  const sales: Record<string, number> = {};
+  for (const quote of quotes) {
+    if (quote.source !== 'pos' || quote.status === 'cancelled') continue;
+    const method = quote.payment_method ?? 'cash';
+    sales[method] = (sales[method] ?? 0) + Number(quote.subtotal);
+  }
+  let cashIn = 0; let cashOut = 0; let expenses = 0;
+  for (const move of moves) {
+    const amount = Number(move.amount) || 0;
+    if (move.kind === 'cash_in') cashIn += amount;
+    if (move.kind === 'cash_out') cashOut += amount;
+    if (move.kind === 'expense') expenses += amount;
+  }
+  const cashExpenses = moves.filter((move) => move.kind === 'expense' && (move.payment_method ?? 'cash') === 'cash').reduce((sum, move) => sum + (Number(move.amount) || 0), 0);
+  return { sales_by_method: sales, cash_in: cashIn, cash_out: cashOut, expenses, drawer: (sales.cash ?? 0) + cashIn - cashOut - cashExpenses };
 }
 
 const lineInput = z.object({
@@ -111,8 +167,10 @@ const quoteInput = z.object({
   lines: z.array(lineInput).min(1).max(80),
 });
 
-export function createEofficeRouter({ db, requireTeam, services, member }: {
+export function createEofficeRouter({ db, requireTeam, services, member, notifyOrder }: {
   db: SupabaseClient; requireTeam: Handler; services: Services; member: (req: Request) => EofficeMember | undefined;
+  /** Tells the customer about a status change on a platform order (same message as the admin panel sends). */
+  notifyOrder?: (orderId: string, status: string) => Promise<void>;
 }) {
   const router = Router();
   let catalogCache: { at: number; rows: CatalogEntry[] } | null = null;
@@ -260,7 +318,8 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
         new_today: createdToday.length,
         value_today: createdToday.filter((row) => row.status !== 'cancelled').reduce((sum, row) => sum + total(row), 0),
         awaiting_customer: count(['quoted']),
-        ready_for_market: rows.filter((row) => row.status === 'accepted' && row.source !== 'platform').length,
+        ready_for_market: count(['accepted']),
+        store_today: createdToday.filter((row) => row.source === 'pos' && row.status !== 'cancelled').reduce((sum, row) => sum + total(row), 0),
         platform_open: rows.filter((row) => row.source === 'platform' && !['delivered', 'cancelled'].includes(row.status)).length,
         at_market: count(['procuring', 'procured']),
         to_deliver: count(['packed', 'dispatched']),
@@ -423,10 +482,18 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
   router.post('/eoffice/quotes/:id/status', ...route(null, async ({ req, res, m, hubs }) => {
     const { status } = z.object({ status: z.enum(['accepted', 'cancelled', 'packed', 'dispatched', 'delivered']) }).parse(req.body);
     const { quote, hub } = await quoteInScope(hubs, uuid.parse(req.params.id));
-    if (quote.source === 'platform') throw new HttpError(409, 'This is a platform order. Its status is set in the admin panel under Orders, and this quotation follows it.');
-    const perm = allowedTransition(quote.status, status);
+    const perm = allowedTransition(quote.status, status, quote.source);
     if (!perm) throw new HttpError(409, `A ${quote.status} quotation cannot be marked ${status}.`);
     if (!has(m, perm)) throw new HttpError(403, 'Your role is not allowed to do this in the e-Office.');
+    let order: { id: string; status: string; payment_method: string } | null = null;
+    if (quote.source === 'platform' && typeof quote.order_id === 'string') {
+      const { data: found, error: orderError } = await db.from('orders').select('id, status, payment_method').eq('id', quote.order_id).maybeSingle();
+      if (orderError) throw new Error(orderError.message);
+      order = found;
+      if (status === 'cancelled' && order && order.payment_method !== 'cash_on_delivery') {
+        throw new HttpError(409, 'This order was paid online. Cancel it in the admin panel so the refund is handled.');
+      }
+    }
     const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
     if (status === 'accepted') patch.accepted_by = m.user_id;
     if (status === 'packed') {
@@ -437,16 +504,33 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     const { data, error } = await db.from('eoffice_quotes').update(patch).eq('id', quote.id).eq('status', quote.status).select('id, status').maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new HttpError(409, 'Someone else just changed this quotation. Refresh and try again.');
-    await audit(m, `quote.${status}`, 'quote', quote.id, hub.id, { code: quote.code, from: quote.status });
+    await audit(m, `quote.${status}`, 'quote', quote.id, hub.id, {
+      code: quote.code, from: quote.status, ...(order ? { order: order.id.slice(0, 8).toUpperCase(), channel: status === 'cancelled' ? 'office' : 'road' } : {}),
+    });
+    if (order) await moveOrder(order, status, m);
     return res.json({ quote: data });
   }));
+
+  /** Carries an e-Office status to the platform order (its farm orders), so the customer and the admin panel see it. */
+  async function moveOrder(order: { id: string; status: string }, status: string, m: EofficeMember) {
+    const target = ORDER_STATUS_FOR[status];
+    if (!target || order.status === target) return;
+    const { data: farms, error } = await db.from('supplier_orders').select('id, status').eq('order_id', order.id).neq('status', 'cancelled');
+    if (error) throw new Error(error.message);
+    const behind = (farms ?? []).filter((farm) => target === 'cancelled' || (ORDER_RANK[farm.status] ?? 0) < ORDER_RANK[target]);
+    if (!behind.length) return;
+    const { error: moveError } = await db.from('supplier_orders')
+      .update({ status: target, updated_at: new Date().toISOString(), status_updated_by: m.user_id })
+      .in('id', behind.map((farm) => farm.id));
+    if (moveError) throw new Error(moveError.message);
+    if (notifyOrder) void notifyOrder(order.id, target).catch((notifyError: unknown) => console.error('Could not tell the customer about the order status:', notifyError));
+  }
 
   // ---------- Market runner list ----------
   async function pendingLines(hub: Hub, date: string, run: 'morning' | 'evening') {
     const { data, error } = await db.from('eoffice_quotes')
       .select('id, code, customer_name, created_at, eoffice_quote_lines(id, catalog_product_id, name, unit, grade, category, qty, line_total, batch_item_id)')
       .eq('hub_id', hub.id).eq('status', 'accepted').eq('delivery_date', date).eq('delivery_window', run)
-      .neq('source', 'platform') // farms supply platform orders; never buy them twice
       .limit(500);
     if (error) throw new Error(error.message);
     const lines: RunnerLine[] = [];
@@ -523,7 +607,7 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     for (const line of lines) if (!result.late_quote_ids.includes(line.quote_id)) included.add(line.quote_id);
     if (included.size) {
       const { error: statusError } = await db.from('eoffice_quotes').update({ status: 'procuring', updated_at: new Date().toISOString() })
-        .in('id', [...included]).eq('status', 'accepted').neq('source', 'platform');
+        .in('id', [...included]).eq('status', 'accepted');
       if (statusError) throw new Error(statusError.message);
     }
     await audit(m, 'batch.start', 'batch', batch.id, hub.id, { date: input.date, run: input.run, items: items.length, quotes: included.size, engine: result.engine });
@@ -662,12 +746,13 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     if (linesError) throw new Error(linesError.message);
     const quoteIds = [...new Set((lines ?? []).map((line) => line.quote_id))];
     const { data: quotes, error: quotesError } = await db.from('eoffice_quotes')
-      .select('id, code, status, customer_name, customer_phone, delivery_area, delivery_address, delivery_window, delivery_fee, dest_lat, dest_lng, directions').in('id', quoteIds);
+      .select('id, code, status, source, order_id, customer_name, customer_phone, delivery_area, delivery_address, delivery_window, delivery_fee, dest_lat, dest_lng, directions').in('id', quoteIds);
     if (quotesError) throw new Error(quotesError.message);
     const status = new Map((quotes ?? []).map((quote) => [quote.id, quote.status]));
-    const where = new Map((quotes ?? []).map((quote) => [quote.id, { destination: validPin(quote.dest_lat, quote.dest_lng), directions: quote.directions ?? null }]));
+    const where = new Map<string, { destination: ReturnType<typeof validPin>; directions: string | null }>();
+    for (const quote of quotes ?? []) where.set(quote.id, await whereTo(quote));
     const result = await services.split({
-      quotes: (quotes ?? []).map(({ status: _status, dest_lat: _lat, dest_lng: _lng, directions: _directions, ...quote }) => quote),
+      quotes: (quotes ?? []).map(({ status: _status, dest_lat: _lat, dest_lng: _lng, directions: _directions, source: _source, order_id: _order, ...quote }) => quote),
       lines: (lines ?? []).map((line) => ({ line_id: line.id, quote_id: line.quote_id, name: line.name, unit: line.unit, grade: line.grade, qty: Number(line.qty), line_total: line.line_total })),
     });
     return { ...result, slips: result.slips.map((slip) => ({ ...slip, status: status.get(slip.id) ?? 'procured', ...(where.get(slip.id) ?? { destination: null, directions: null }) })) };
@@ -705,14 +790,18 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
     const query = z.object({ hub_id: uuid, from: day, to: day }).parse(req.query);
     const hub = hubFrom(hubs, query.hub_id);
     const [{ data: quotes, error }, { data: batches, error: batchError }] = await Promise.all([
-      db.from('eoffice_quotes').select('delivery_date, status, subtotal, delivery_fee, eoffice_quote_lines(micro)')
+      db.from('eoffice_quotes').select('delivery_date, status, source, payment_method, subtotal, delivery_fee, eoffice_quote_lines(micro)')
         .eq('hub_id', hub.id).gte('delivery_date', query.from).lte('delivery_date', query.to)
-        .neq('source', 'platform') // farm-supplied; their money is in the platform's own books
         .limit(5000),
       db.from('procurement_batches').select('batch_date, status, procurement_batch_items(selling_value, total_qty, actual_buy_price)')
         .eq('hub_id', hub.id).gte('batch_date', query.from).lte('batch_date', query.to).neq('status', 'cancelled').limit(500),
     ]);
     if (error || batchError) throw new Error(error?.message ?? batchError?.message);
+    const { data: moves, error: movesError } = await db.from('eoffice_activities').select('kind, amount, payment_method, created_at')
+      .eq('hub_id', hub.id).gte('created_at', `${query.from}T00:00:00+03:00`).lte('created_at', `${query.to}T23:59:59.999+03:00`).limit(5000);
+    if (movesError) throw new Error(movesError.message);
+    const channels = channelTotals((quotes ?? []) as ChannelQuote[]);
+    const cash = cashTotals((moves ?? []) as CashMove[], (quotes ?? []) as ChannelQuote[]);
     const summary = await services.ledger({
       quotes: (quotes ?? []).map((quote) => ({
         delivery_date: quote.delivery_date, status: quote.status, subtotal: quote.subtotal, delivery_fee: quote.delivery_fee,
@@ -728,15 +817,122 @@ export function createEofficeRouter({ db, requireTeam, services, member }: {
         };
       }),
     });
-    return res.json(summary);
+    return res.json({ ...summary, channels, cash });
   }));
 
   router.get('/eoffice/audit', ...route('eoffice.ledger', async ({ req, res, hubs }) => {
     const hub = hubFrom(hubs, req.query.hub_id);
+    const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 90);
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
     const { data, error } = await db.from('audit_trails').select('id, at, actor_name, action, entity, entity_id, detail, hash')
-      .eq('hub_id', hub.id).order('id', { ascending: false }).limit(150);
+      .eq('hub_id', hub.id).gte('at', since).order('id', { ascending: false }).limit(800);
     if (error) throw new Error(error.message);
-    return res.json({ entries: data ?? [] });
+    return res.json({ entries: (data ?? []).map((entry) => ({ ...entry, channel: channelOf(entry.action, entry.detail ?? {}) })), days });
+  }));
+
+  // ---------- Point of sale (walk-in sales at a mall or store) ----------
+  // Shop-floor sales can be small: any positive line counts.
+  const posLine = lineInput.extend({ line_total: z.number().int().min(1).max(100_000_000) });
+  const posInput = z.object({
+    hub_id: uuid,
+    lines: z.array(posLine).min(1).max(80),
+    payment_method: z.enum(['cash', 'mobile_money', 'card', 'bank', 'credit']),
+    customer: z.object({
+      name: z.string().trim().max(120).optional(),
+      phone: z.string().trim().max(20).regex(/^[+0-9 ()-]*$/, 'Use digits for the phone number.').optional(),
+    }).default({}),
+    note: z.string().trim().max(300).optional(),
+    offline_id: z.string().trim().min(6).max(80).optional(),
+  });
+
+  router.post('/eoffice/pos/sales', ...route('eoffice.intake', async ({ req, res, m, hubs }) => {
+    const input = posInput.parse(req.body);
+    const hub = hubFrom(hubs, input.hub_id);
+    if (input.offline_id) {
+      const { data: seen } = await db.from('eoffice_quotes').select('id, code, subtotal').eq('offline_id', input.offline_id).maybeSingle();
+      if (seen) return res.json({ sale: seen, repeated: true });
+    }
+    const phone = (input.customer.phone ?? '').replace(/[^0-9+]/g, '');
+    if (phone && (phone.length < 7 || phone.length > 20)) throw new HttpError(400, 'Check the phone number, or leave it empty.');
+    if (input.payment_method === 'credit' && (!phone || !input.customer.name?.trim())) throw new HttpError(400, 'A sale on credit needs the customer’s name and phone number.');
+    const catalog = await loadCatalog();
+    const byId = new Map(catalog.map((entry) => [entry.id, entry]));
+    const lines = input.lines.map((line, position) => {
+      const entry = line.catalog_product_id ? byId.get(line.catalog_product_id) : undefined;
+      return {
+        position, catalog_product_id: entry?.id ?? null, name: line.name, unit: line.unit, grade: line.grade,
+        category: entry?.category ?? 'Other', qty: line.qty, unit_price: line.unit_price, line_total: line.line_total,
+        micro: false, off_catalog: !entry, packed: true,
+      };
+    });
+    const subtotal = lines.reduce((sum, line) => sum + line.line_total, 0);
+    const today = tanzaniaDay();
+    const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Africa/Dar_es_Salaam' }).format(new Date()));
+    const { data: sale, error } = await db.from('eoffice_quotes').insert({
+      hub_id: hub.id, status: 'delivered', source: 'pos', payment_method: input.payment_method, offline_id: input.offline_id ?? null,
+      customer_name: input.customer.name?.trim() && input.customer.name.trim().length >= 2 ? input.customer.name.trim() : 'Walk-in customer',
+      customer_phone: phone, delivery_area: 'In store', delivery_address: hub.name,
+      delivery_window: hour < 12 ? 'morning' : 'evening', delivery_date: today, delivery_fee: 0, subtotal,
+      notes: input.note || null, created_by: m.user_id, created_by_name: m.full_name || 'Team member', accepted_by: m.user_id,
+    }).select('id, code, subtotal, created_at').single();
+    if (error?.code === '23505' && input.offline_id) {
+      const { data: seen } = await db.from('eoffice_quotes').select('id, code, subtotal').eq('offline_id', input.offline_id).maybeSingle();
+      if (seen) return res.json({ sale: seen, repeated: true });
+    }
+    if (error || !sale) throw new Error(error?.message ?? 'Sale was not saved.');
+    const { error: linesError } = await db.from('eoffice_quote_lines').insert(lines.map((line) => ({ ...line, quote_id: sale.id })));
+    if (linesError) {
+      await db.from('eoffice_quotes').update({ status: 'cancelled', notes: 'Lines could not be saved.' }).eq('id', sale.id);
+      throw new Error(linesError.message);
+    }
+    await audit(m, 'pos.sale', 'quote', sale.id, hub.id, {
+      code: sale.code, total: subtotal, items: lines.length, payment: input.payment_method, channel: 'store',
+      customer: input.customer.name?.trim() || null,
+    });
+    return res.status(201).json({ sale: { ...sale, lines } });
+  }));
+
+  router.get('/eoffice/pos/today', ...route('eoffice.intake', async ({ req, res, hubs }) => {
+    const hub = hubFrom(hubs, req.query.hub_id);
+    const today = tanzaniaDay();
+    const [sales, moves] = await Promise.all([
+      db.from('eoffice_quotes').select('id, code, status, customer_name, subtotal, payment_method, created_at, created_by_name')
+        .eq('hub_id', hub.id).eq('source', 'pos').eq('delivery_date', today).order('created_at', { ascending: false }).limit(300),
+      db.from('eoffice_activities').select('id, kind, amount, note, payment_method, created_at, created_by_name')
+        .eq('hub_id', hub.id).gte('created_at', `${today}T00:00:00+03:00`).order('created_at', { ascending: false }).limit(300),
+    ]);
+    if (sales.error || moves.error) throw new Error(sales.error?.message ?? moves.error?.message);
+    const live = (sales.data ?? []).filter((sale) => sale.status !== 'cancelled');
+    const byMethod: Record<string, number> = {};
+    for (const sale of live) byMethod[sale.payment_method ?? 'cash'] = (byMethod[sale.payment_method ?? 'cash'] ?? 0) + Number(sale.subtotal);
+    return res.json({
+      today, sales: sales.data ?? [], activities: moves.data ?? [],
+      totals: { sales: live.reduce((sum, sale) => sum + Number(sale.subtotal), 0), count: live.length, by_method: byMethod, cash: cashTotals((moves.data ?? []) as CashMove[], live.map((sale) => ({ ...sale, source: 'pos', delivery_fee: 0 })) as ChannelQuote[]) },
+    });
+  }));
+
+  // ---------- On-ground activity (cash, expenses, stock received, wastage, notes) ----------
+  const activityInput = z.object({
+    hub_id: uuid,
+    kind: z.enum(['cash_in', 'cash_out', 'expense', 'stock_in', 'wastage', 'note']),
+    amount: z.number().int().min(0).max(100_000_000).nullable().default(null),
+    note: z.string().trim().min(2, 'Add a short note.').max(400),
+    payment_method: z.enum(['cash', 'mobile_money', 'card', 'bank', 'credit']).nullable().default(null),
+    offline_id: z.string().trim().min(6).max(80).optional(),
+  });
+
+  router.post('/eoffice/activities', ...route(null, async ({ req, res, m, hubs }) => {
+    const input = activityInput.parse(req.body);
+    const hub = hubFrom(hubs, input.hub_id);
+    if (['cash_in', 'cash_out', 'expense'].includes(input.kind) && !input.amount) throw new HttpError(400, 'Enter the amount.');
+    const { data, error } = await db.from('eoffice_activities').insert({
+      hub_id: hub.id, kind: input.kind, amount: input.amount, note: input.note, payment_method: input.payment_method,
+      created_by: m.user_id, created_by_name: m.full_name || 'Team member', offline_id: input.offline_id ?? null,
+    }).select('*').single();
+    if (error?.code === '23505') return res.json({ activity: null, repeated: true });
+    if (error || !data) throw new Error(error?.message ?? 'Not saved.');
+    await audit(m, `activity.${input.kind}`, 'activity', data.id, hub.id, { amount: input.amount, note: input.note, payment: input.payment_method, channel: 'store' });
+    return res.status(201).json({ activity: data });
   }));
 
   router.get('/eoffice/audit/verify', ...route('eoffice.ledger', async ({ res }) => {

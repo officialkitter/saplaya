@@ -36,12 +36,14 @@ const FILTERS = {
 };
 
 /** The next steps a person may take on a quotation, by status and role. */
-export function nextActions(status: string, perms: Perm[]) {
+export function nextActions(status: string, perms: Perm[], source?: string) {
   const can = (perm: Perm) => perms.includes(perm);
   const actions: { to: string; label: string; tone: 'green' | 'ghost' | 'danger' | 'sun' }[] = [];
   if (status === 'quoted' && can('eoffice.intake')) actions.push({ to: 'accepted', label: 'Customer agreed', tone: 'green' });
   if ((status === 'quoted' || status === 'accepted') && can('eoffice.intake')) actions.push({ to: 'cancelled', label: 'Cancel', tone: 'danger' });
   if (status === 'procured' && can('eoffice.dispatch')) actions.push({ to: 'packed', label: 'Packed', tone: 'green' });
+  // Website and app orders the farms supplied can be packed without a market run.
+  if (status === 'accepted' && source === 'platform' && can('eoffice.dispatch')) actions.push({ to: 'packed', label: 'Packed (farm supplied)', tone: 'ghost' });
   if (status === 'packed' && can('eoffice.dispatch')) actions.push({ to: 'dispatched', label: 'Out for delivery', tone: 'sun' });
   if (status === 'dispatched' && can('eoffice.dispatch')) actions.push({ to: 'delivered', label: 'Delivered', tone: 'green' });
   return actions;
@@ -189,12 +191,12 @@ export function QuoteSheet({ id, perms, onClose, onChanged }: { id: string | nul
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
           {quote.source === 'platform' && (
             <div className="flex flex-col gap-3 rounded-[14px] border border-[#2E7D32]/30 bg-[#F1F8F2] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-[15px]"><span className="font-extrabold">Website / app order{quote.order_id ? ` ${quote.order_id.slice(0, 8).toUpperCase()}` : ''}.</span> Partner farms supply it and the team moves it along in the admin panel; this quotation follows automatically.</p>
+              <p className="text-[15px]"><span className="font-extrabold">Website / app order{quote.order_id ? ` ${quote.order_id.slice(0, 8).toUpperCase()}` : ''}.</span> Run it here like any order: market, packing, dispatch. Each step reaches the customer and the admin panel.</p>
               {perms.includes('eoffice.manage') || perms.includes('eoffice.dispatch') ? <a href="/admin/orders" className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-[12px] border-[1.5px] border-[#2E7D32]/40 px-4 text-[15px] font-bold text-[#1B5E20]">Open in admin</a> : null}
             </div>
           )}
           <div className="grid gap-2 sm:grid-cols-2">
-            {(quote.source === 'platform' ? [] : nextActions(quote.status, perms)).map((action) => (
+            {nextActions(quote.status, perms, quote.source).map((action) => (
               <Btn key={action.to} tone={action.tone} busy={busy === action.to} onClick={() => move(action.to, action.label)}>{action.label}</Btn>
             ))}
           </div>

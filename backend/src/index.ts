@@ -1041,6 +1041,7 @@ app.use(createEofficeRouter({
   requireTeam: requirePerm() as unknown as express.RequestHandler,
   member: (req) => (req as AuthedRequest).member,
   services: eofficeServices,
+  notifyOrder: (orderId, status) => notifyCustomerOrderStatus(orderId, status),
 }));
 
 // A ready-to-send text about one order (SMS, WhatsApp or copy), in the customer's language.
