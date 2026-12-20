@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { View } from 'react-native';
 import { createNavigationContainerRef, NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Ionicons } from '@expo/vector-icons';
 import HomeScreen from '../screens/HomeScreen';
 import ProductDetailScreen from '../screens/ProductDetailScreen';
 import CartScreen from '../screens/CartScreen';
@@ -15,8 +15,10 @@ import CheckoutScreen from '../screens/CheckoutScreen';
 import OnboardingScreen from '../screens/OnboardingScreen';
 import AssistantScreen from '../screens/AssistantScreen';
 import HighlightsScreen from '../screens/HighlightsScreen';
-import CartTabIcon from '../components/CartTabIcon';
-import { colors, glassElevated, TAB_BAR, volumeTheme } from '../theme';
+import FloatingTabBar from '../components/FloatingTabBar';
+import OfflinePill from '../components/OfflinePill';
+import TopBasket from '../components/TopBasket';
+import { volumeTheme } from '../theme';
 import { useStore } from '../store/StoreContext';
 
 const Tab = createBottomTabNavigator();
@@ -52,11 +54,11 @@ export default function Navigation({
   return (
     <NavigationContainer ref={navigationRef} theme={theme} onReady={onReady}>
       <Stack.Navigator id="RootStack" initialRouteName={initialRouteName} screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: tierTheme.background } }}>
-        <Stack.Screen name="Onboarding" component={OnboardingScreen} />
-        <Stack.Screen name="Tabs" component={Tabs} />
+        <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ animation: 'fade' }} />
+        <Stack.Screen name="Tabs" component={Tabs as never} options={{ animation: 'fade' }} />
         <Stack.Screen name="Account" component={AccountScreen} />
         <Stack.Screen name="AccountDetail" component={AccountDetailScreen} />
-        <Stack.Screen name="Authentication" component={AuthenticationScreen} />
+        <Stack.Screen name="Authentication" component={AuthenticationScreen} options={{ animation: 'fade_from_bottom' }} />
         <Stack.Screen name="LocationPicker" component={LocationPickerScreen} />
         <Stack.Screen name="Checkout" component={CheckoutScreen} />
         <Stack.Screen name="Assistant" component={AssistantScreen} options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
@@ -65,59 +67,24 @@ export default function Navigation({
   );
 }
 
-function Tabs() {
-  const { mode } = useStore();
-  const tierTheme = volumeTheme(mode);
+function Tabs({ navigation }: { navigation: { navigate: (name: string, params?: object) => void } }) {
+  const [route, setRoute] = useState('Home');
   return (
-    <Tab.Navigator
-      initialRouteName="Home"
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: tierTheme.accent,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarLabelStyle: { fontWeight: '700', fontSize: 12 },
-        tabBarStyle: {
-          ...glassElevated,
-          position: 'absolute',
-          left: 10,
-          right: 10,
-          bottom: TAB_BAR.bottom,
-          height: TAB_BAR.height,
-          paddingTop: 6,
-          borderRadius: 24,
-          borderTopWidth: 1,
-          borderTopColor: 'rgba(255,255,255,0.92)',
-          borderLeftWidth: 1,
-          borderRightWidth: 1,
-          borderBottomWidth: 1,
-        },
-      }}
-    >
-      <Tab.Screen
-        name="Highlights"
-        component={HighlightsScreen}
-        options={{ tabBarIcon: ({ color, size, focused }) => <Ionicons name="ribbon" size={size} color={focused ? tierTheme.icon : color} />, tabBarLabel: 'Highlights' }}
-      />
-      <Tab.Screen
-        name="Home"
-        component={HomeScreen}
-        options={{ tabBarIcon: ({ color, size, focused }) => <Ionicons name="storefront" size={size} color={focused ? tierTheme.icon : color} />, tabBarLabel: 'Shop' }}
-      />
-      <Tab.Screen
-        name="Cart"
-        component={CartScreen}
-        options={{ tabBarIcon: ({ color, size, focused }) => <CartTabIcon color={focused ? tierTheme.icon : color} size={size} />, tabBarLabel: 'Basket' }}
-      />
-      <Tab.Screen
-        name="Tracking"
-        component={TrackingScreen}
-        options={{ tabBarIcon: ({ color, size, focused }) => <Ionicons name="navigate-circle" size={size} color={focused ? tierTheme.icon : color} />, tabBarLabel: 'Track' }}
-      />
-      <Tab.Screen
-        name="Product"
-        component={ProductDetailScreen}
-        options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }}
-      />
-    </Tab.Navigator>
+    <View style={{ flex: 1 }}>
+      <Tab.Navigator
+        initialRouteName="Home"
+        tabBar={(props) => <FloatingTabBar {...props} />}
+        screenListeners={({ route: screen }) => ({ focus: () => setRoute(screen.name) })}
+        screenOptions={{ headerShown: false, animation: 'shift' }}
+      >
+        <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Market' }} />
+        <Tab.Screen name="Highlights" component={HighlightsScreen} />
+        <Tab.Screen name="Tracking" component={TrackingScreen} options={{ title: 'Track order' }} />
+        <Tab.Screen name="Cart" component={CartScreen} options={{ animation: 'fade' }} />
+        <Tab.Screen name="Product" component={ProductDetailScreen} options={{ animation: 'fade' }} />
+      </Tab.Navigator>
+      <TopBasket visible={route !== 'Cart'} onOpen={() => navigation.navigate('Tabs', { screen: 'Cart' })} />
+      <OfflinePill />
+    </View>
   );
 }

@@ -1,4 +1,6 @@
 import { userFacingMessage } from '../lib/user-facing-error';
+import LogoLoader from '../components/LogoLoader';
+import { useOnline } from '../lib/offline';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,6 +14,7 @@ import { ModeBackdrop, ModeToggle } from '../components/ModeToggle';
 import AssistantLauncher from '../components/AssistantLauncher';
 import PromoSlider from '../components/PromoSlider';
 import HolidayGreeting from '../components/HolidayGreeting';
+import { TOP_BASKET } from '../components/TopBasket';
 import ProductCard from '../components/ProductCard';
 import ProductImage from '../components/ProductImage';
 import { useStore } from '../store/StoreContext';
@@ -34,7 +37,8 @@ function categoryGroup(category = ''): 'horticulture' | 'grains' | 'essentials' 
 
 export default function HomeScreen({ navigation }: any) {
   const startupData = getStartupData();
-  const { mode } = useStore();
+  const { mode, count } = useStore();
+  const online = useOnline();
   const { currency, ratesLoading, ratesUnavailable, ratesUpdatedAt, formatPrice } = useCurrency();
   const place = useDeliveryPlace();
   const productLocation = useMemo(
@@ -221,7 +225,7 @@ export default function HomeScreen({ navigation }: any) {
   const header = (
     <View>
       {/* Delivery location with van icon */}
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { paddingRight: count > 0 ? TOP_BASKET.size + TOP_BASKET.right + 6 : 14 }]}>
         <Pressable style={[styles.loc, glassElevated]} onPress={() => navigateToRoot('LocationPicker')} accessibilityRole="button" accessibilityLabel={`Change delivery location, currently ${place.label}`}>
           <MotiView
             from={{ translateX: -8 }}
@@ -344,22 +348,28 @@ export default function HomeScreen({ navigation }: any) {
         ListHeaderComponent={header}
         ListEmptyComponent={
           loading ? (
-            <ActivityIndicator color={tierTheme.icon} style={{ margin: 32 }} />
+            <View style={{ margin: 40 }}><LogoLoader size={56} /></View>
           ) : error ? (
-            <Text style={styles.err} onPress={() => void refreshProducts()}>{error} — tap to retry</Text>
+            <View style={styles.empty}>
+              <Ionicons name={online ? 'leaf-outline' : 'cloud-offline-outline'} size={40} color={tierTheme.icon} />
+              <Text style={styles.emptyTitle}>{online ? 'The market is resting' : 'You are offline'}</Text>
+              <Pressable onPress={() => void refreshProducts()} style={[styles.retry, { backgroundColor: tierTheme.button }]} accessibilityRole="button">
+                <Text style={[styles.retryText, { color: tierTheme.buttonText }]}>Try again</Text>
+              </Pressable>
+            </View>
           ) : (
             <View style={styles.empty}>
               <Ionicons name="basket-outline" size={40} color={tierTheme.icon} />
-              <Text style={styles.emptyTitle}>{searching ? 'No matching products' : 'No items in stock right now'}</Text>
-              <Text style={styles.emptyText}>{searching ? 'Try another search or change your filters.' : 'New products will appear here as local farms add approved prices and available stock.'}</Text>
+              <Text style={styles.emptyTitle}>{searching ? 'Nothing found' : 'Fresh stock is on its way'}</Text>
+              {searching ? <Text style={styles.emptyText}>Try another word.</Text> : null}
             </View>
           )
         }
         ListFooterComponent={
           loading && items.length > 0 ? (
             <ActivityIndicator color={tierTheme.icon} style={{ margin: 24 }} />
-          ) : error && items.length > 0 ? (
-            <Text style={styles.err} onPress={() => void refreshProducts()}>{error} — tap to retry</Text>
+          ) : error && items.length > 0 && online ? (
+            <Pressable onPress={() => void refreshProducts()} accessibilityRole="button"><Text style={[styles.seeMoreFooter, { color: tierTheme.accent }]}>Try again</Text></Pressable>
           ) : hasMore && items.length > 0 ? (
             <Pressable onPress={() => void loadMore()} accessibilityRole="button"><Text style={[styles.seeMoreFooter, { color: tierTheme.accent }]}>Load more products</Text></Pressable>
           ) : null
@@ -402,6 +412,8 @@ const styles = StyleSheet.create({
   seeMoreFooter: { color: colors.green, fontWeight: '800', textAlign: 'center', padding: 20 },
   productRow: { flexDirection: 'row', paddingHorizontal: 14 },
   err: { textAlign: 'center', color: '#D32F2F', padding: 20, fontWeight: '700' },
+  retry: { marginTop: 14, minHeight: 46, paddingHorizontal: 26, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  retryText: { fontSize: 15, fontWeight: '900' },
   empty: { alignItems: 'center', paddingHorizontal: 28, paddingVertical: 36 },
   emptyTitle: { marginTop: 12, fontSize: 17, fontWeight: '800', color: colors.ink, textAlign: 'center' },
   emptyText: { marginTop: 6, color: colors.muted, textAlign: 'center', lineHeight: 20 },

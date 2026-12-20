@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Platfor
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/feel';
 import * as ImagePicker from 'expo-image-picker';
 import AssistantSettings, { PRO_BENEFITS, type AssistantPlan, type SettingsSection } from '../components/AssistantSettings';
 import { DEFAULT_PREFS, MAX_PHOTO_BASE64, parsePrefs, PHOTOS_PER_MESSAGE, type AssistantPrefs } from '../lib/assistant-settings';

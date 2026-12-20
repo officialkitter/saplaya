@@ -123,7 +123,7 @@ export default function App() {
               <CurrencyProvider>
                 <StoreProvider>
                   <FlyProvider>
-                    <StatusBar style="dark" />
+                    <StatusBar style={splash ? 'light' : 'dark'} />
                     {hasSeenOnboarding !== null && (
                       <Navigation
                         initialRouteName={hasSeenOnboarding ? 'Tabs' : 'Onboarding'}
@@ -138,10 +138,10 @@ export default function App() {
                           <MotiView
                             key="splash"
                             style={StyleSheet.absoluteFill}
-                            from={{ opacity: 1 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            transition={{ type: 'timing', duration: 400 }}
+                            from={{ opacity: 1, scale: 1 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 1.08 }}
+                            transition={{ type: 'timing', duration: 480 }}
                           >
                             <SplashMorph onFinish={finish} />
                           </MotiView>

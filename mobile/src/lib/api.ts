@@ -1,3 +1,4 @@
+import { withSavedCopy } from './offline';
 import { API_URL, supabase } from './supabase';
 import { getCustomerApiToken } from './customer-auth';
 import { Cabinet, Mode, PackageId, Product, Promo } from '../types';
@@ -233,8 +234,9 @@ export async function confirmPayment(txRef: string, orderTrackingId: string) {
   return confirmedOrder(result);
 }
 
+/** Your orders; the last copy stays on the phone so tracking opens with no signal. */
 export function fetchOrderHistory() {
-  return authenticatedRequest<CustomerOrder[]>('/orders');
+  return withSavedCopy('orders', () => authenticatedRequest<CustomerOrder[]>('/orders'));
 }
 
 export type LocationOption = { code: string; name: string };

@@ -1,4 +1,5 @@
 import { userFacingMessage } from '../lib/user-facing-error';
+import LogoLoader from '../components/LogoLoader';
 import { customSlotLabel } from '../lib/delivery-time';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -251,7 +252,7 @@ export default function TrackingScreen({ route, navigation }: any) {
         ) : (
           <View style={styles.trackEmpty}>
             {loading
-              ? <ActivityIndicator size="large" color={theme.icon} />
+              ? <LogoLoader />
               : <Ionicons name="receipt-outline" size={64} color={theme.icon} />}
             <Text style={styles.emptyTitle}>{loading ? 'Loading your orders…' : 'No active order'}</Text>
             {!loading && <Text style={styles.emptyText}>Your delivery progress will appear here after you place an order.</Text>}

@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import LogoLoader from '../components/LogoLoader';
+import { withSavedCopy } from '../lib/offline';
 import { ActivityIndicator, AppState, Dimensions, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -119,8 +121,17 @@ export default function HighlightsScreen({ navigation }: any) {
   const load = useCallback(async () => {
     try {
       const token = await getCustomerApiToken().catch(() => null);
-      const response = await fetch(`${API_URL}/highlights`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-      const parsed = response.ok ? parse(await response.json()) : null;
+      const body = await withSavedCopy('highlights', async () => {
+        let response: Response;
+        try {
+          response = await fetch(`${API_URL}/highlights`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+        } catch {
+          throw new Error('Network request failed.');
+        }
+        if (!response.ok) throw new Error(`The request failed (${response.status}).`);
+        return response.json();
+      });
+      const parsed = parse(body);
       if (parsed) { setData(parsed); setFailed(false); } else setFailed(true);
     } catch {
       setFailed(true);
@@ -191,7 +202,7 @@ export default function HighlightsScreen({ navigation }: any) {
               <Text style={styles.headingTitle}>Highlights could not load.</Text>
               <Pressable onPress={() => { setFailed(false); void load(); }} style={styles.primary} accessibilityRole="button"><Text style={styles.primaryText}>Try again</Text></Pressable>
             </>
-          ) : <ActivityIndicator color={colors.green} size="large" />}
+          ) : <LogoLoader />}
         </View>
       </SafeAreaView>
     );

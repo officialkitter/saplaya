@@ -1,4 +1,5 @@
 import { userFacingMessage } from '../lib/user-facing-error';
+import { forgetCopy } from '../lib/offline';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
@@ -453,6 +454,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    void forgetCopy('orders');
     await signOutPhoneAuth();
     const { error: signOutError } = await supabase.auth.signOut();
     if (signOutError) throw signOutError;

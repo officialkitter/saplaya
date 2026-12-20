@@ -1,4 +1,11 @@
-export async function fetchPublicJson<T>(url: string, timeoutMs = 15000): Promise<T> {
+import { withSavedCopy } from './offline';
+
+/** Public GET with a saved copy for offline use. */
+export function fetchPublicJson<T>(url: string, timeoutMs = 15000): Promise<T> {
+  return withSavedCopy(url, () => fetchLive<T>(url, timeoutMs));
+}
+
+async function fetchLive<T>(url: string, timeoutMs: number): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

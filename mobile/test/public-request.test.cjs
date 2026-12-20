@@ -9,7 +9,11 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'public-
 const javascript = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
-const context = { exports: {}, AbortController, setTimeout, clearTimeout, fetch };
+const context = {
+  exports: {}, AbortController, setTimeout, clearTimeout, fetch, Response,
+  // The offline layer is tested on its own; here it passes straight through.
+  require: (name) => (name === './offline' ? { withSavedCopy: (_key, load) => load() } : {}),
+};
 vm.runInNewContext(javascript, context);
 const { fetchPublicJson } = context.exports;
 

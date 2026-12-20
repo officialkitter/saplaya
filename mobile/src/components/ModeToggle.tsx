@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/feel';
 import { useStore } from '../store/StoreContext';
 import { colors, glass, radius, volumeTheme } from '../theme';
 import Atmosphere from './Atmosphere';

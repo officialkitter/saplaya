@@ -1,5 +1,9 @@
 import React from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import * as StoreReview from 'expo-store-review';
+import * as Haptics from '../lib/feel';
+import { setPref, usePrefs } from '../lib/prefs';
+import { forgetAllCopies } from '../lib/offline';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { View as MotiView } from 'moti/build/components/view';
@@ -13,7 +17,6 @@ const sections = [
   { key: 'security', title: 'Password & security', subtitle: 'Change your account password', icon: 'lock-closed-outline' as const },
   { key: 'addresses', title: 'Saved addresses', subtitle: 'Choose where your fresh order goes', icon: 'location-outline' as const },
   { key: 'payments', title: 'Payment methods', subtitle: 'Secure online and delivery options', icon: 'card-outline' as const },
-  { key: 'reviews', title: 'Reviews', subtitle: 'Share feedback with Saplaya', icon: 'star-outline' as const },
   { key: 'supplier', title: 'Become a supplier', subtitle: 'Register your farm with Saplaya', icon: 'storefront-outline' as const },
   { key: 'help', title: 'Help center', subtitle: 'FAQs and customer support', icon: 'help-circle-outline' as const },
   { key: 'legal', title: 'Terms & privacy', subtitle: 'How Saplaya protects your information', icon: 'shield-checkmark-outline' as const },
@@ -22,8 +25,26 @@ const sections = [
 
 export default function AccountScreen({ navigation }: any) {
   const { user, isSignedIn, profile } = useAccount();
-  const { mode } = useStore();
+  const { mode, baseMode, setMode } = useStore();
   const theme = volumeTheme(mode);
+  const prefs = usePrefs();
+
+  const rate = async () => {
+    Haptics.selectionAsync().catch(() => {});
+    try {
+      if (await StoreReview.isAvailableAsync()) { await StoreReview.requestReview(); return; }
+    } catch { /* fall through to the store page */ }
+    Linking.openURL('market://details?id=com.saplaya.app&showAllReviews=true')
+      .catch(() => Linking.openURL('https://play.google.com/store/apps/details?id=com.saplaya.app&showAllReviews=true'));
+  };
+  const toggles = [
+    { key: 'wholesale', title: 'Wholesale prices', subtitle: 'Bulk prices across the market', icon: 'cube-outline' as const, value: baseMode === 'wholesale',
+      set: (on: boolean) => setMode(on ? 'wholesale' : 'retail') },
+    { key: 'haptics', title: 'Vibration', subtitle: 'A gentle tap when you act', icon: 'pulse-outline' as const, value: prefs.haptics,
+      set: (on: boolean) => setPref('haptics', on) },
+    { key: 'offline', title: 'Keep pages for offline', subtitle: 'Browse the market with no signal', icon: 'cloud-download-outline' as const, value: prefs.offline,
+      set: (on: boolean) => { setPref('offline', on); if (!on) void forgetAllCopies(); } },
+  ];
 
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: theme.background }]} edges={['top']}>
@@ -50,6 +71,45 @@ export default function AccountScreen({ navigation }: any) {
             <Text style={styles.rowSubtitle}>{isSignedIn ? 'Track deliveries and view your order history' : 'Track a delivery in this session'}</Text>
           </View>
           <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+        </Pressable>
+
+        <Text style={styles.sectionTitle}>Preferences</Text>
+        <View style={styles.menu}>
+          {toggles.map((item, index) => (
+            <MotiView key={item.key} from={{ opacity: 0, translateX: -10 }} animate={{ opacity: 1, translateX: 0 }} transition={{ type: 'timing', duration: 240, delay: index * 50 }}>
+              <View style={[styles.row, index < toggles.length - 1 && styles.rowBorder]}>
+                <MotiView animate={{ scale: item.value ? 1 : 0.9, backgroundColor: item.value ? theme.soft : '#F1F3F0' }} transition={{ type: 'spring', damping: 14 }} style={styles.rowIcon}>
+                  <Ionicons name={item.icon} size={20} color={item.value ? theme.icon : colors.muted} />
+                </MotiView>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle}>{item.title}</Text>
+                  <Text style={styles.rowSubtitle}>{item.subtitle}</Text>
+                </View>
+                <Switch
+                  value={item.value}
+                  onValueChange={(on) => { item.set(on); if (item.key !== 'haptics' || on) Haptics.selectionAsync().catch(() => {}); }}
+                  trackColor={{ false: '#D9E2D6', true: theme.button }}
+                  thumbColor={colors.white}
+                  accessibilityLabel={item.title}
+                />
+              </View>
+            </MotiView>
+          ))}
+        </View>
+
+        <Pressable style={[styles.rate, shadow]} onPress={() => void rate()} accessibilityRole="button">
+          <View style={styles.stars}>
+            {[0, 1, 2, 3, 4].map((star) => (
+              <MotiView key={star} from={{ scale: 0, rotate: '-40deg' }} animate={{ scale: 1, rotate: '0deg' }} transition={{ type: 'spring', damping: 9, delay: 300 + star * 80 }}>
+                <Ionicons name="star" size={18} color={colors.yellowDeep} />
+              </MotiView>
+            ))}
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.rowTitle}>Rate Saplaya</Text>
+            <Text style={styles.rowSubtitle}>Tell others on Google Play</Text>
+          </View>
+          <Ionicons name="open-outline" size={18} color={colors.muted} />
         </Pressable>
 
         <Text style={styles.sectionTitle}>Manage your account</Text>
@@ -115,5 +175,7 @@ const styles = StyleSheet.create({
   authButton: { minHeight: 54, marginTop: 22, borderRadius: radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, backgroundColor: colors.green },
   signOutButton: { backgroundColor: '#FDECEC' },
   authText: { color: colors.white, fontSize: 15, fontWeight: '800' },
+  rate: { ...glass, marginTop: 14, padding: 16, borderRadius: radius.lg, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stars: { flexDirection: 'row', gap: 1 },
   version: { marginTop: 18, textAlign: 'center', color: colors.muted, fontSize: 12 },
 });

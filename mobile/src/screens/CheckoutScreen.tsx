@@ -22,6 +22,7 @@ import { API_URL } from '../lib/supabase';
 import { availableDailyDeliveryWindows, buildDeliveryNote, customDeliveryDays, customSlotLabel, dailyDeliveryDay, DELIVERY_MEMOS, DELIVERY_NOTE_MAX, emergencyDeliveryDays } from '../lib/delivery-time';
 import CountryCodePicker from '../components/CountryCodePicker';
 import { orderMode } from '../lib/volume';
+import { useOnline } from '../lib/offline';
 import { labeledName, lineCounts, MIN_LINE_TOTAL_TZS, PACKAGES } from '../lib/variants';
 
 type DeliveryKind = 'window' | 'custom' | 'emergency';
@@ -67,6 +68,7 @@ type CheckoutOptions = {
 
 export default function CheckoutScreen({ navigation }: any) {
   const { lines: basketLines, mode, linePrice, clear, setLastOrderId } = useStore();
+  const online = useOnline();
   // Lines worth less than TZS 500 stay in the basket but are left out of this order.
   const lineEstimate = (line: (typeof basketLines)[number]) => {
     const unit = linePrice(line);
@@ -969,11 +971,13 @@ export default function CheckoutScreen({ navigation }: any) {
             </>
           ) : (
             <Pressable
-              style={[styles.primaryButton, { backgroundColor: tierTheme.button }, (busy || quoteLoading || !quote) && styles.disabled]}
+              style={[styles.primaryButton, { backgroundColor: tierTheme.button }, (busy || quoteLoading || !quote || !online) && styles.disabled]}
               onPress={startCheckout}
-              disabled={busy || quoteLoading || !quote}
+              disabled={busy || quoteLoading || !quote || !online}
             >
-              {busy
+              {!online
+                ? <Text style={[styles.primaryText, { color: tierTheme.buttonText }]}>Waiting for signal</Text>
+                : busy
                 ? <ActivityIndicator color={tierTheme.buttonText} />
                 : <Text style={[styles.primaryText, { color: tierTheme.buttonText }]}>
                   {checkoutPayment === 'cash_on_delivery'

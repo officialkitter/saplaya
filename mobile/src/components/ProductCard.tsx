@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import * as Haptics from '../lib/feel';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Product } from '../types';
 import { useStore } from '../store/StoreContext';
