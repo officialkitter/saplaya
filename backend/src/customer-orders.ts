@@ -5,7 +5,7 @@ type OrderItemRow = { unit?: string | null; products?: { unit?: string } | null 
 export async function customerOrders(db: SupabaseClient, customerId: string) {
   if (!customerId) throw new Error('A verified customer identity is required.');
   const result = await db.from('orders')
-    .select('id, mode, status, subtotal, delivery_fee, created_at, delivery_window, requested_delivery_at, payment_method, recipient_name, recipient_phone, delivery_address, order_items(product_id, qty, unit_price, unit, products(name, unit, image_url))')
+    .select('id, mode, status, subtotal, delivery_fee, discount, promo_code, created_at, delivery_window, requested_delivery_at, payment_method, recipient_name, recipient_phone, delivery_address, order_items(product_id, qty, unit_price, unit, products(name, unit, image_url))')
     .eq('customer_id', customerId)
     .order('created_at', { ascending: false })
     .limit(50);

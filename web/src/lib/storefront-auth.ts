@@ -8,7 +8,8 @@ const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 let customerClient: ReturnType<typeof createClient> | undefined;
 
 export class StorefrontRequestError extends UserFacingError {
-  constructor(readonly status: number, message: string = safeHttpErrorMessage(status)) {
+  /** The server's short reason code ("promo", "location_required"...), when it sent one. */
+  constructor(readonly status: number, message: string = safeHttpErrorMessage(status), readonly code?: string) {
     super(message);
   }
 }
@@ -93,7 +94,8 @@ export async function storefrontRequest<T>(path: string, input?: unknown): Promi
   // A proxy error page (e.g. a 502 during a deploy) is not JSON; keep the status-based message then.
   const result = await response.json().catch(() => null) as T | { error?: unknown } | null;
   if (!response.ok) {
-    throw new StorefrontRequestError(response.status, serverErrorMessage(result, response.status));
+    const code = result && typeof result === 'object' && 'code' in result && typeof (result as { code?: unknown }).code === 'string' ? (result as { code: string }).code : undefined;
+    throw new StorefrontRequestError(response.status, serverErrorMessage(result, response.status), code);
   }
   if (result === null) throw new StorefrontRequestError(502);
   return result as T;

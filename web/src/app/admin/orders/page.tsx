@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Guarded, PageHeader } from '@/components/admin/Guard';
 import { PaymentsAttention } from '@/components/admin/PaymentsAttention';
 import { CustomerContact } from '@/components/admin/CustomerContact';
+import { OrderPlaces } from '@/components/admin/OrderPlaces';
 import { DeliveryGuide } from '@/components/delivery/DeliveryGuide';
 import { Button } from '@/components/ui/Button';
 import { EmptyState, StatusPill } from '@/components/ui/Bits';
@@ -468,6 +469,9 @@ function Orders() {
               <div className="rounded-2xl bg-white p-4"><p className="text-ink-mute">Payment</p><p className="font-bold">{open.paymentMethod === 'cash_on_delivery' ? 'Payment on delivery' : 'Paid online'}</p></div>
             </div>
 
+            {!isFarmRole(me.role, me.roleScope) && (open.destination || open.shopperPin || open.discount) ? (
+              <OrderPlaces order={open} />
+            ) : null}
             {!isFarmRole(me.role, me.roleScope) && open.destination && open.status !== 'delivered' && open.status !== 'cancelled' && (
               <DeliveryGuide destination={open.destination} name={open.customerName} directions={open.deliveryNote} />
             )}

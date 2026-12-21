@@ -13,7 +13,7 @@ import { Btn, Chip, Empty, Notice, Title, ease } from './ui';
 type Batch = { id: string; batch_date: string; run: string; status: string };
 type Slip = {
   id: string; code: string; status: string; customer_name: string; customer_phone: string; delivery_area: string; delivery_address: string | null;
-  delivery_window: string; delivery_fee: number; subtotal: number; total: number;
+  delivery_window: string; delivery_fee: number; subtotal: number; total: number; discount?: number;
   destination?: { lat: number; lng: number } | null; directions?: string | null; source?: string;
   items: { line_id: string; name: string; unit: string; grade: string | null; qty: number; line_total: number }[];
 };
@@ -130,7 +130,7 @@ function SlipCard({ slip, me, index, onChanged }: { slip: Slip; me: Me; index: n
       <div className={s.tear} aria-hidden />
       <div className="flex items-center justify-between gap-3 bg-[#FAF8F1] px-4 py-3">
         <a href={`tel:${slip.customer_phone}`} className="inline-flex min-h-[44px] items-center gap-2 font-bold text-[#1B5E20]"><Phone size={17} /> {slip.customer_phone}</a>
-        <p className="text-right"><span className="block text-[12px] font-bold text-[#3D4A42]">incl. delivery {tzs(slip.delivery_fee)}</span><span className={cn(s.serif, 'text-[24px] font-bold')}>{tzs(slip.total)}</span></p>
+        <p className="text-right"><span className="block text-[12px] font-bold text-[#3D4A42]">incl. delivery {tzs(slip.delivery_fee)}{slip.discount ? `, promo -${tzs(slip.discount)}` : ''}</span><span className={cn(s.serif, 'text-[24px] font-bold')}>{tzs(slip.total)}</span></p>
       </div>
       <div className={cn(s.noPrint, 'grid gap-2 px-4 pb-4')}>
         {slip.destination && (

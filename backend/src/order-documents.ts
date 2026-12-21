@@ -31,6 +31,9 @@ export type OrderDocument = {
   lines: OrderDocumentLine[];
   subtotal: number;
   deliveryFee: number;
+  /** Promo discount, 0 when none. */
+  discount?: number;
+  promoCode?: string | null;
   total: number;
   payment:
     | { kind: 'on_delivery' }
@@ -99,6 +102,7 @@ export function receiptText(document: OrderDocument) {
     '',
     `Items: ${formatTzs(document.subtotal)}`,
     `Delivery: ${document.deliveryFee > 0 ? formatTzs(document.deliveryFee) : 'Free'}`,
+    ...(document.discount ? [`Promo ${document.promoCode ?? ''}: -${formatTzs(document.discount)}`] : []),
     `Total: ${formatTzs(document.total)}`,
     '',
     paymentWording(document),
@@ -140,6 +144,7 @@ export function receiptHtml(document: OrderDocument) {
       <table style="width:100%;border-collapse:collapse;font-size:14px">${rows}
         <tr><td colspan="2" style="padding:8px 0;text-align:right">Items</td><td style="padding:8px 0;text-align:right">${e(formatTzs(document.subtotal))}</td></tr>
         <tr><td colspan="2" style="padding:4px 0;text-align:right">Delivery</td><td style="padding:4px 0;text-align:right">${e(document.deliveryFee > 0 ? formatTzs(document.deliveryFee) : 'Free')}</td></tr>
+        ${document.discount ? `<tr><td colspan="2" style="padding:4px 0;text-align:right">Promo ${e(document.promoCode ?? '')}</td><td style="padding:4px 0;text-align:right">-${e(formatTzs(document.discount))}</td></tr>` : ''}
         <tr><td colspan="2" style="padding:8px 0;text-align:right;font-weight:bold;font-size:16px">Total</td><td style="padding:8px 0;text-align:right;font-weight:bold;font-size:16px;color:${GREEN}">${e(formatTzs(document.total))}</td></tr>
       </table>
       <div style="margin-top:16px;padding:12px 14px;border-radius:10px;background:${paid ? '#E8F5E9' : '#FFF8E1'};font-size:14px">${e(paymentWording(document))}</div>
@@ -237,6 +242,7 @@ export function invoicePdf(document: OrderDocument): Promise<Buffer> {
     };
     total('Items', formatTzs(document.subtotal));
     total('Delivery', document.deliveryFee > 0 ? formatTzs(document.deliveryFee) : 'Free');
+    if (document.discount) total(`Promo ${document.promoCode ?? ''}`.trim(), `-${formatTzs(document.discount)}`);
     total('Total', formatTzs(document.total), true);
 
     y += 10;
@@ -251,13 +257,14 @@ type OrderRow = {
   delivery_window: string | null; requested_delivery_at: string | null; special_instructions: string | null;
   contact_name: string | null; contact_email: string | null; contact_phone: string | null;
   recipient_name: string | null; recipient_phone: string | null; delivery_address: string | null;
+  discount?: number | null; promo_code?: string | null;
 };
 type ItemRow = { qty: number | string; unit_price: number | string; unit: string | null; package: string | null; products: { name: string; unit: string } | { name: string; unit: string }[] | null };
 type PaymentRow = { provider: string; status: string; paid_at: string | null; payment_amount: number | string | null; currency: string | null };
 
 export async function loadOrderDocument(db: SupabaseClient, orderId: string): Promise<OrderDocument | null> {
   const [orderResult, itemsResult, paymentResult] = await Promise.all([
-    db.from('orders').select('id, created_at, subtotal, delivery_fee, payment_method, delivery_window, requested_delivery_at, special_instructions, contact_name, contact_email, contact_phone, recipient_name, recipient_phone, delivery_address').eq('id', orderId).maybeSingle(),
+    db.from('orders').select('id, created_at, subtotal, delivery_fee, discount, promo_code, payment_method, delivery_window, requested_delivery_at, special_instructions, contact_name, contact_email, contact_phone, recipient_name, recipient_phone, delivery_address').eq('id', orderId).maybeSingle(),
     db.from('order_items').select('qty, unit_price, unit, package, products(name, unit)').eq('order_id', orderId),
     db.from('checkout_payments').select('provider, status, paid_at, payment_amount, currency').eq('order_id', orderId).maybeSingle(),
   ]);
@@ -296,7 +303,9 @@ export async function loadOrderDocument(db: SupabaseClient, orderId: string): Pr
     lines,
     subtotal,
     deliveryFee,
-    total: subtotal + deliveryFee,
+    discount: Number(order.discount ?? 0),
+    promoCode: order.promo_code ?? null,
+    total: subtotal + deliveryFee - Number(order.discount ?? 0),
     payment: order.payment_method === 'cash_on_delivery' || !payment
       ? { kind: 'on_delivery' }
       : {

@@ -11,6 +11,8 @@ type Order = {
   status: string;
   subtotal: number;
   delivery_fee: number;
+  discount?: number;
+  promo_code?: string | null;
   created_at: string;
   delivery_window: string | null;
   payment_method: string | null;
@@ -90,7 +92,7 @@ export default function OrdersPage() {
                 ))}
               </ul>
               <p className="mt-4 border-t border-line pt-3 text-right font-bold">
-                Total {formatPrice(order.subtotal + order.delivery_fee)}
+                {order.discount ? `Promo ${order.promo_code ?? ''} -${formatPrice(order.discount)} · ` : ''}Total {formatPrice(order.subtotal + order.delivery_fee - (order.discount ?? 0))}
               </p>
             </li>
           ))}

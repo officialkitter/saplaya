@@ -194,6 +194,12 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
           : 'morning',
         requestedDeliveryAt: typeof relatedOrder?.requested_delivery_at === 'string' ? relatedOrder.requested_delivery_at : null,
         destination: pinFrom(order.destination),
+        shopperPin: relatedOrder && typeof relatedOrder.shopper_lat === 'number' && typeof relatedOrder.shopper_lng === 'number'
+          ? { lat: relatedOrder.shopper_lat, lng: relatedOrder.shopper_lng, accuracy: typeof relatedOrder.shopper_accuracy_m === 'number' ? relatedOrder.shopper_accuracy_m : null }
+          : null,
+        discount: number(relatedOrder?.discount),
+        promoCode: typeof relatedOrder?.promo_code === 'string' ? relatedOrder.promo_code : null,
+        priceChannel: relatedOrder?.price_channel === 'online' || relatedOrder?.price_channel === 'office' ? relatedOrder.price_channel : null,
         deliveryNote: typeof relatedOrder?.special_instructions === 'string' && relatedOrder.special_instructions.trim() ? relatedOrder.special_instructions.trim() : null,
         paymentMethod: (['cash_on_delivery', 'stripe', 'snippe'] as const).find((method) => method === relatedOrder?.payment_method) ?? 'pesapal',
         area: text(order.area, 'Delivery location'),

@@ -98,7 +98,7 @@ export function validPlanDate(date: string, today: string) {
 }
 
 const PLAN_FIELDS = 'id, name, cadence, next_run_on, delivery_window, mode, budget, status, source_list_id, last_quote, last_quoted_at, confirmed_for, updated_at, order_plan_items(product_id, name, qty, unit, position)';
-const PRODUCT_FIELDS = 'id, name, unit, stock, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, active';
+const PRODUCT_FIELDS = 'id, name, category, unit, stock, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, active';
 
 type PlanRow = {
   id: string; customer_id?: string; name: string; cadence: Cadence; next_run_on: string; mode: 'retail' | 'wholesale';
@@ -107,12 +107,16 @@ type PlanRow = {
 
 const sortItems = (row: PlanRow) => [...(row.order_plan_items ?? [])].sort((a, b) => a.position - b.position).map(({ position: _p, ...item }) => ({ ...item, qty: Number(item.qty) }));
 
+/** Plans quote at the shopper's online price; index.ts plugs in the pricing rules. */
+let planPrices: <T extends Record<string, unknown>>(row: T) => T = (row) => row;
+export function usePlanPricing(convert: <T extends Record<string, unknown>>(row: T) => T) { planPrices = convert; }
+
 async function loadProducts(db: SupabaseClient, items: PlanItem[]) {
   const ids = [...new Set(items.map((item) => item.product_id).filter((id): id is string => Boolean(id)))];
   if (!ids.length) return [] as PricedProduct[];
   const { data, error } = await db.from('products').select(PRODUCT_FIELDS).in('id', ids);
   if (error) throw new Error(`Could not load plan products: ${error.message}`);
-  return (data ?? []) as PricedProduct[];
+  return ((data ?? []) as PricedProduct[]).map((row) => planPrices(row as unknown as Record<string, unknown>) as unknown as PricedProduct);
 }
 
 /**

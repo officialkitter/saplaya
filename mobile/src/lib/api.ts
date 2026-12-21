@@ -49,7 +49,7 @@ type AuthenticatedOptions = {
 };
 
 export class ApiRequestError extends UserFacingError {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = 'ApiRequestError';
   }
@@ -67,7 +67,13 @@ async function authenticatedRequest<T>(path: string, options: AuthenticatedOptio
   });
   const result = await response.json() as T | { error?: string };
   if (!response.ok) {
-    throw new ApiRequestError(safeHttpErrorMessage(response.status), response.status);
+    const body = result as { error?: unknown; code?: unknown } | null;
+    const code = typeof body?.code === 'string' ? body.code : undefined;
+    // Promo and location answers are written for shoppers, so they are shown as they come.
+    const message = (code === 'promo' || code === 'location_required') && typeof body?.error === 'string' && body.error.length <= 200
+      ? body.error
+      : safeHttpErrorMessage(response.status);
+    throw new ApiRequestError(message, response.status, code);
   }
   return result as T;
 }
@@ -93,6 +99,9 @@ export type CheckoutInput = {
   quoted_payment_amount?: number;
   recipient?: { name: string; phone: string };
   delivery_address?: string;
+  /** Where the phone is when the order is placed. Required for every app order. */
+  shopper_location?: { lat: number; lng: number; accuracy?: number };
+  promo_code?: string;
 };
 
 export type DeliveryEta = 'morning' | 'evening' | 'custom' | 'emergency' | '12h' | '24h' | '48h' | '72h' | '7d' | '10d' | '14d';
@@ -118,6 +127,10 @@ export type CheckoutQuote = {
   distance_fee: number;
   speed_fee: number;
   delivery_fee: number;
+  /** Promo discount, already taken off amount. */
+  discount?: number;
+  promo?: { code: string; title?: string; discount?: number; error?: string } | null;
+  price_channel?: 'online' | 'office';
   amount: number;
   payment_currency: string;
   payment_amount: number;
@@ -132,6 +145,8 @@ export async function fetchCheckoutQuote(input: {
   items: { product_id: string; qty: number; package?: PackageId }[];
   lat: number;
   lng: number;
+  client_platform?: 'mobile';
+  promo_code?: string;
 }): Promise<CheckoutQuote> {
   return authenticatedRequest<CheckoutQuote>('/checkout/quote', { method: 'POST', body: input });
 }
@@ -162,6 +177,8 @@ export type CustomerOrder = {
   status: import('../theme').OrderStatus;
   subtotal: number;
   delivery_fee: number;
+  discount?: number;
+  promo_code?: string | null;
   created_at: string;
   delivery_window?: DeliveryEta;
   requested_delivery_at?: string | null;
@@ -184,6 +201,7 @@ export function initializePayment(input: CheckoutInput) {
     delivery_fee: number;
     distance_km: number;
     subtotal: number;
+    discount?: number;
     items: { product_id: string; qty: number; unit_price: number }[];
   }>('/payments/initialize', { method: 'POST', body: input });
 }
@@ -193,6 +211,7 @@ export function placeCashOrder(input: CheckoutInput & { request_key: string }) {
     order_id: string;
     subtotal: number;
     delivery_fee: number;
+    discount?: number;
     amount: number;
     delivery_window: DeliveryEta;
     created_at: string;

@@ -186,6 +186,7 @@ export function SiteFooter({ variant = 'site' }: { variant?: 'site' | 'app' }) {
         siteLink('Questions (FAQ)', '/faq'),
         siteLink('Help centre', '/help'),
         siteLink('Privacy policy', '/privacy'),
+        siteLink('Promotions and offers', '/promotions'),
         ...(CONTACT.email ? [{ label: CONTACT.email, href: `mailto:${CONTACT.email}`, external: true }] : []),
       ],
     },

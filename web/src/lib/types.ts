@@ -127,6 +127,13 @@ export interface SupplierOrder {
   deliveryNote?: string | null;
   /** The customer's map pin from checkout. */
   destination?: { lat: number; lng: number } | null;
+  /** Where the shopper's device was when they ordered (platform staff only). */
+  shopperPin?: { lat: number; lng: number; accuracy: number | null } | null;
+  /** Promo discount on the whole order and its code. */
+  discount?: number;
+  promoCode?: string | null;
+  /** online: website or app prices; office: store prices. */
+  priceChannel?: 'online' | 'office' | null;
   paymentMethod?: 'pesapal' | 'stripe' | 'snippe' | 'paypal' | 'cash_on_delivery';
   area: string;
   mode: Mode;

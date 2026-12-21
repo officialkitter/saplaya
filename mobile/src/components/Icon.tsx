@@ -8,7 +8,7 @@ import {
   MapPinHouse, Mic, Minus, Moon, Navigation, Package, PartyPopper, PenLine, Phone, Plus, Radio, Receipt, Search,
   Settings, ShieldCheck, ShoppingBag, ShoppingBasket, ShoppingCart, SlidersHorizontal, Smartphone, Square, SquareCheck,
   Star, Store, Square as StopSquare, TreePine, Truck, Type, User, Users, UtensilsCrossed, Volume2, VolumeX, Wallet,
-  Wheat, Activity, Heart, X, Zap, LayoutGrid, CirclePlay, Atom, Award, Van, Package2, FileText, CircleUser, Share2, Carrot, Cherry, Milk, Droplet, Flower2, Bean, Egg, Fish, Drumstick, Coffee, ArrowUpDown, Citrus, Sprout, Cookie,
+  Wheat, Activity, Heart, X, Zap, LayoutGrid, CirclePlay, Atom, Award, Van, Package2, FileText, CircleUser, Share2, Carrot, Cherry, Milk, Droplet, Flower2, Bean, Egg, Fish, Drumstick, Coffee, ArrowUpDown, Citrus, Sprout, Cookie, TicketPercent,
   type LucideIcon,
 } from 'lucide-react-native';
 
@@ -91,6 +91,7 @@ const MAP = {
   library: Library,
   link: Link,
   'locate-outline': LocateFixed,
+  'pricetag-outline': TicketPercent,
   location: MapPin,
   'location-outline': MapPin,
   'lock-closed-outline': Lock,

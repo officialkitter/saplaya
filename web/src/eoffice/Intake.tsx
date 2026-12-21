@@ -25,7 +25,7 @@ type Line = {
   key: string; raw?: string; catalog_product_id: string | null; name: string; unit: string; grade: string | null;
   qty: string; unit_price: string; line_total: string; totalTouched: boolean; min_order_qty: number; flags: string[];
 };
-type Saved = { quote: { id: string; code: string; status: string; subtotal: number; delivery_fee: number; customer_name: string; customer_phone: string; delivery_date: string; delivery_window: string; lines: { name: string; qty: number; unit: string; line_total: number }[] } };
+type Saved = { quote: { id: string; code: string; status: string; subtotal: number; delivery_fee: number; discount?: number | null; customer_name: string; customer_phone: string; delivery_date: string; delivery_window: string; lines: { name: string; qty: number; unit: string; line_total: number }[] } };
 
 const FLAG_TEXT: Record<string, string> = {
   quantity: 'Check quantity', unit: 'Check unit', off_catalog: 'Not in catalog', unit_differs: 'Unit differs', below_100: 'Under 100 TZS', price: 'Set a price',
@@ -361,7 +361,7 @@ function SavedQuote({ quote, onNext }: { quote: Saved['quote']; onNext: () => vo
         </motion.div>
         <motion.h1 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35, duration: 0.5, ease }} className={cn(s.serif, 'mt-5 text-[44px] font-bold leading-none')}>{quote.code}</motion.h1>
         <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.55 }} className="mt-2 text-[17px] text-[#3D4A42]">
-          {quote.customer_name} · {tzs(quote.subtotal + quote.delivery_fee)}
+          {quote.customer_name} · {tzs(quote.subtotal + quote.delivery_fee - (quote.discount ?? 0))}
         </motion.p>
       </div>
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.7, ease }} className="mx-auto mt-8 max-w-xl space-y-4">

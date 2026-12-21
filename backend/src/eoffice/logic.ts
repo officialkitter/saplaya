@@ -164,10 +164,23 @@ export function splitSlips(input: { quotes: SlipQuote[]; lines: SlipLine[] }): S
   return { slips, dispatch: [...queues.values()] };
 }
 
+/** Takes each quote's promo discount off its slip total and off its route's cash to collect. */
+export function withDiscounts<T extends SplitOutput>(split: T, discountOf: Map<string, number>): T {
+  const slips = split.slips.map((slip) => {
+    const discount = Math.max(0, discountOf.get(slip.id) ?? 0);
+    return discount ? { ...slip, discount, total: Math.max(0, slip.total - discount) } : slip;
+  });
+  const dispatch = split.dispatch.map((queue) => ({
+    ...queue,
+    cash_to_collect: Math.max(0, queue.cash_to_collect - queue.quote_ids.reduce((sum, id) => sum + Math.max(0, discountOf.get(id) ?? 0), 0)),
+  }));
+  return { ...split, slips, dispatch };
+}
+
 // ---------- Ledger and audit chain ----------
 
 export type LedgerInput = {
-  quotes: { delivery_date: string; status: string; subtotal: number; delivery_fee: number; has_micro: boolean }[];
+  quotes: { delivery_date: string; status: string; subtotal: number; delivery_fee: number; discount?: number; has_micro: boolean }[];
   batches: { batch_date: string; bought_sales: number; market_cost: number }[];
 };
 export type LedgerDay = {
@@ -189,7 +202,7 @@ export function ledgerSummary(input: LedgerInput) {
     const entry = day(quote.delivery_date);
     entry.orders += 1;
     if (quote.has_micro) entry.micro_orders += 1;
-    entry.booked_sales += quote.subtotal;
+    entry.booked_sales += quote.subtotal - (quote.discount ?? 0);
     entry.delivery_fees += quote.delivery_fee;
   }
   for (const batch of input.batches) {

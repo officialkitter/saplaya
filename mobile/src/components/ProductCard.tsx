@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
 import { Icon } from './Icon';
@@ -11,7 +11,8 @@ import { useCurrency } from '../lib/currency';
 import { quickAddQuantity, volumeTier } from '../lib/volume';
 import { useFly } from '../store/FlyContext';
 import ProductImage from './ProductImage';
-import { optionLabel } from '../lib/variants';
+import { optionLabel, optionSwatches } from '../lib/variants';
+import OptionChips from './OptionChips';
 
 function formatQty(qty: number) {
   return Number.isInteger(qty) ? String(qty) : qty.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
@@ -21,8 +22,24 @@ function formatQty(qty: number) {
  * The same card as on www.saplaya.org: the whole card is the photo, with the category at the
  * top-left and a round basket button at the bottom-right. A tap on the photo slides up the name,
  * price and details; "View details" opens the product page.
+ *
+ * A family (beans: yellow, green, red...) is one card. Colour dots or short codes (A B C, S M L)
+ * along the bottom switch the option: the photo slides to that option's photo and the price
+ * changes with it, so each option always shows its own picture and its own price.
  */
-export default function ProductCard({ product, index, wide, onPress }: { product: Product; index: number; wide?: boolean; onPress: () => void }) {
+export default function ProductCard({ product: lead, options, index, wide, onPress }: {
+  product: Product;
+  /** Every option of this product's family, the lead included. */
+  options?: Product[];
+  index: number;
+  wide?: boolean;
+  onPress: (chosen: Product) => void;
+}) {
+  const family = options && options.length > 1 ? options : null;
+  const [activeId, setActiveId] = useState(lead.id);
+  const [direction, setDirection] = useState(1);
+  const product = family?.find((option) => option.id === activeId) ?? lead;
+  const chips = useMemo(() => (family ? optionSwatches(family) : null), [family]);
   const [revealed, setRevealed] = useState(false);
   const [bump, setBump] = useState<{ key: number; delta: number } | null>(null);
   const buttonRef = useRef<View>(null);
@@ -38,6 +55,18 @@ export default function ProductCard({ product, index, wide, onPress }: { product
   const fill = product.image_fit === 'fill' && Boolean(product.image_url);
   const minimum = Math.max(1, product.wholesale_min_qty);
   const option = optionLabel(product);
+  const wasPrice = baseMode !== 'wholesale' && product.price_before_offer && price !== null && product.price_before_offer > price ? product.price_before_offer : null;
+  const pick = (id: string) => {
+    if (!family || id === product.id) return;
+    const from = family.findIndex((item) => item.id === product.id);
+    const to = family.findIndex((item) => item.id === id);
+    setDirection(to >= from ? 1 : -1);
+    setActiveId(id);
+    void Haptics.selectionAsync().catch(() => {});
+    const chosen = family[to];
+    const chosenPrice = priceOf(chosen, 1);
+    AccessibilityInfo.announceForAccessibility(`${optionLabel(chosen) || chosen.name}${chosenPrice === null ? '' : `, ${formatPrice(chosenPrice)} per ${chosen.unit}`}`);
+  };
 
   const addOne = () => {
     if (!increment) return;
@@ -67,22 +96,48 @@ export default function ProductCard({ product, index, wide, onPress }: { product
           accessibilityState={{ expanded: revealed }}
           style={({ pressed }) => [StyleSheet.absoluteFill, pressed && !reduceMotion ? { transform: [{ scale: 0.985 }] } : null]}
         >
-          <ProductImage
-            uri={product.image_url}
-            name={product.name}
-            fit={product.image_fit}
-            frame={product.image_frame}
-            style={fill ? StyleSheet.absoluteFill : styles.cutout}
-            fallbackColor={tierTheme.soft}
-            iconColor={tierTheme.icon}
-          />
+          <MotiView
+            key={product.id}
+            from={family && !reduceMotion ? { opacity: 0, translateX: 36 * direction } : { opacity: 1, translateX: 0 }}
+            animate={{ opacity: 1, translateX: 0 }}
+            transition={{ type: 'timing', duration: reduceMotion ? 0 : 320 }}
+            style={StyleSheet.absoluteFill}
+          >
+            <ProductImage
+              uri={product.image_url}
+              name={product.name}
+              fit={product.image_fit}
+              frame={product.image_frame}
+              style={fill ? StyleSheet.absoluteFill : styles.cutout}
+              fallbackColor={tierTheme.soft}
+              iconColor={tierTheme.icon}
+            />
+          </MotiView>
           {soldOut && <View style={styles.soldOutShade} />}
         </Pressable>
 
         {/* Top-left: the category, as on the website. */}
-        <View pointerEvents="none" style={styles.category}>
+        <View pointerEvents="none" style={[styles.category, family && styles.categoryShort]}>
           <Text numberOfLines={1} style={styles.categoryText}>{product.category}</Text>
         </View>
+
+        {/* Options: the price of the one shown, and dots or short codes to switch. */}
+        {family && chips && !revealed && (
+          <>
+            <MotiView
+              key={`price-${product.id}`}
+              pointerEvents="none"
+              from={reduceMotion ? { opacity: 1, translateY: 0 } : { opacity: 0, translateY: -6 }}
+              animate={{ opacity: 1, translateY: 0 }}
+              transition={{ type: 'timing', duration: reduceMotion ? 0 : 260 }}
+              style={styles.pricePill}
+            >
+              <Text numberOfLines={1} style={[styles.pricePillText, { color: tierTheme.accent }]}>{price === null ? 'At checkout' : formatPrice(price)}</Text>
+              {wasPrice ? <Text numberOfLines={1} style={styles.wasPrice}>{formatPrice(wasPrice)}</Text> : null}
+            </MotiView>
+            <OptionChips swatches={chips.swatches} heading={chips.heading} activeId={product.id} onPick={pick} narrow={!wide} />
+          </>
+        )}
 
         {/* Bottom-right: add to basket, with the quantity already in the basket. */}
         <View style={styles.basketSpot}>
@@ -144,6 +199,7 @@ export default function ProductCard({ product, index, wide, onPress }: { product
               {price === null ? 'Price at checkout' : formatPrice(price)}
               <Text style={styles.unit}> / {product.unit}</Text>
             </Text>
+            {wasPrice ? <Text style={styles.wasLine}>Was {formatPrice(wasPrice)}</Text> : null}
             {baseMode === 'wholesale' && <Text style={[styles.note, { color: tierTheme.accent }]}>Min {product.wholesale_min_qty} {product.unit}</Text>}
             {baseMode === 'mixed' && product.wholesale_price > 0 && product.wholesale_price < product.retail_price && (
               <Text style={[styles.note, { color: '#8F6B00' }]}>Wholesale {formatPrice(product.wholesale_price)}</Text>
@@ -157,7 +213,7 @@ export default function ProductCard({ product, index, wide, onPress }: { product
                   <Text accessibilityLiveRegion="polite" style={styles.stepText}>{formatQty(qty)} {product.unit} in basket</Text>
                 </View>
               )}
-              <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`} hitSlop={8} style={styles.details}>
+              <Pressable onPress={() => onPress(product)} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`} hitSlop={8} style={styles.details}>
                 <Text style={styles.detailsText}>View details</Text>
                 <Icon name="arrow-forward" size={13} color={colors.green} />
               </Pressable>
@@ -186,6 +242,7 @@ const styles = StyleSheet.create({
   cutout: { position: 'absolute', left: 12, right: 12, top: 44, bottom: 56 },
   soldOutShade: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.45)' },
   category: { position: 'absolute', left: 10, top: 10, maxWidth: '70%', borderRadius: 999, backgroundColor: 'rgba(255,213,79,0.96)', paddingHorizontal: 11, paddingVertical: 5, ...shadow },
+  categoryShort: { maxWidth: '42%' },
   categoryText: { fontSize: 11, fontWeight: '800', color: colors.ink },
   basketSpot: { position: 'absolute', right: 10, bottom: 10, zIndex: 3, flexDirection: 'row', alignItems: 'center', gap: 8 },
   minus: { backgroundColor: colors.white },
@@ -208,6 +265,10 @@ const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: 1, borderColor: 'rgba(46,125,50,0.4)', backgroundColor: '#E8F5E9' },
   stepButton: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   stepText: { paddingHorizontal: 10, paddingVertical: 5, textAlign: 'center', fontSize: 11, fontWeight: '800', color: colors.green },
+  pricePill: { position: 'absolute', right: 10, top: 10, maxWidth: '58%', borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.96)', paddingHorizontal: 10, paddingVertical: 4, alignItems: 'flex-end', ...shadow },
+  pricePillText: { fontSize: 13, fontWeight: '900' },
+  wasPrice: { fontSize: 10, fontWeight: '700', color: colors.muted, textDecorationLine: 'line-through' },
+  wasLine: { fontSize: 11, fontWeight: '700', color: colors.muted, textDecorationLine: 'line-through' },
   details: { minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: 3 },
   detailsText: { fontSize: 12, fontWeight: '800', color: colors.green },
 });

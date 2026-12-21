@@ -8,7 +8,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 
 export type MessageQuote = {
   code: string; customer_name: string; delivery_area: string; delivery_date: string; delivery_window: string;
-  delivery_fee: number; subtotal: number;
+  delivery_fee: number; subtotal: number; discount?: number;
   lines: { name: string; qty: number; unit: string; line_total: number }[];
 };
 
@@ -23,7 +23,8 @@ export function englishMessage(quote: MessageQuote, mallName: string) {
     '',
     ...quote.lines.map((line) => `- ${line.name}, ${qty(Number(line.qty))} ${line.unit}: ${money(line.line_total)}`),
     `Delivery: ${money(quote.delivery_fee)}`,
-    `Total: ${money(quote.subtotal + quote.delivery_fee)}`,
+    ...(quote.discount ? [`Promo: -${money(quote.discount)}`] : []),
+    `Total: ${money(quote.subtotal + quote.delivery_fee - (quote.discount ?? 0))}`,
     '',
     `Delivery to ${quote.delivery_area} on ${day}, in the ${quote.delivery_window}.`,
     'Reply YES to confirm, or tell us what to change.',
@@ -67,7 +68,7 @@ export async function translateMessage(client: Anthropic | null, model: string, 
 
 export type MessageOrder = {
   code: string; customer_name: string; status: string; area: string;
-  delivery_fee: number; lines: { name: string; qty: number; unit: string; line_total: number }[];
+  delivery_fee: number; discount?: number; lines: { name: string; qty: number; unit: string; line_total: number }[];
 };
 
 export const ORDER_MESSAGE_KINDS = ['summary', 'packing', 'on_the_way', 'delivered', 'call_back'] as const;
@@ -76,10 +77,11 @@ export type OrderMessageKind = typeof ORDER_MESSAGE_KINDS[number];
 /** A message about a platform order, in English, built from the saved order so amounts are exact. */
 export function orderMessage(order: MessageOrder, kind: OrderMessageKind) {
   const first = order.customer_name.trim().split(/\s+/)[0] || 'there';
-  const subtotal = order.lines.reduce((sum, line) => sum + line.line_total, 0);
+  const subtotal = order.lines.reduce((sum, line) => sum + line.line_total, 0) - (order.discount ?? 0);
   const summary = [
     ...order.lines.map((line) => `- ${line.name}, ${qty(Number(line.qty))} ${line.unit}: ${money(line.line_total)}`),
     `Delivery: ${money(order.delivery_fee)}`,
+    ...(order.discount ? [`Promo: -${money(order.discount)}`] : []),
     `Total: ${money(subtotal + order.delivery_fee)}`,
   ];
   const opening: Record<OrderMessageKind, string[]> = {

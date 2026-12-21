@@ -200,3 +200,75 @@ export function smallestWorthwhile(product: Pick<Product, 'retail_price' | 'unit
   const exact = MIN_LINE_TOTAL_TZS / product.retail_price;
   return WEIGHED.has(product.unit.trim().toLowerCase()) ? Math.max(0.25, Math.ceil(exact * 4) / 4) : Math.max(1, Math.ceil(exact));
 }
+
+/* ---------------------------------------------------------------- option chips */
+
+/**
+ * How each option of a family shows on a product card, as small as it can be while still clear:
+ * a colour dot for colours, "A B C" for grades, "S M L" for sizes, a short word otherwise.
+ * `full` keeps the whole words for screen readers.
+ */
+export type OptionSwatch = { id: string; short: string; full: string; colors: string[] | null; soldOut: boolean };
+
+const SHORT: Partial<Record<Dimension, Record<string, string>>> = {
+  size_class: { small: 'S', medium: 'M', large: 'L' },
+  tier: { essential: 'Ess', classic: 'Cls', premium: 'Prm' },
+  ripeness: { ripe: 'Ripe', ready_soon: 'Soon', green: 'Green' },
+  cultivation: { organic: 'Org', conventional: 'Std' },
+  condition: { fresh: 'Fresh', dried: 'Dried' },
+};
+
+function shortValue(key: DrawerDimension, value: string | null) {
+  if (!value) return 'Std';
+  if (key === 'grade') return value.toUpperCase();
+  const mapped = isCustom(key) ? undefined : SHORT[key]?.[value];
+  if (mapped) return mapped;
+  const word = value.replace(/_/g, ' ').trim().split(/\s+/)[0] ?? value;
+  const nice = word.charAt(0).toUpperCase() + word.slice(1);
+  return nice.length > 6 ? `${nice.slice(0, 5)}.` : nice;
+}
+
+export function optionSwatches(options: Product[]): { swatches: OptionSwatch[]; byColor: boolean; heading: string } {
+  const dimensions = drawerDimensions(options);
+  const keys = dimensions.map((dimension) => dimension.key);
+  const byColor = keys.includes('color');
+  // Colour is shown by the dot; the next option that differs (grade, size...) adds a short code.
+  const textKeys = keys.filter((key) => key !== 'color').slice(0, byColor ? 1 : 2);
+  const heading = dimensions.map((dimension) => dimension.label).slice(0, 2).join(' and ') || 'Option';
+  const swatches = options.map((option) => {
+    const colorValue = byColor ? valueOf(option, 'color') : null;
+    return {
+      id: option.id,
+      short: textKeys.map((key) => shortValue(key, valueOf(option, key))).join(' '),
+      full: drawerTitle(option, options) || optionLabel(option) || 'Standard',
+      colors: byColor ? COLOR_SWATCH[colorValue ?? 'mixed'] ?? COLOR_SWATCH.mixed : null,
+      soldOut: option.stock < 1,
+    };
+  });
+  return { swatches, byColor, heading };
+}
+
+/**
+ * One card per family, as on the website: the first listing of each family leads, and all of
+ * its options (from the whole catalog, in stock first, then cheapest) ride along on the card.
+ */
+export function groupFamilies(products: Product[], catalog: Product[] = products): { lead: Product; options: Product[] }[] {
+  const byFamily = new Map<string, Product[]>();
+  for (const item of catalog) {
+    const id = item.variant?.family?.id;
+    if (!id) continue;
+    const list = byFamily.get(id);
+    if (list) list.push(item); else byFamily.set(id, [item]);
+  }
+  const seen = new Set<string>();
+  return products.flatMap((product) => {
+    const id = product.variant?.family?.id;
+    if (!id) return [{ lead: product, options: [product] }];
+    if (seen.has(id)) return [];
+    seen.add(id);
+    const options = [...(byFamily.get(id) ?? [product])]
+      .sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0) || a.retail_price - b.retail_price);
+    const lead = options.includes(product) ? product : options[0];
+    return [{ lead, options }];
+  });
+}

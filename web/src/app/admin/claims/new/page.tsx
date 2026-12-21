@@ -203,6 +203,7 @@ function AssistedOrder() {
     if (customer.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim())) return setError('Check the email address, or leave it empty.');
     if (!place && addressQuery.trim().length < 3) return setError('Enter the delivery address.');
     if (quote.delivery_fee > 0 && !acceptedFee) return setError('Confirm the delivery charge with the customer and tick the box.');
+    if (!place) return setError('Pick the delivery location from the search so the driver has a map pin.');
     const address = [place?.label ?? addressQuery.trim(), note.trim()].filter(Boolean).join(' - ').slice(0, 500);
     const input = {
       client_platform: 'web' as const,

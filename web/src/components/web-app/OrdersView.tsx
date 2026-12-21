@@ -26,6 +26,8 @@ type Order = {
   status: string;
   subtotal: number;
   delivery_fee: number;
+  discount?: number;
+  promo_code?: string | null;
   created_at: string;
   delivery_window: string | null;
   requested_delivery_at?: string | null;
@@ -101,7 +103,7 @@ function OrderCard({ order, options, onReorder }: { order: Order; options: Deliv
         ))}
       </ul>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-        <p className="font-bold">Total {formatPrice(order.subtotal + order.delivery_fee)}</p>
+        <p className="font-bold">{order.discount ? `Promo ${order.promo_code ?? ''} -${formatPrice(order.discount)} · ` : ''}Total {formatPrice(order.subtotal + order.delivery_fee - (order.discount ?? 0))}</p>
         {onReorder && <button type="button" onClick={() => onReorder(order)} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-leaf px-4 text-sm font-bold text-white"><RotateCcw size={16} aria-hidden /> Reorder</button>}
       </div>
     </li>

@@ -25,6 +25,8 @@ export type Product = {
   variant?: ProductVariant;
   /** Unit prices with Classic or Premium packaging, worked out by the server for this product. */
   package_prices?: Partial<Record<'classic' | 'premium', { retail: number; wholesale: number }>>;
+  /** Shop price before the running offer, when an offer applies to this product. */
+  price_before_offer?: number | null;
 };
 
 export type ProductVariant = {

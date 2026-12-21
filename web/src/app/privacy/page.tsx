@@ -28,8 +28,13 @@ export default function PrivacyPage() {
             </p>
             <p className="mt-2">
               If you allow location access, we use your device coordinates to identify nearby farms, display your area
-              and calculate delivery. You can decline location permission, although some delivery features require it.
-              The app may save your chosen delivery location on your device.
+              and calculate delivery. The app may save your chosen delivery location on your device.
+            </p>
+            <p className="mt-2">
+              Placing an order requires location access. With each order we record two places: the delivery location,
+              and where your device is when you order. If you order for someone else, this lets our team reach both
+              you and the person receiving the order. Farms preparing your order see only a first name and the area;
+              the driver delivering it sees the address and phone number needed to reach the door.
             </p>
           </section>
           <section>

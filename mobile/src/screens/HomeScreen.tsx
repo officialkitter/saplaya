@@ -22,10 +22,11 @@ import { colors, glass, glassElevated, volumeTheme } from '../theme';
 import { Cabinet, Product, Promo } from '../types';
 import { useCurrency } from '../lib/currency';
 import CurrencySelector from '../components/CurrencySelector';
+import { groupFamilies } from '../lib/variants';
 
 type CatalogRow =
   | { kind: 'heading'; key: string; title: string; description: string; count: number; expanded: boolean }
-  | { kind: 'products'; key: string; products: Product[] };
+  | { kind: 'products'; key: string; products: { lead: Product; options: Product[] }[] };
 
 function categoryGroup(category = ''): 'horticulture' | 'grains' | 'essentials' {
   const value = category.toLocaleLowerCase();
@@ -99,10 +100,11 @@ export default function HomeScreen({ navigation }: any) {
 
   const catalogRows = useMemo<CatalogRow[]>(() => {
     if (searching) {
-      return items.length ? [
+      const results = groupFamilies(items);
+      return results.length ? [
         { kind: 'heading', key: 'heading-results', title: 'Search results', description: 'Products matching your selected filters.', count: 0, expanded: true },
-        ...Array.from({ length: Math.ceil(items.length / columns) }, (_, index) => ({
-          kind: 'products' as const, key: `results-${items[index * columns].id}`, products: items.slice(index * columns, index * columns + columns),
+        ...Array.from({ length: Math.ceil(results.length / columns) }, (_, index) => ({
+          kind: 'products' as const, key: `results-${results[index * columns].lead.id}`, products: results.slice(index * columns, index * columns + columns),
         })),
       ] : [];
     }
@@ -113,13 +115,15 @@ export default function HomeScreen({ navigation }: any) {
       { key: 'essentials', title: 'Cooking essentials', description: 'Pantry staples including oils, sauces, spices and more.' },
     ];
     return groups.flatMap(({ key, title, description }) => {
-      const products = items.filter((product) => {
+      const matching = items.filter((product) => {
         if (key !== 'fresh') return categoryGroup(product.category) === key;
         const harvested = Date.parse(product.harvested_at);
         const age = Date.now() - harvested;
         return categoryGroup(product.category) === 'horticulture'
           && Number.isFinite(harvested) && age >= 0 && age < 24 * 60 * 60 * 1000;
       });
+      // Each family is one card with its options on it, as on the website.
+      const products = groupFamilies(matching, items);
       if (!products.length) return [];
       const expanded = expandedSections[key] ?? false;
       const visibleProducts = expanded ? products : products.slice(0, 3);
@@ -127,7 +131,7 @@ export default function HomeScreen({ navigation }: any) {
         { kind: 'heading' as const, key: `heading-${key}`, title, description, count: products.length, expanded },
         ...Array.from({ length: Math.ceil(visibleProducts.length / columns) }, (_, index) => ({
           kind: 'products' as const,
-          key: `${key}-${visibleProducts[index * columns].id}`,
+          key: `${key}-${visibleProducts[index * columns].lead.id}`,
           products: visibleProducts.slice(index * columns, index * columns + columns),
         })),
       ];
@@ -407,8 +411,8 @@ export default function HomeScreen({ navigation }: any) {
           </View>
         ) : (
           <View style={styles.productRow}>
-            {item.products.map((product, productIndex) => (
-              <ProductCard key={product.id} product={product} index={index + productIndex} wide={columns === 2 && item.products.length === 1} onPress={() => navigation.navigate('Product', { product })} />
+            {item.products.map(({ lead, options }, productIndex) => (
+              <ProductCard key={lead.id} product={lead} options={options} index={index + productIndex} wide={columns === 2 && item.products.length === 1} onPress={(chosen) => navigation.navigate('Product', { product: chosen })} />
             ))}
           </View>
         )}

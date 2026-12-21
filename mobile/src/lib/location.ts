@@ -9,6 +9,8 @@ import { UserFacingError } from './user-facing-error';
 export type Place = { lat: number; lng: number; label: string; approximate: boolean };
 
 const FALLBACK: Place = { lat: STORE.lat + 0.018, lng: STORE.lng, label: 'Choose your location', approximate: true };
+/** True until the shopper picks a delivery place or the phone finds one. */
+export const isPlaceUnset = (place: Place) => place.approximate && place.label === FALLBACK.label && place.lat === FALLBACK.lat && place.lng === FALLBACK.lng;
 const STORAGE_KEY = 'saplaya-delivery-place';
 const GENERIC_LOCATION_NAME = /(^|,\s*)(unnamed(?: road| street)?|unknown(?: location)?|your location|current area)(?=$|,\s*)/i;
 
@@ -80,12 +82,25 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+export type ShopperPin = { lat: number; lng: number; accuracy?: number };
+
+/** Where this phone is right now: sent with every order so the team can reach the shopper. */
+export async function readShopperPin(): Promise<ShopperPin> {
+  const position = await readDevicePosition();
+  const accuracy = position.coords.accuracy;
+  return {
+    lat: position.coords.latitude,
+    lng: position.coords.longitude,
+    ...(typeof accuracy === 'number' && Number.isFinite(accuracy) ? { accuracy: Math.min(100_000, Math.round(accuracy)) } : {}),
+  };
+}
+
 /**
  * Reads the phone's position without ever hanging: a quick network fix first, then GPS,
  * then the last known position. Phones without GPS, with location switched off or
  * indoors still get a place, or a clear reason and a way forward.
  */
-async function readCurrentLocation(): Promise<Place> {
+async function readDevicePosition() {
   let permission = await Location.getForegroundPermissionsAsync();
   if (permission.status !== 'granted' && permission.canAskAgain) permission = await Location.requestForegroundPermissionsAsync();
   if (permission.status !== 'granted') {
@@ -111,6 +126,11 @@ async function readCurrentLocation(): Promise<Place> {
     .catch(() => lastKnown);
   if (!position) throw new LocationProblem('unavailable', 'Could not find your position. Move near a window and try again, or search your address.');
 
+  return position;
+}
+
+async function readCurrentLocation(): Promise<Place> {
+  const position = await readDevicePosition();
   const label = await readAreaLabel(position.coords.latitude, position.coords.longitude);
   const accuracy = position.coords.accuracy ?? Infinity;
   return {

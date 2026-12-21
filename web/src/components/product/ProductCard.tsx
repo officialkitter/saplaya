@@ -11,7 +11,8 @@ import { useStorefrontCart } from '@/lib/cart';
 import { useLists } from '@/lib/lists';
 import { listContainsProduct } from '@/lib/lists-model';
 import { basketTarget, cardDescription } from '@/lib/product-card';
-import { COLOR_SWATCH, drawerTitle, optionLabel, productGrade } from '@/lib/product-variants';
+import { optionLabel, productGrade } from '@/lib/product-variants';
+import { optionSwatches } from '@/lib/option-swatch';
 import type { StorefrontProduct } from '@/lib/storefront';
 import { useDismiss } from '@/lib/use-dismiss';
 import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
@@ -114,6 +115,17 @@ const iconButton = 'relative grid h-10 w-10 place-items-center rounded-full shad
  * The options of one product as small chips ("Grade A", a colour dot with "Red"). Choosing one switches
  * the whole card to it: photo, price, stock and what goes into the basket.
  */
+/** The photo slides in from the side of the option chosen; the old one leaves the other way. */
+const SLIDE = {
+  enter: (direction: number) => ({ opacity: 0, x: direction ? `${direction * 35}%` : 0 }),
+  center: { opacity: 1, x: 0 },
+  exit: (direction: number) => ({ opacity: 0, x: direction ? `${direction * -35}%` : 0 }),
+};
+const FADE = { enter: { opacity: 0 }, center: { opacity: 1 }, exit: { opacity: 0 } };
+
+/** How many options show before a "+N" chip; tapping it shows the rest. */
+const VISIBLE_OPTIONS = 4;
+
 function OptionChips({ options, current, onPick, name, className = '' }: {
   options: StorefrontProduct[];
   current: StorefrontProduct;
@@ -121,27 +133,48 @@ function OptionChips({ options, current, onPick, name, className = '' }: {
   name: string;
   className?: string;
 }) {
+  const [all, setAll] = useState(false);
+  const { swatches, byColor, heading } = optionSwatches(options);
+  const activeIndex = swatches.findIndex((swatch) => swatch.id === current.id);
+  // Keep the chosen option visible even when it sits past the first few.
+  const visible = all || swatches.length <= VISIBLE_OPTIONS + 1
+    ? swatches
+    : [...swatches.slice(0, VISIBLE_OPTIONS), ...(activeIndex >= VISIBLE_OPTIONS ? [swatches[activeIndex]] : [])];
+  const hidden = swatches.length - visible.length;
+  const stop = (event: React.MouseEvent) => { event.preventDefault(); event.stopPropagation(); };
   return (
-    <div role="radiogroup" aria-label={`${name} options`} className={`flex min-w-0 flex-wrap items-end gap-1 ${className}`}>
-      {options.map((option) => {
-        const active = option.id === current.id;
-        const label = drawerTitle(option, options) || optionLabel(option) || 'Standard';
-        const swatch = option.variant?.color ? COLOR_SWATCH[option.variant.color] : undefined;
+    <div role="radiogroup" aria-label={`${name}: choose ${heading.toLowerCase()}`} className={`flex min-w-0 flex-wrap items-center gap-1 ${className}`}>
+      {visible.map((swatch) => {
+        const active = swatch.id === current.id;
+        const option = options.find((item) => item.id === swatch.id)!;
+        const dotOnly = byColor && !swatch.short;
         return (
           <button
-            key={option.id}
+            key={swatch.id}
             type="button"
             role="radio"
             aria-checked={active}
-            aria-label={`${label}${option.stock < 1 ? ', sold out' : ''}`}
-            onClick={(event) => { event.preventDefault(); event.stopPropagation(); onPick(option); }}
-            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-extrabold shadow-sm ring-1 transition ${active ? 'bg-leaf text-white ring-leaf' : 'bg-white/95 text-ink ring-black/10 hover:ring-leaf'} ${option.stock < 1 ? 'opacity-60 line-through' : ''}`}
+            title={`${swatch.full}${swatch.soldOut ? ' (sold out)' : ''}`}
+            aria-label={`${swatch.full}${swatch.soldOut ? ', sold out' : ''}`}
+            onClick={(event) => { stop(event); onPick(option); }}
+            className={`relative inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-full text-[11px] font-extrabold shadow-sm transition duration-200 motion-safe:hover:scale-110 ${dotOnly ? 'w-7' : 'min-w-7 px-2'} ${active ? 'bg-leaf text-white ring-2 ring-sun ring-offset-1 ring-offset-white/0' : 'bg-white/95 text-ink ring-1 ring-black/10 hover:ring-leaf'} ${swatch.soldOut ? 'opacity-50' : ''}`}
           >
-            {swatch && <span aria-hidden className="h-2.5 w-2.5 rounded-full ring-1 ring-black/15" style={{ background: swatch }} />}
-            <span className="max-w-[7rem] truncate">{label}</span>
+            {swatch.color && <span aria-hidden className={`${dotOnly ? 'h-4 w-4' : 'h-2.5 w-2.5'} rounded-full ring-1 ring-black/20`} style={{ background: swatch.color }} />}
+            {swatch.short && <span className="max-w-[4.5rem] truncate">{swatch.short}</span>}
+            {swatch.soldOut && <span aria-hidden className="absolute inset-x-1 top-1/2 h-px -rotate-12 bg-current" />}
           </button>
         );
       })}
+      {hidden > 0 && (
+        <button
+          type="button"
+          onClick={(event) => { stop(event); setAll(true); }}
+          aria-label={`Show ${hidden} more ${heading.toLowerCase()} options`}
+          className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-sun px-2 text-[11px] font-extrabold text-ink shadow-sm ring-1 ring-black/10 transition motion-safe:hover:scale-110"
+        >
+          +{hidden}
+        </button>
+      )}
     </div>
   );
 }
@@ -175,6 +208,21 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
   const [activeId, setActiveId] = useState(() => (lead.stock < 1 ? options.find((option) => option.stock > 0)?.id : undefined) ?? lead.id);
   const product = options.find((option) => option.id === activeId) ?? lead;
   const switchable = options.length > 1;
+  // Which way the photo slides when the option changes: forward (1) or back (-1).
+  const [direction, setDirection] = useState(0);
+  const pick = (option: StorefrontProduct) => {
+    const from = options.findIndex((item) => item.id === activeId);
+    const to = options.findIndex((item) => item.id === option.id);
+    setDirection(to >= from ? 1 : -1);
+    setActiveId(option.id);
+  };
+  const step = (delta: number) => {
+    const from = options.findIndex((item) => item.id === activeId);
+    const next = options[(from + delta + options.length) % options.length];
+    setDirection(delta);
+    setActiveId(next.id);
+  };
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const { add, setQuantity, lines, preferredMode } = useStorefrontCart();
   const { lists } = useLists();
   const saved = lists.some((list) => listContainsProduct(list, product.id));
@@ -238,6 +286,16 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
     <article
       ref={cardRef}
       onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false); }}
+      // Phones: swipe the photo sideways to see the next option.
+      onTouchStart={switchable ? (event) => { swipe.current = { x: event.touches[0].clientX, y: event.touches[0].clientY }; } : undefined}
+      onTouchEnd={switchable ? (event) => {
+        const start = swipe.current;
+        swipe.current = null;
+        if (!start) return;
+        const dx = event.changedTouches[0].clientX - start.x;
+        const dy = event.changedTouches[0].clientY - start.y;
+        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+      } : undefined}
       className="group relative isolate aspect-[4/5] overflow-clip rounded-3xl bg-white shadow-soft ring-1 ring-black/5 transition duration-500 hover:shadow-lift motion-safe:hover:-translate-y-1"
     >
       {/* The whole card is the photo. */}
@@ -249,13 +307,15 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
         className="absolute inset-0 block focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-leaf"
       >
         {/* Cut-out photos: the whole product on white, never cropped. Photos with their own background fill the card. */}
-        <AnimatePresence initial={false}>
+        <AnimatePresence initial={false} custom={direction}>
           <motion.span
-            key={product.image_url ?? product.id}
-            initial={reduce ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
+            key={product.id}
+            custom={direction}
+            variants={reduce ? FADE : SLIDE}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
             className={fill ? 'absolute inset-0' : 'absolute inset-x-3 bottom-14 top-12 sm:inset-x-5 sm:bottom-16 sm:top-14'}
           >
             <SmartImage
@@ -356,7 +416,7 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
         <OptionChips
           options={options}
           current={product}
-          onPick={(option) => setActiveId(option.id)}
+          onPick={pick}
           name={product.name}
           className={`absolute bottom-3 left-2.5 ${qty > 0 ? 'right-[6.75rem] sm:right-[7.5rem]' : 'right-16 sm:right-[4.5rem]'} z-20 transition duration-200 sm:bottom-4 sm:left-3 ${open ? 'pointer-events-none opacity-0' : ''} group-has-[:focus-visible]:pointer-events-none group-has-[:focus-visible]:opacity-0 [@media(hover:hover)]:group-hover:pointer-events-none [@media(hover:hover)]:group-hover:opacity-0`}
         />
@@ -370,11 +430,18 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
           <Link href={href} tabIndex={-1} className="hover:text-leaf-deep">{product.name}</Link>
         </h3>
         {switchable
-          ? <OptionChips options={options} current={product} onPick={(option) => setActiveId(option.id)} name={product.name} className="mt-1 pb-0.5" />
+          ? <OptionChips options={options} current={product} onPick={pick} name={product.name} className="mt-1 pb-0.5" />
           : optionLabel(product) ? <p className="line-clamp-1 text-xs font-bold text-ink-soft">{optionLabel(product)}</p> : null}
         <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 font-display text-base font-extrabold" style={{ color: theme.accent }}>
-          {price === null ? 'Price at checkout' : market.formatPrice(price)}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.span key={`${product.id}-${price}`} initial={reduce ? false : { y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -10, opacity: 0 }} transition={{ duration: 0.22 }}>
+              {price === null ? 'Price at checkout' : market.formatPrice(price)}
+            </motion.span>
+          </AnimatePresence>
           <span className="font-sans text-xs font-semibold text-ink-mute">/ {product.unit}</span>
+          {tier === 'retail' && product.price_before_offer && price !== null && product.price_before_offer > price && (
+            <s className="font-sans text-xs font-bold text-red-600/80" aria-label={`was ${market.formatPrice(product.price_before_offer)}`}>{market.formatPrice(product.price_before_offer)}</s>
+          )}
           {preferredMode === 'wholesale' && price !== null && price < product.retail_price && (
             <s className="font-sans text-xs font-bold text-red-600/80">{market.formatPrice(product.retail_price)}</s>
           )}

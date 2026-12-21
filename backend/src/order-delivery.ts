@@ -14,9 +14,28 @@ export function orderDeliveryDetails(
   order: OperationalOrder | undefined,
   buyer: { name?: string | null; phone?: string | null },
   paymentContact: { name?: string | null; phone?: string | null },
-  options: { mayViewBuyerContact: boolean; supplierScoped: boolean },
+  options: {
+    mayViewBuyerContact: boolean;
+    supplierScoped: boolean;
+    /**
+     * Farm accounts only: false for anyone who is not the driver carrying this order right now.
+     * They see a first name and a rough area (enough to pack and plan), never a phone, the full
+     * address or the map pin.
+     */
+    deliveryAccess?: boolean;
+  },
 ) {
   const fullName = order?.recipient_name || order?.contact_name || paymentContact.name || buyer.name || 'Customer';
+  if (options.supplierScoped && options.deliveryAccess === false) {
+    return {
+      customer_name: fullName.split(/\s+/)[0],
+      customer_phone: '',
+      recipient: null,
+      delivery_address: null,
+      destination: null,
+      area: roughArea(order?.delivery_address) ?? 'Shared with the driver',
+    };
+  }
   const deliveryAddress = typeof order?.delivery_address === 'string' && order.delivery_address.trim()
     ? order.delivery_address.trim()
     : null;
@@ -38,4 +57,14 @@ export function orderDeliveryDetails(
       ? `${Number(order.dest_lat).toFixed(4)}, ${Number(order.dest_lng).toFixed(4)}`
       : 'Delivery location'),
   };
+}
+
+/**
+ * The neighbourhood and town of an address, without the house or street: the last two parts of
+ * "Plot 12, Mikocheni B, Dar es Salaam", or nothing for a one-part address (it may be the house).
+ */
+export function roughArea(address: string | null | undefined): string | null {
+  const parts = (address ?? '').split(',').map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  return parts.slice(-2).join(', ');
 }

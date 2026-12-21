@@ -15,6 +15,7 @@ import { bestByGroup, budgetBasics, buildCombo, comboItems, groupKey, rankByOrde
 import { DEFAULT_PACKAGE_PERCENTAGES, MAX_PACKAGE_PERCENT, PACKAGE_IDS, packageOverridesFrom, withPackageOverrides, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
 import { customerOrders } from './customer-orders.js';
 import { orderDeliveryDetails } from './order-delivery.js';
+import { DEFAULT_ONLINE_PRICING, channelPrice, onlinePricingFrom, onlinePricingSchema, onlineUnitPrice, priceBeforeOffer, publicOffer, type OnlinePricing, type PriceChannel } from './pricing.js';
 import {
   amountInMinorUnits,
   isE164Phone,
@@ -59,7 +60,7 @@ import { createServices as createEofficeServices, probeServices as probeEofficeS
 import { createPhotoRouter } from './photo-routes.js';
 import { photoFit, photoFrame, type PhotoBox, type PhotoFit, type PhotoFitChoice, type PhotoFrame } from './photos.js';
 import { createListsRouter } from './lists.js';
-import { createPlansRouter, type NotifyFn } from './plans.js';
+import { createPlansRouter, usePlanPricing, type NotifyFn } from './plans.js';
 import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
 import { createNotificationsRouter, createNotifier, firebasePushSender, runProductWatch } from './notify.js';
 import { clientIp, createPublicFormsRouter, createRateLimiter } from './public-forms.js';
@@ -1063,7 +1064,7 @@ app.post('/admin/supplier-orders/:id/message', requirePerm('orders.view'), async
     return res.status(503).json({ error: publicErrorMessage(scopeError) });
   }
   let q = db.from('supplier_orders')
-    .select('id, order_id, supplier_id, status, orders!supplier_orders_order_id_fkey(id, delivery_fee, delivery_speed_fee, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(qty, unit_price, unit, products(name, unit))')
+    .select('id, order_id, supplier_id, status, orders!supplier_orders_order_id_fkey(id, delivery_fee, delivery_speed_fee, discount, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(qty, unit_price, unit, products(name, unit))')
     .eq('id', id.data);
   if (allowedSupplierIds) q = q.in('supplier_id', allowedSupplierIds);
   const { data: row, error } = await q.maybeSingle();
@@ -1079,7 +1080,9 @@ app.post('/admin/supplier-orders/:id/message', requirePerm('orders.view'), async
     customer_name: name,
     status: String(row.status),
     area: String(order.delivery_address || 'your address').split(',')[0].trim() || 'your address',
-    delivery_fee: Number(order.delivery_fee ?? 0) + Number(order.delivery_speed_fee ?? 0),
+    // orders.delivery_fee already includes the delivery speed fee.
+    delivery_fee: Number(order.delivery_fee ?? 0),
+    discount: Number(order.discount ?? 0),
     lines: ((row.order_items ?? []) as Record<string, any>[]).map((item) => ({
       name: String(item.products?.name ?? 'Item'),
       qty: Number(item.qty),
@@ -1245,6 +1248,9 @@ async function loadStorefrontSelection(location: { lat: number; lng: number } | 
     products.push(...(data ?? []));
     if ((data?.length ?? 0) < queryBatchSize) break;
   }
+  // Shoppers see online prices everywhere: lists, filters, sorting, Highlights.
+  const pricing = await loadOnlinePricing();
+  for (let index = 0; index < products.length; index += 1) products[index] = onlineRow(products[index], pricing);
 
   const supplierIds = [...new Set(products.map((product) => product.supplier_id))];
   const catalogIds = [...new Set(products.map((product) => product.catalog_product_id).filter((id): id is string => !!id))];
@@ -1770,11 +1776,60 @@ async function packageRatesByProduct(items: { package?: string }[], productIds: 
   return (productId: string) => byProduct.get(productId) ?? base;
 }
 
+/**
+ * Online pricing (markup, season, offer, rounding) as stored in platform_settings, cached for
+ * 30 seconds. Saving it in admin refreshes the cache at once.
+ */
+let onlinePricingCache: { value: OnlinePricing; at: number } | null = null;
+async function loadOnlinePricing(force = false): Promise<OnlinePricing> {
+  if (!force && onlinePricingCache && Date.now() - onlinePricingCache.at < 30_000) return onlinePricingCache.value;
+  const { data, error } = await db.from('platform_settings').select('online_pricing').eq('id', 'primary').maybeSingle();
+  if (error || !data) {
+    console.error('Could not load online pricing:', error?.message ?? 'Settings are not initialized.');
+    return onlinePricingCache?.value ?? DEFAULT_ONLINE_PRICING;
+  }
+  onlinePricingCache = { value: onlinePricingFrom(data.online_pricing), at: Date.now() };
+  return onlinePricingCache.value;
+}
+const currentOnlinePricing = () => onlinePricingCache?.value ?? DEFAULT_ONLINE_PRICING;
+usePlanPricing((row) => onlineRow(row));
+
+/** Team-placed orders (admin assist, admin orders) sell at store prices; shoppers at online prices. */
+const priceChannelFor = (req: Request): PriceChannel => (req.path.startsWith('/admin/') ? 'office' : 'online');
+
+/**
+ * A listing as shoppers see it: every tier at its online price. The store prices stay on the
+ * row (store_*) for package prices, which are marked up after the package percentage, exactly
+ * like the database does it.
+ */
+function onlineRow<T extends Record<string, any>>(product: T, pricing = currentOnlinePricing()): T {
+  if (product.store_retail_price !== undefined) return product;
+  const category = typeof product.category === 'string' ? product.category : null;
+  const online = (value: unknown) => {
+    const price = Number(value);
+    return Number.isFinite(price) && price > 0 ? onlineUnitPrice(price, pricing, category) : value;
+  };
+  const was = Number(product.retail_price) > 0 ? priceBeforeOffer(Number(product.retail_price), pricing, category) : null;
+  return {
+    ...product,
+    store_retail_price: product.retail_price,
+    store_wholesale_price: product.wholesale_price,
+    retail_price: online(product.retail_price),
+    wholesale_price: online(product.wholesale_price),
+    ...('bulk_price' in product ? { bulk_price: product.bulk_price == null ? null : online(product.bulk_price) } : {}),
+    ...('mega_bulk_price' in product ? { mega_bulk_price: product.mega_bulk_price == null ? null : online(product.mega_bulk_price) } : {}),
+    price_before_offer: was,
+  };
+}
+
 /** Unit prices for the Classic and Premium packages at the public price tiers. */
 function packagePrices(product: Record<string, any>, rates: PackagePercentages) {
+  const pricing = currentOnlinePricing();
+  const category = typeof product.category === 'string' ? product.category : null;
+  const online = (value: number | null) => (value === null || product.store_retail_price === undefined ? value : onlineUnitPrice(value, pricing, category));
   const at = (pkg: 'classic' | 'premium') => ({
-    retail: packageUnitPrice(Number(product.retail_price), pkg, rates),
-    wholesale: packageUnitPrice(Number(product.wholesale_price), pkg, rates),
+    retail: online(packageUnitPrice(Number(product.store_retail_price ?? product.retail_price), pkg, rates)),
+    wholesale: online(packageUnitPrice(Number(product.store_wholesale_price ?? product.wholesale_price), pkg, rates)),
   });
   return { classic: at('classic'), premium: at('premium') };
 }
@@ -1808,6 +1863,8 @@ function storefrontItem(product: Record<string, any>, distance: number | null, v
     ...photoDisplay(visiblePhoto(product.image_url) ?? familyPhotoFor(variant)),
     harvested_at: product.harvested_at,
     updated_at: product.updated_at,
+    /** Online price before a running offer, for a struck-through "was" price; null without an offer. */
+    price_before_offer: product.price_before_offer ?? null,
     farm_distance_km: distance === null ? null : Number(distance.toFixed(2)),
     package_prices: packagePrices(product, withPackageOverrides(rates, variant?.family ? familyPackageRates.get(variant.family.id) : null)),
     ...(variant ? { variant } : {}),
@@ -1866,7 +1923,8 @@ app.get('/families/:id', async (req, res) => {
     console.error('Could not load family farms:', supplierError.message);
     return res.status(500).json({ error: 'Could not load this product.' });
   }
-  const selected = selectStorefrontProducts(listings ?? [], suppliers ?? [], new Set(rows.map((row) => row.id)), location);
+  const pricing = await loadOnlinePricing();
+  const selected = selectStorefrontProducts((listings ?? []).map((listing) => onlineRow(listing, pricing)), suppliers ?? [], new Set(rows.map((row) => row.id)), location);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const rates = await loadPackageRates();
   const drawers = selected.map(({ product, distance }) => storefrontItem(product, distance, publicVariant(byId.get(product.catalog_product_id!), family), rates));
@@ -1941,7 +1999,7 @@ app.get('/products/:id', async (req, res) => {
     catalogResult.data?.price_approved ? [catalogResult.data.id] : [],
   );
   const [selected] = selectStorefrontProducts(
-    [product],
+    [onlineRow(product, await loadOnlinePricing())],
     supplierResult.data ? [supplierResult.data] : [],
     approvedCatalogIds,
     null,
@@ -2144,6 +2202,47 @@ app.get('/admin/payments/gateway-status', requirePerm('settings.manage'), async 
   }
 });
 
+const shopperLocationSchema = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  accuracy: z.number().nonnegative().max(100_000).optional(),
+});
+const promoCodeSchema = z.string().trim().max(20).transform((code) => code.toUpperCase().replace(/\s+/g, ''))
+  .refine((code) => code === '' || /^[A-Z0-9]{3,20}$/.test(code), 'Promo codes are 3 to 20 letters and numbers.');
+
+/**
+ * Nobody orders blind: the delivery pin is always required, and a shopper ordering for
+ * themselves or someone else must share where their own device is, so the team can reach
+ * both people. Team-placed orders only need the delivery pin.
+ */
+function orderLocationProblem(channel: PriceChannel, value: { lat?: number; lng?: number; shopper_location?: unknown }) {
+  if (value.lat === undefined || value.lng === undefined) {
+    return 'Set the delivery location on the map before placing the order.';
+  }
+  if (channel === 'online' && !value.shopper_location) {
+    return 'Allow location access so we can see where this order is placed from. If your app does not ask, update Saplaya.';
+  }
+  return null;
+}
+
+/** Where a promo is being used: the website, the app, or the team on a customer's behalf. */
+const promoSource = (req: Request, platform?: 'mobile' | 'web') => (req.path.startsWith('/admin/') ? 'assisted' : platform === 'web' ? 'web' : 'app');
+
+type PromoResult = { ok: true; code: string; title: string; discount: number } | { ok: false; reason: string };
+async function evaluatePromo(code: string, customerId: string | null, phone: string | null, subtotal: number, fee: number, source: string): Promise<PromoResult> {
+  const { data, error } = await db.rpc('promo_evaluate', {
+    p_code: code, p_customer: customerId, p_phone: phone, p_subtotal: subtotal, p_fee: fee, p_source: source,
+  });
+  if (error || !data) {
+    console.error('Could not check a promo code:', error?.message ?? 'No result.');
+    return { ok: false, reason: 'Promo codes cannot be checked right now. Try again shortly or remove the code.' };
+  }
+  const result = data as Record<string, unknown>;
+  return result.ok === true
+    ? { ok: true, code: String(result.code), title: String(result.title ?? ''), discount: Number(result.discount) || 0 }
+    : { ok: false, reason: String(result.reason ?? 'This code is not valid.') };
+}
+
 const checkoutFields = z.object({
   client_platform: z.enum(['mobile', 'web']).default('mobile'),
   mode: z.enum(['retail', 'wholesale', 'bulk', 'mega_bulk']),
@@ -2170,6 +2269,9 @@ const checkoutFields = z.object({
   }),
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
+  /** Where the shopper's device is right now (it may differ from the delivery pin). */
+  shopper_location: shopperLocationSchema.optional(),
+  promo_code: promoCodeSchema.optional(),
   customer: z.object({
     name: z.string().trim().min(1).max(120),
     /** Optional: many shoppers have no email. Missing or blank becomes an empty string; the phone is required. */
@@ -2224,6 +2326,10 @@ const checkoutQuoteSchema = z.object({
   lng: z.number().min(-180).max(180).optional(),
   currency: z.string().regex(/^[A-Za-z]{3}$/).transform((currency) => currency.toUpperCase()).default('TZS'),
   requested_delivery_at: checkoutFields.shape.requested_delivery_at,
+  client_platform: z.enum(['mobile', 'web']).optional(),
+  promo_code: promoCodeSchema.optional(),
+  /** Lets a promo's once-per-customer rule also match guests by phone. */
+  phone: z.string().trim().max(32).optional(),
 }).superRefine(refineDeliveryWindow);
 
 function normalizedProductName(name: string) {
@@ -2234,6 +2340,8 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
   const parsed = checkoutQuoteSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const { mode: _postedMode, delivery_window: deliveryWindow, items, lat, lng, currency } = parsed.data;
+  const channel = priceChannelFor(req);
+  const pricing = await loadOnlinePricing();
   const { data: requestedProducts, error: requestedError } = await db
     .from('products')
     .select('id, name, catalog_product_id, wholesale_min_qty')
@@ -2250,13 +2358,13 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
   const catalogIds = [...new Set(requestedProducts.map((product) => product.catalog_product_id).filter((id): id is string => !!id))];
   const candidateQueries = await Promise.all([
     db.from('products')
-      .select('id, name, catalog_product_id, stock, active, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers!inner(latitude, longitude, status)')
+      .select('id, name, catalog_product_id, stock, active, category, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers!inner(latitude, longitude, status)')
       .eq('active', true)
       .gt('stock', 0)
       .in('name', names),
     catalogIds.length
       ? db.from('products')
-          .select('id, name, catalog_product_id, stock, active, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers!inner(latitude, longitude, status)')
+          .select('id, name, catalog_product_id, stock, active, category, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers!inner(latitude, longitude, status)')
           .eq('active', true)
           .gt('stock', 0)
           .in('catalog_product_id', catalogIds)
@@ -2330,7 +2438,7 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
     selectedProductIds.add(selected.product.id);
     selectedProductsForMode.push({ wholesale_min_qty: Number(selected.product.wholesale_min_qty) });
     const basePrice = priceForQuantity(selected.product, item.qty);
-    const unitPrice = basePrice === null ? null : packageUnitPrice(basePrice, item.package, ratesFor(selected.product.id));
+    const unitPrice = basePrice === null ? null : channelPrice(packageUnitPrice(basePrice, item.package, ratesFor(selected.product.id)), channel, pricing, (selected.product as { category?: string | null }).category ?? null);
     if (unitPrice === null) {
       return res.status(409).json({ error: `A price is not configured for ${requested.name}. Remove it from your basket or contact Saplaya.` });
     }
@@ -2373,7 +2481,12 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
     return res.status(409).json({ error: 'The selected delivery option is not currently available.' });
   }
   const { distance_fee: distanceFee, speed_fee: speedFee } = charge;
-  const amount = subtotal + distanceFee + speedFee;
+  // A code that can't be used never blocks the quote: the reason comes back with it.
+  const promo = parsed.data.promo_code
+    ? await evaluatePromo(parsed.data.promo_code, req.userId ?? null, parsed.data.phone ?? null, subtotal, distanceFee + speedFee, promoSource(req, parsed.data.client_platform))
+    : null;
+  const discount = promo?.ok ? promo.discount : 0;
+  const amount = subtotal + distanceFee + speedFee - discount;
   const paymentQuoteResult = await paymentQuoteFor(amount, currency, true);
   if ('error' in paymentQuoteResult) {
     return res.status(paymentQuoteResult.status).json({ error: paymentQuoteResult.error });
@@ -2387,6 +2500,9 @@ const checkoutQuoteHandler = async (req: AuthedRequest, res: Response) => {
     distance_fee: distanceFee,
     speed_fee: speedFee,
     delivery_fee: distanceFee + speedFee,
+    discount,
+    promo: promo ? (promo.ok ? { code: promo.code, title: promo.title, discount: promo.discount } : { code: parsed.data.promo_code, error: promo.reason }) : null,
+    price_channel: channel,
     amount,
     payment_amount: paymentQuote.payment_amount,
     payment_currency: paymentQuote.currency,
@@ -2472,6 +2588,10 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
     delivery_fee_accepted: deliveryFeeAccepted, quoted_delivery_fee: quotedDeliveryFee,
     currency, quoted_payment_amount: quotedPaymentAmount, recipient, delivery_address: deliveryAddress,
   } = parsed.data;
+  const channel = priceChannelFor(req);
+  const locationProblem = orderLocationProblem(channel, parsed.data);
+  if (locationProblem) return res.status(409).json({ error: locationProblem, code: 'location_required' });
+  const pricing = await loadOnlinePricing();
   const enteredPhone = parsed.data.payment_phone ?? customer.phone;
   const phone = normalizedTanzanianPhone(enteredPhone) ?? enteredPhone;
   if (provider.requiresPhone && !isE164Phone(phone)) {
@@ -2490,7 +2610,7 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
 
   const { data: products, error: productError } = await db
     .from('products')
-    .select('id, name, stock, active, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers!inner(latitude, longitude, status)')
+    .select('id, name, stock, active, category, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers!inner(latitude, longitude, status)')
     .in('id', items.map((item) => item.product_id));
   if (productError) return res.status(500).json({ error: 'Could not validate the basket.' });
   if (!products || products.length !== items.length) {
@@ -2517,7 +2637,7 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
     console.error('Could not load product package pricing:', error instanceof Error ? error.message : error);
     return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
   }
-  const pricedItems: { product_id: string; qty: number; unit_price: number; package?: string }[] = [];
+  const pricedItems: { product_id: string; qty: number; unit_price: number; price_channel: PriceChannel; package?: string }[] = [];
   for (const item of items) {
     const product = products.find((candidate) => candidate.id === item.product_id);
     if (!product || !product.active) {
@@ -2527,7 +2647,7 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: `${product.name} no longer has enough stock.` });
     }
     const basePrice = priceForQuantity(product, item.qty);
-    const price = basePrice === null ? null : packageUnitPrice(basePrice, item.package, ratesFor(product.id));
+    const price = basePrice === null ? null : channelPrice(packageUnitPrice(basePrice, item.package, ratesFor(product.id)), channel, pricing, product.category ?? null);
     if (price === null) {
       return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
@@ -2541,7 +2661,7 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
       return res.status(409).json({ error: `Accurate delivery coordinates are not available for ${product.name}.` });
     }
     distance = Math.max(distance, supplierDistance);
-    pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price, ...(item.package ? { package: item.package } : {}) });
+    pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price, price_channel: channel, ...(item.package ? { package: item.package } : {}) });
     subtotal += Math.round(price * item.qty);
   }
   const lineMinimum = await basketMinimumProblem(pricedItems);
@@ -2575,7 +2695,12 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
   if (fee > 0 && !deliveryFeeAccepted) {
     return res.status(409).json({ error: 'Accept the quoted delivery charge before continuing.' });
   }
-  const amount = subtotal + fee;
+  const promo = parsed.data.promo_code
+    ? await evaluatePromo(parsed.data.promo_code, req.userId ?? null, customer.phone, subtotal, fee, promoSource(req, clientPlatform))
+    : null;
+  if (promo && !promo.ok) return res.status(409).json({ error: promo.reason, code: 'promo' });
+  const discount = promo?.ok ? promo.discount : 0;
+  const amount = subtotal + fee - discount;
   const paymentQuoteResult = await paymentQuoteFor(amount, currency);
   if ('error' in paymentQuoteResult) {
     return res.status(paymentQuoteResult.status).json({ error: paymentQuoteResult.error });
@@ -2613,6 +2738,12 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
     delivery_address: deliveryAddress ?? null,
     delivery_window: deliveryWindow,
     client_platform: clientPlatform,
+    discount,
+    promo_code: promo?.ok ? promo.code : null,
+    price_channel: channel,
+    shopper_lat: parsed.data.shopper_location?.lat ?? null,
+    shopper_lng: parsed.data.shopper_location?.lng ?? null,
+    shopper_accuracy_m: parsed.data.shopper_location?.accuracy ?? null,
     amount,
     payment_amount: paymentQuote.payment_amount,
     currency: paymentQuote.currency,
@@ -2673,6 +2804,7 @@ const paymentInitializeHandler = async (req: AuthedRequest, res: Response) => {
       delivery_fee: fee,
       distance_km: Number(distance.toFixed(2)),
       subtotal,
+      discount,
       items: pricedItems,
     });
   } catch (error) {
@@ -2707,10 +2839,14 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
   if (currency !== 'TZS') {
     return res.status(400).json({ error: 'Cash on delivery is only available in TZS.' });
   }
+  const channel = priceChannelFor(req);
+  const locationProblem = orderLocationProblem(channel, parsed.data);
+  if (locationProblem) return res.status(409).json({ error: locationProblem, code: 'location_required' });
+  const pricing = await loadOnlinePricing();
 
   const { data: products, error: productError } = await db
     .from('products')
-    .select('id, name, stock, active, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers!inner(latitude, longitude, status)')
+    .select('id, name, stock, active, category, retail_price, wholesale_price, wholesale_min_qty, bulk_price, mega_bulk_price, suppliers!inner(latitude, longitude, status)')
     .in('id', items.map((item) => item.product_id));
   if (productError) {
     console.error('Could not validate cash-on-delivery basket:', productError.message);
@@ -2740,7 +2876,7 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
     console.error('Could not load product package pricing:', error instanceof Error ? error.message : error);
     return res.status(503).json({ error: 'Package pricing is not available right now. Choose Essential or try again shortly.' });
   }
-  const pricedItems: { product_id: string; qty: number; unit_price: number; package?: string }[] = [];
+  const pricedItems: { product_id: string; qty: number; unit_price: number; price_channel: PriceChannel; package?: string }[] = [];
   for (const item of items) {
     const product = products.find((candidate) => candidate.id === item.product_id);
     if (!product || !product.active) {
@@ -2750,7 +2886,7 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
       return res.status(400).json({ error: `${product.name} no longer has enough stock.` });
     }
     const basePrice = priceForQuantity(product, item.qty);
-    const price = basePrice === null ? null : packageUnitPrice(basePrice, item.package, ratesFor(product.id));
+    const price = basePrice === null ? null : channelPrice(packageUnitPrice(basePrice, item.package, ratesFor(product.id)), channel, pricing, product.category ?? null);
     if (price === null) {
       return res.status(409).json({ error: `A price is not configured for ${product.name}.` });
     }
@@ -2764,7 +2900,7 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
       return res.status(409).json({ error: `Accurate delivery coordinates are not available for ${product.name}.` });
     }
     distance = Math.max(distance, supplierDistance);
-    pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price, ...(item.package ? { package: item.package } : {}) });
+    pricedItems.push({ product_id: item.product_id, qty: item.qty, unit_price: price, price_channel: channel, ...(item.package ? { package: item.package } : {}) });
     subtotal += Math.round(price * item.qty);
   }
   const lineMinimum = await basketMinimumProblem(pricedItems);
@@ -2799,7 +2935,11 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
   if (fee > 0 && !deliveryFeeAccepted) {
     return res.status(409).json({ error: 'Accept the quoted delivery charge before placing your order.' });
   }
-  const { data: orderId, error: orderError } = await db  .rpc('place_cash_on_delivery_order', {
+  // The promo is checked again and recorded inside the same transaction as the order.
+  const { data: orderId, error: orderError } = await db.rpc('place_cash_order_v2', {
+    p_promo_code: parsed.data.promo_code || null,
+    p_source: promoSource(req, parsed.data.client_platform),
+    p_shopper: parsed.data.shopper_location ?? null,
     p_customer: req.userId,
     p_request_key: requestKey,
     p_mode: mode,
@@ -2822,6 +2962,9 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
     if (message.includes('Checkout request key was reused')) {
       return res.status(409).json({ error: 'Your basket changed while the order was being placed. Review it and try again.' });
     }
+    if (message.startsWith('Promo code: ')) {
+      return res.status(409).json({ error: message.slice('Promo code: '.length), code: 'promo' });
+    }
     if (/not enough stock|no longer available|price .* changed|wholesale minimum|delivery charge has changed|order mode|refresh checkout|delivery window|delivery timeframe|delivery option|recipient details|delivery address/i.test(message)) {
       return res.status(409).json({ error: message });
     }
@@ -2839,7 +2982,7 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
 
   const [{ data: savedOrder, error: savedOrderError }, { data: savedItems, error: savedItemsError }] = await Promise.all([
     db.from('orders')
-      .select('id, subtotal, delivery_fee, delivery_window, recipient_name, recipient_phone, delivery_address, created_at')
+      .select('id, subtotal, delivery_fee, discount, promo_code, delivery_window, recipient_name, recipient_phone, delivery_address, created_at')
       .eq('id', orderId)
       .eq('customer_id', req.userId)
       .single(),
@@ -2866,7 +3009,9 @@ const cashOrderHandler = async (req: AuthedRequest, res: Response) => {
     order_id: orderId,
     subtotal: Number(savedOrder.subtotal),
     delivery_fee: Number(savedOrder.delivery_fee),
-    amount: Number(savedOrder.subtotal) + Number(savedOrder.delivery_fee),
+    discount: Number(savedOrder.discount ?? 0),
+    promo_code: savedOrder.promo_code ?? null,
+    amount: Number(savedOrder.subtotal) + Number(savedOrder.delivery_fee) - Number(savedOrder.discount ?? 0),
     delivery_window: savedOrder.delivery_window,
     recipient: savedOrder.recipient_name ? {
       name: savedOrder.recipient_name,
@@ -3531,7 +3676,7 @@ app.get('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest, 
   if (allowedSupplierIds?.length === 0) return res.json([]);
   let q = db
     .from('supplier_orders')
-    .select('id, order_id, supplier_id, status, updated_at, orders!supplier_orders_order_id_fkey(id, mode, created_at, delivery_fee, dest_lat, dest_lng, customer_id, delivery_window, requested_delivery_at, special_instructions, payment_method, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(id, product_id, qty, unit_price, products(name, unit)), supplier_order_assignments(team_member_id, team_members!supplier_order_assignments_team_member_id_fkey(full_name))')
+    .select('id, order_id, supplier_id, status, updated_at, orders!supplier_orders_order_id_fkey(id, mode, created_at, delivery_fee, dest_lat, dest_lng, customer_id, delivery_window, requested_delivery_at, special_instructions, payment_method, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address, discount, promo_code, price_channel, shopper_lat, shopper_lng, shopper_accuracy_m, shopper_located_at), order_items!order_items_supplier_order_id_fkey(id, product_id, qty, unit_price, products(name, unit)), supplier_order_assignments(team_member_id, team_members!supplier_order_assignments_team_member_id_fkey(full_name))')
     .order('updated_at', { ascending: false })
     .limit(300);
   if (allowedSupplierIds) q = q.in('supplier_id', allowedSupplierIds);
@@ -3566,15 +3711,27 @@ app.get('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest, 
     const paymentContact = paymentContactByOrderId.get(row.order_id);
     const assignment = relationRecord(row.supplier_order_assignments);
     const assignee = relationRecord(assignment?.team_members);
+    // Farms see a first name and an area. Only the farm driver carrying this order sees how to reach the door.
+    const deliveryAccess = !m.supplier_id
+      || (m.role === 'driver' && assignment?.team_member_id === m.id && ['packing', 'en_route'].includes(String(row.status)));
     const delivery = orderDeliveryDetails(
       order,
       { name: customer?.full_name, phone: customer?.phone },
       { name: paymentContact?.customer_name, phone: paymentContact?.customer_phone },
-      { mayViewBuyerContact: mayViewCustomerContact, supplierScoped: Boolean(m.supplier_id) },
+      { mayViewBuyerContact: mayViewCustomerContact, supplierScoped: Boolean(m.supplier_id), deliveryAccess },
     );
-    const orderForResponse = order && !mayViewCustomerContact
-      ? { ...order, contact_name: null, contact_phone: null }
-      : order;
+    const orderForResponse = !order ? order
+      : !m.supplier_id ? order
+      : {
+        id: order.id, mode: order.mode, created_at: order.created_at, delivery_window: order.delivery_window,
+        requested_delivery_at: order.requested_delivery_at, special_instructions: order.special_instructions,
+        payment_method: order.payment_method, delivery_fee: order.delivery_fee,
+        contact_name: null, contact_phone: null,
+        ...(deliveryAccess ? {
+          dest_lat: order.dest_lat, dest_lng: order.dest_lng, delivery_address: order.delivery_address,
+          recipient_name: order.recipient_name, recipient_phone: order.recipient_phone,
+        } : {}),
+      };
     return {
       id: row.id,
       order_id: row.order_id,
@@ -3782,7 +3939,7 @@ app.post('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest,
     p_customer: customer.id,
     p_request_key: requestKey,
     p_mode: plan.mode,
-    p_items: plan.lines.map((line) => ({ product_id: line.product_id, qty: line.qty, unit_price: line.unit_price })),
+    p_items: plan.lines.map((line) => ({ product_id: line.product_id, qty: line.qty, unit_price: line.unit_price, price_channel: 'office' })),
     p_fee: deliveryFee,
     p_distance: Number(plan.distance.toFixed(2)),
     p_lat: parsed.data.lat ?? 0,
@@ -6103,6 +6260,168 @@ app.put('/admin/settings', requirePerm('settings.manage'), async (req: AuthedReq
 // with customer contact details to any signed-in account. Agent, deletion and wipe features live in
 // the admin API behind team permissions.
 void ordersAgentsRouter;
+
+/* ---------- Online pricing and promo codes (Admin > Pricing) ---------- */
+
+/** Store and online price of every live listing under the given settings, biggest jumps first. */
+async function pricingPreview(pricing: OnlinePricing) {
+  const { data, error } = await db.from('products')
+    .select('id, name, category, unit, retail_price')
+    .eq('active', true).gt('stock', 0).order('name').limit(1000);
+  if (error) throw new Error(error.message);
+  const seen = new Set<string>();
+  const rows = (data ?? []).flatMap((row) => {
+    const name = englishName(String(row.name));
+    const key = `${name}|${row.unit}|${row.retail_price}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const store = Number(row.retail_price);
+    const online = onlineUnitPrice(store, pricing, row.category as string | null);
+    return [{ id: row.id as string, name, category: String(row.category ?? ''), unit: String(row.unit ?? ''), store, online, change_pct: store > 0 ? Math.round(((online - store) / store) * 1000) / 10 : 0 }];
+  });
+  const categories = [...new Set(rows.map((row) => row.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  return { categories, rows: rows.sort((a, b) => b.change_pct - a.change_pct || a.name.localeCompare(b.name)) };
+}
+
+app.get('/admin/pricing', requirePerm('settings.manage'), async (_req: AuthedRequest, res: Response) => {
+  try {
+    const pricing = await loadOnlinePricing(true);
+    return res.json({ online_pricing: pricing, ...(await pricingPreview(pricing)) });
+  } catch (error) {
+    console.error('Could not load pricing:', error instanceof Error ? error.message : error);
+    return res.status(500).json({ error: 'Could not load pricing.' });
+  }
+});
+
+/** Preview unsaved settings: the same table, nothing stored. */
+app.post('/admin/pricing/preview', requirePerm('settings.manage'), async (req: AuthedRequest, res: Response) => {
+  const parsed = onlinePricingSchema.safeParse(req.body?.online_pricing);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Check the pricing settings.' });
+  try {
+    return res.json(await pricingPreview(parsed.data as OnlinePricing));
+  } catch (error) {
+    console.error('Could not preview pricing:', error instanceof Error ? error.message : error);
+    return res.status(500).json({ error: 'Could not preview pricing.' });
+  }
+});
+
+app.put('/admin/pricing', requirePerm('settings.manage'), async (req: AuthedRequest, res: Response) => {
+  const parsed = onlinePricingSchema.safeParse(req.body?.online_pricing);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Check the pricing settings.' });
+  const { error } = await db.from('platform_settings')
+    .update({ online_pricing: parsed.data, updated_at: new Date().toISOString() }).eq('id', 'primary');
+  if (error) {
+    console.error('Could not save online pricing:', error.message);
+    return res.status(500).json({ error: 'Could not save pricing.' });
+  }
+  const pricing = await loadOnlinePricing(true);
+  console.info(`Online pricing changed by ${req.member?.full_name ?? 'an admin'}: markup ${pricing.markup.enabled ? `${pricing.markup.percent}%` : 'off'}, season ${pricing.season.enabled ? `${pricing.season.percent}%` : 'off'}, offer ${pricing.offer.enabled ? `${pricing.offer.percent}%` : 'off'}.`);
+  return res.json({ online_pricing: pricing });
+});
+
+/** The running offer, for a banner on the website and in the app. Never shows the markup. */
+app.get('/pricing/offer', async (_req, res) => {
+  const offer = publicOffer(await loadOnlinePricing());
+  res.set('Cache-Control', 'public, max-age=60');
+  return res.json({ offer });
+});
+
+const promoCodeFields = z.object({
+  code: z.string().trim().transform((code) => code.toUpperCase().replace(/\s+/g, '')).pipe(z.string().regex(/^[A-Z0-9]{3,20}$/, 'Codes are 3 to 20 letters and numbers.')),
+  title: z.string().trim().min(2).max(80),
+  notes: z.string().trim().max(500).nullable().default(null),
+  kind: z.enum(['percent', 'amount', 'free_delivery']),
+  value: z.number().int().min(0).max(100_000_000),
+  max_discount: z.number().int().positive().max(100_000_000).nullable().default(null),
+  min_subtotal: z.number().int().min(0).max(100_000_000).default(0),
+  starts_at: z.string().datetime({ offset: true }).nullable().default(null),
+  ends_at: z.string().datetime({ offset: true }).nullable().default(null),
+  max_uses: z.number().int().positive().max(1_000_000).nullable().default(null),
+  per_customer_limit: z.number().int().min(1).max(100).default(1),
+  first_order_only: z.boolean().default(false),
+  channels: z.array(z.enum(['web', 'app', 'assisted'])).min(1).max(3).default(['web', 'app']),
+  active: z.boolean().default(true),
+});
+const promoRules = (value: z.infer<typeof promoCodeFields>, ctx: z.RefinementCtx) => {
+  if (value.kind === 'percent' && (value.value < 1 || value.value > 90)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['value'], message: 'A percentage code takes 1 to 90 percent off.' });
+  if (value.kind === 'amount' && value.value < 100) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['value'], message: 'A fixed code takes at least 100 TZS off.' });
+  if (value.starts_at && value.ends_at && Date.parse(value.ends_at) <= Date.parse(value.starts_at)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ends_at'], message: 'The code must end after it starts.' });
+};
+const promoRecordSchema = promoCodeFields.superRefine(promoRules);
+
+app.get('/admin/promo-codes', requirePerm('settings.manage'), async (_req: AuthedRequest, res: Response) => {
+  const [{ data: codes, error }, { data: redemptions, error: redemptionError }] = await Promise.all([
+    db.from('promo_codes').select('*').order('created_at', { ascending: false }).limit(500),
+    db.from('promo_redemptions').select('promo_id, discount, orders!inner(status)').limit(10000),
+  ]);
+  if (error || redemptionError) {
+    console.error('Could not load promo codes:', error?.message ?? redemptionError?.message);
+    return res.status(500).json({ error: 'Could not load promo codes.' });
+  }
+  const stats = new Map<string, { uses: number; given: number }>();
+  for (const row of redemptions ?? []) {
+    const order = relationRecord(row.orders);
+    if (order?.status === 'cancelled') continue;
+    const entry = stats.get(row.promo_id as string) ?? { uses: 0, given: 0 };
+    entry.uses += 1;
+    entry.given += Number(row.discount) || 0;
+    stats.set(row.promo_id as string, entry);
+  }
+  return res.json((codes ?? []).map((code) => ({ ...code, uses: stats.get(code.id)?.uses ?? 0, discount_given: stats.get(code.id)?.given ?? 0 })));
+});
+
+app.post('/admin/promo-codes', requirePerm('settings.manage'), async (req: AuthedRequest, res: Response) => {
+  const parsed = promoRecordSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Check the promo code.' });
+  const { data, error } = await db.from('promo_codes').insert({
+    ...parsed.data,
+    value: parsed.data.kind === 'free_delivery' ? 0 : parsed.data.value,
+    created_by: req.userId ?? null,
+    created_by_name: req.member?.full_name ?? null,
+  }).select('*').single();
+  if (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'That code already exists. Choose another.' });
+    console.error('Could not create a promo code:', error.message);
+    return res.status(500).json({ error: 'Could not save the promo code.' });
+  }
+  return res.status(201).json({ ...data, uses: 0, discount_given: 0 });
+});
+
+app.patch('/admin/promo-codes/:id', requirePerm('settings.manage'), async (req: AuthedRequest, res: Response) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(404).json({ error: 'Promo code not found.' });
+  const { data: current, error: currentError } = await db.from('promo_codes').select('*').eq('id', id.data).maybeSingle();
+  if (currentError) return res.status(500).json({ error: 'Could not load the promo code.' });
+  if (!current) return res.status(404).json({ error: 'Promo code not found.' });
+  // The code itself never changes once made: orders and receipts refer to it.
+  const parsed = promoRecordSchema.safeParse({ ...current, ...req.body, code: current.code });
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Check the promo code.' });
+  const { code: _code, ...changes } = parsed.data;
+  const { data, error } = await db.from('promo_codes')
+    .update({ ...changes, value: changes.kind === 'free_delivery' ? 0 : changes.value, updated_at: new Date().toISOString() })
+    .eq('id', id.data).select('*').single();
+  if (error) {
+    console.error('Could not update a promo code:', error.message);
+    return res.status(500).json({ error: 'Could not save the promo code.' });
+  }
+  return res.json(data);
+});
+
+/** Unused codes can be deleted; used ones are switched off so their orders keep the record. */
+app.delete('/admin/promo-codes/:id', requirePerm('settings.manage'), async (req: AuthedRequest, res: Response) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(404).json({ error: 'Promo code not found.' });
+  const { count, error: countError } = await db.from('promo_redemptions').select('id', { count: 'exact', head: true }).eq('promo_id', id.data);
+  if (countError) return res.status(500).json({ error: 'Could not check the promo code.' });
+  if ((count ?? 0) > 0) {
+    const { error } = await db.from('promo_codes').update({ active: false, updated_at: new Date().toISOString() }).eq('id', id.data);
+    if (error) return res.status(500).json({ error: 'Could not switch the promo code off.' });
+    return res.json({ deleted: false, deactivated: true });
+  }
+  const { error } = await db.from('promo_codes').delete().eq('id', id.data);
+  if (error) return res.status(500).json({ error: 'Could not delete the promo code.' });
+  return res.json({ deleted: true });
+});
 
 app.get('/admin/payments/attention', requirePerm('orders.view'), async (_req, res) => {
   const { data, error } = await db.from('checkout_payments')

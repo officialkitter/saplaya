@@ -11,7 +11,8 @@ import { View as MotiView } from 'moti/build/components/view';
 import ScreenHeader from '../components/ScreenHeader';
 import PaymentFrame from '../components/PaymentFrame';
 import { ApiRequestError, CheckoutQuote, confirmPayment, CustomerOrder, DeliveryEta, DeliveryOption, deliveryWindowLabel, fetchCheckoutQuote, fetchDeliveryOptions, fetchPaymentMethods, initializePayment, placeCashOrder, SavedPaymentMethod } from '../lib/api';
-import { useDeliveryActions, useDeliveryPlace } from '../lib/location';
+import { isPlaceUnset, useDeliveryActions, useDeliveryPlace } from '../lib/location';
+import { PromoField, ShopperPinRow, useShopperPin } from '../components/CheckoutExtras';
 import { useAccount } from '../store/AccountContext';
 import { useStore } from '../store/StoreContext';
 import { colors, glass, glassElevated, glassSoft, radius, shadow, volumeTheme } from '../theme';
@@ -79,6 +80,8 @@ export default function CheckoutScreen({ navigation }: any) {
   const { profile, user, addresses, isSignedIn, selectAddress } = useAccount();
   const place = useDeliveryPlace();
   const { setPlace } = useDeliveryActions();
+  const shopper = useShopperPin();
+  const [promoCode, setPromoCode] = useState('');
   const { currency, formatPrice: formatTZS } = useCurrency();
   const [forSomeoneElse, setForSomeoneElse] = useState(false);
   const [recipient, setRecipient] = useState({ name: '', phone: '' });
@@ -178,8 +181,9 @@ export default function CheckoutScreen({ navigation }: any) {
       deliveryWindow,
       customTime,
       currency: checkoutPayment === 'online' ? currency : 'TZS',
+      promoCode,
     }),
-    [effectiveMode, lines, place.lat, place.lng, place.approximate, deliveryWindow, customTime, checkoutPayment, currency],
+    [effectiveMode, lines, place.lat, place.lng, place.approximate, deliveryWindow, customTime, checkoutPayment, currency, promoCode],
   );
   const quote = quotedBasket?.key === quoteKey ? quotedBasket.quote : null;
   const km = quote?.distance_km;
@@ -187,8 +191,8 @@ export default function CheckoutScreen({ navigation }: any) {
   const estimate = quote?.amount ?? 0;
   const paidDelivery = (quote?.delivery_fee ?? 0) > 0;
   const basketKey = useMemo(
-    () => JSON.stringify({ mode: effectiveMode, lines: lines.map(({ product, qty, pkg }) => [product.id, qty, pkg ?? null]), lat: place.lat, lng: place.lng, label: place.label, approximate: place.approximate, name, email, phone, paymentPhone, deliveryWindow, customTime, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient }),
-    [effectiveMode, lines, place.lat, place.lng, place.label, place.approximate, name, email, phone, paymentPhone, deliveryWindow, customTime, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient],
+    () => JSON.stringify({ mode: effectiveMode, lines: lines.map(({ product, qty, pkg }) => [product.id, qty, pkg ?? null]), lat: place.lat, lng: place.lng, label: place.label, approximate: place.approximate, name, email, phone, paymentPhone, deliveryWindow, customTime, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient, promoCode }),
+    [effectiveMode, lines, place.lat, place.lng, place.label, place.approximate, name, email, phone, paymentPhone, deliveryWindow, customTime, checkoutPayment, currency, paymentChannel, preferredPaymentProvider, forSomeoneElse, recipient, promoCode],
   );
   const currentBasketKey = useRef(basketKey);
   currentBasketKey.current = basketKey;
@@ -221,6 +225,8 @@ export default function CheckoutScreen({ navigation }: any) {
       lat: place.lat,
       lng: place.lng,
       currency: checkoutPayment === 'online' ? currency : 'TZS',
+      client_platform: 'mobile',
+      ...(promoCode ? { promo_code: promoCode } : {}),
     }).then((result) => {
       if (active) setQuotedBasket({ key: quoteKey, quote: result });
     }).catch((error: unknown) => {
@@ -231,7 +237,7 @@ export default function CheckoutScreen({ navigation }: any) {
     return () => {
       active = false;
     };
-  }, [quoteKey, quoteRefreshVersion, availableDeliveryOptions, lines, effectiveMode, deliveryWindow, customTime, place.lat, place.lng, place.approximate, currency, checkoutPayment]);
+  }, [quoteKey, quoteRefreshVersion, availableDeliveryOptions, lines, effectiveMode, deliveryWindow, customTime, place.lat, place.lng, place.approximate, currency, checkoutPayment, promoCode]);
 
   useEffect(() => {
     let active = true;
@@ -315,6 +321,19 @@ export default function CheckoutScreen({ navigation }: any) {
     }
     if (!quote || quoteLoading) {
       Alert.alert('Delivery quote unavailable', quoteError || 'Wait for the latest farm stock and delivery price to load, then try again.');
+      return false;
+    }
+    if (promoCode && quote.promo?.error) {
+      Alert.alert('Promo code', `${quote.promo.error} Remove the code to continue without it.`);
+      return false;
+    }
+    if (isPlaceUnset(place)) {
+      Alert.alert('Where should we deliver?', 'Set the exact delivery location on the map before placing your order.');
+      return false;
+    }
+    if (!shopper.pin) {
+      Alert.alert('Share where you are', 'Every order records where the phone placing it is, so our team can reach you and the delivery place. Allow location access to continue.');
+      void shopper.read();
       return false;
     }
     if (paidDelivery && !acceptedDeliveryFee) {
@@ -462,6 +481,8 @@ export default function CheckoutScreen({ navigation }: any) {
           lng: place.lng,
           customer: { name: name.trim(), email: email.trim(), phone: phone.trim().startsWith('+') ? phone.trim() : `${phoneDial}${phone.replace(/[^0-9]/g, '').replace(/^0/, '')}` },
           delivery_address: place.label,
+          shopper_location: shopper.pin!,
+          ...(promoCode ? { promo_code: promoCode } : {}),
           ...(forSomeoneElse ? { recipient: { name: recipient.name.trim(), phone: recipient.phone.trim().startsWith('+') ? recipient.phone.trim() : `${recipientDial}${recipient.phone.replace(/[^0-9]/g, '').replace(/^0/, '')}` } } : {}),
           currency: 'TZS',
         });
@@ -472,6 +493,7 @@ export default function CheckoutScreen({ navigation }: any) {
           status: 'pending' as const,
           subtotal: result.subtotal,
           delivery_fee: result.delivery_fee,
+          discount: result.discount ?? 0,
           created_at: result.created_at,
           delivery_window: result.delivery_window,
           payment_method: 'cash_on_delivery' as const,
@@ -497,6 +519,8 @@ export default function CheckoutScreen({ navigation }: any) {
           lng: place.lng,
           customer: { name: name.trim(), email: email.trim(), phone: phone.trim().startsWith('+') ? phone.trim() : `${phoneDial}${phone.replace(/[^0-9]/g, '').replace(/^0/, '')}` },
           delivery_address: place.label,
+          shopper_location: shopper.pin!,
+          ...(promoCode ? { promo_code: promoCode } : {}),
           ...(forSomeoneElse ? { recipient: { name: recipient.name.trim(), phone: recipient.phone.trim().startsWith('+') ? recipient.phone.trim() : `${recipientDial}${recipient.phone.replace(/[^0-9]/g, '').replace(/^0/, '')}` } } : {}),
           currency,
           quoted_payment_amount: quote!.payment_amount,
@@ -515,6 +539,7 @@ export default function CheckoutScreen({ navigation }: any) {
           status: 'pending',
           subtotal: initialized.subtotal,
           delivery_fee: initialized.delivery_fee,
+          discount: initialized.discount ?? 0,
           delivery_window: deliveryWindow,
           payment_method: initialized.payment_provider ?? 'pesapal',
           order_items: orderItems,
@@ -525,6 +550,7 @@ export default function CheckoutScreen({ navigation }: any) {
       openPayment(payment);
     } catch (error) {
       const message = userFacingMessage(error, 'Please check your connection and try again.');
+      if (error instanceof ApiRequestError && error.code === 'location_required') void shopper.read();
       if (error instanceof ApiRequestError && error.status === 409) {
         setQuotedBasket(null);
         setAcceptedDeliveryFee(false);
@@ -753,6 +779,17 @@ export default function CheckoutScreen({ navigation }: any) {
             </Pressable>
           )}
 
+          <ShopperPinRow state={shopper.state} onRetry={() => void shopper.read()} accent={tierTheme.button} />
+          <PromoField
+            applied={promoCode}
+            quote={quote}
+            loading={quoteLoading}
+            onApply={setPromoCode}
+            onRemove={() => setPromoCode('')}
+            accent={tierTheme.button}
+            disabled={!!pendingVerification || !!payment}
+          />
+
           <Text style={styles.heading}>Your order</Text>
           {leftOut.map((line) => (
             <View key={line.product.id} style={styles.leftOut}>
@@ -780,10 +817,11 @@ export default function CheckoutScreen({ navigation }: any) {
             />
             <SummaryRow label={deliveryWindow === 'emergency' ? 'Emergency delivery' : deliveryWindow === 'custom' ? 'Custom time delivery' : `${deliveryWindow} delivery surcharge`} value={speedFee === undefined ? 'Unavailable' : speedFee === 0 ? 'FREE' : formatTZS(speedFee)} />
             {payment && <SummaryRow label="Confirmed delivery fee" value={payment.delivery_fee === 0 ? 'FREE' : formatTZS(payment.delivery_fee)} />}
+            {((payment?.discount ?? quote?.discount ?? 0) > 0) && <SummaryRow label={`Promo ${promoCode}`} value={`-${formatTZS(payment?.discount ?? quote?.discount ?? 0)}`} />}
             <View style={styles.divider} />
             <SummaryRow
               label={payment ? 'Total due' : 'Estimated total'}
-              value={payment ? formatTZS(payment.subtotal + payment.delivery_fee) : quote ? formatTZS(estimate) : quoteLoading ? 'Calculating…' : 'Unavailable'}
+              value={payment ? formatTZS(payment.subtotal + payment.delivery_fee - (payment.discount ?? 0)) : quote ? formatTZS(estimate) : quoteLoading ? 'Calculating…' : 'Unavailable'}
               bold
             />
             {(payment || quote) && <SummaryRow label={`Amount to pay (${payment?.currency || quote!.payment_currency})`} value={new Intl.NumberFormat(undefined, { style: 'currency', currency: payment?.currency || quote!.payment_currency }).format(payment?.payment_amount ?? quote!.payment_amount)} bold />}

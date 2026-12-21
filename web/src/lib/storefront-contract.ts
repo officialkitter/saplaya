@@ -61,6 +61,8 @@ export type StorefrontProduct = {
   variant?: ProductVariant;
   /** Unit prices with Classic or Premium packaging at the public price tiers. */
   package_prices?: Record<'classic' | 'premium', { retail: number; wholesale: number }>;
+  /** Online price before a running offer (struck through on cards); null without an offer. */
+  price_before_offer?: number | null;
 };
 
 export type StorefrontPageData = {

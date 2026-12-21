@@ -13,7 +13,7 @@ import { tanzaniaDay } from '../occasions.js';
 import { addDays, weekSummary, type WeekLine, type WeekQuote } from './week.js';
 import { englishMessage, languageCode } from './message.js';
 import { buildDraft, IntakeError, MIN_LINE_TZS, type CatalogEntry } from './intake.js';
-import type { RunnerLine } from './logic.js';
+import { withDiscounts, type RunnerLine } from './logic.js';
 import { parsePin, validPin } from '../geo.js';
 import type { Services } from './services.js';
 
@@ -105,7 +105,7 @@ export function channelOf(action: string, detail: Record<string, unknown> = {}):
   return 'system';
 }
 
-export type ChannelQuote = { status: string; source: string; payment_method?: string | null; subtotal: number; delivery_fee: number };
+export type ChannelQuote = { status: string; source: string; payment_method?: string | null; subtotal: number; delivery_fee: number; discount?: number | null };
 export type CashMove = { kind: string; amount: number | null; payment_method?: string | null };
 
 /** Sales by where they came from: online (website or app), office (phone, text, photo) and store (point of sale). */
@@ -115,7 +115,7 @@ export function channelTotals(quotes: ChannelQuote[]) {
     if (quote.status === 'cancelled' || quote.status === 'quoted') continue;
     const key = quote.source === 'platform' ? 'online' : quote.source === 'pos' ? 'store' : 'office';
     totals[key].orders += 1;
-    totals[key].value += Number(quote.subtotal) + Number(quote.delivery_fee);
+    totals[key].value += Number(quote.subtotal) + Number(quote.delivery_fee) - Number(quote.discount ?? 0);
   }
   return totals;
 }
@@ -294,7 +294,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     const today = tanzaniaDay();
     const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
     const [quotes, batches, activity] = await Promise.all([
-      db.from('eoffice_quotes').select('id, code, status, source, customer_name, subtotal, delivery_fee, delivery_date, delivery_window, created_at')
+      db.from('eoffice_quotes').select('id, code, status, source, customer_name, subtotal, delivery_fee, discount, delivery_date, delivery_window, created_at')
         .eq('hub_id', hub.id).gte('created_at', since).order('created_at', { ascending: false }).limit(1000),
       db.from('procurement_batches').select('id, batch_date, run, status, created_at').eq('hub_id', hub.id).gte('batch_date', today).order('batch_date').limit(20),
       has(m, 'eoffice.ledger') || has(m, 'eoffice.manage')
@@ -303,7 +303,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     ]);
     if (quotes.error) throw new Error(quotes.error.message);
     const rows = quotes.data ?? [];
-    const total = (row: { subtotal: number; delivery_fee: number }) => Number(row.subtotal) + Number(row.delivery_fee);
+    const total = (row: { subtotal: number; delivery_fee: number; discount?: number | null }) => Number(row.subtotal) + Number(row.delivery_fee) - Number(row.discount ?? 0);
     const count = (statuses: string[]) => rows.filter((row) => statuses.includes(row.status)).length;
     const createdToday = rows.filter((row) => row.created_at >= `${today}T00:00:00+03:00`);
     const dueToday = rows.filter((row) => row.delivery_date === today && row.status !== 'cancelled');
@@ -342,7 +342,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     const floor = new Date(Date.now() - 6 * 3_600_000).toISOString();
     const since = query.since && query.since > floor ? query.since : floor;
     const { data, error } = await db.from('eoffice_quotes')
-      .select('id, code, source, status, customer_name, customer_phone, subtotal, delivery_fee, created_at, created_by_name')
+      .select('id, code, source, status, customer_name, customer_phone, subtotal, delivery_fee, discount, created_at, created_by_name')
       .eq('hub_id', hub.id).gt('created_at', since).in('source', ['platform', 'text', 'image', 'manual'])
       .order('created_at', { ascending: true }).limit(30);
     if (error) throw new Error(error.message);
@@ -360,7 +360,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
       now: new Date().toISOString(),
       orders: rows.map((row) => ({
         id: row.id, code: row.code, online: row.source === 'platform', customer_name: row.customer_name,
-        total: Number(row.subtotal) + Number(row.delivery_fee), created_at: row.created_at, by: row.created_by_name,
+        total: Number(row.subtotal) + Number(row.delivery_fee) - Number(row.discount ?? 0), created_at: row.created_at, by: row.created_by_name,
         first_time: !seen.has(row.id),
       })),
     });
@@ -376,7 +376,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     const from = `${addDays(start, -7)}T00:00:00+03:00`;
     const until = `${end}T23:59:59.999+03:00`;
     const { data: rows, error } = await db.from('eoffice_quotes')
-      .select('id, status, source, payment_method, subtotal, delivery_fee, customer_name, customer_phone, created_at')
+      .select('id, status, source, payment_method, subtotal, delivery_fee, discount, customer_name, customer_phone, created_at')
       .eq('hub_id', hub.id).gte('created_at', from).lte('created_at', until).limit(5000);
     if (error) throw new Error(error.message);
     const boundary = `${start}T00:00:00+03:00`;
@@ -478,7 +478,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
   router.get('/eoffice/quotes', ...route(null, async ({ req, res, hubs }) => {
     const hub = hubFrom(hubs, req.query.hub_id);
     let query = db.from('eoffice_quotes')
-      .select('id, code, status, customer_name, customer_phone, delivery_area, delivery_window, delivery_date, subtotal, delivery_fee, source, order_id, created_at, created_by_name, eoffice_quote_lines(count)')
+      .select('id, code, status, customer_name, customer_phone, delivery_area, delivery_window, delivery_date, subtotal, delivery_fee, discount, source, order_id, created_at, created_by_name, eoffice_quote_lines(count)')
       .eq('hub_id', hub.id)
       .order('created_at', { ascending: false })
       .limit(200);
@@ -898,15 +898,18 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     if (linesError) throw new Error(linesError.message);
     const quoteIds = [...new Set((lines ?? []).map((line) => line.quote_id))];
     const { data: quotes, error: quotesError } = await db.from('eoffice_quotes')
-      .select('id, code, status, source, order_id, customer_name, customer_phone, delivery_area, delivery_address, delivery_window, delivery_fee, dest_lat, dest_lng, directions').in('id', quoteIds);
+      .select('id, code, status, source, order_id, customer_name, customer_phone, delivery_area, delivery_address, delivery_window, delivery_fee, discount, dest_lat, dest_lng, directions').in('id', quoteIds);
     if (quotesError) throw new Error(quotesError.message);
     const status = new Map((quotes ?? []).map((quote) => [quote.id, quote.status]));
     const where = new Map<string, { destination: ReturnType<typeof validPin>; directions: string | null }>();
     for (const quote of quotes ?? []) where.set(quote.id, await whereTo(quote));
-    const result = await services.split({
-      quotes: (quotes ?? []).map(({ status: _status, dest_lat: _lat, dest_lng: _lng, directions: _directions, source: _source, order_id: _order, ...quote }) => quote),
+    const raw = await services.split({
+      quotes: (quotes ?? []).map(({ status: _status, dest_lat: _lat, dest_lng: _lng, directions: _directions, source: _source, order_id: _order, discount: _discount, ...quote }) => quote),
       lines: (lines ?? []).map((line) => ({ line_id: line.id, quote_id: line.quote_id, name: line.name, unit: line.unit, grade: line.grade, qty: Number(line.qty), line_total: line.line_total })),
     });
+    // A promo discount comes off what the driver collects.
+    const discountOf = new Map((quotes ?? []).map((quote) => [quote.id, Number(quote.discount ?? 0)]));
+    const result = withDiscounts(raw, discountOf);
     return { ...result, slips: result.slips.map((slip) => ({ ...slip, status: status.get(slip.id) ?? 'procured', ...(where.get(slip.id) ?? { destination: null, directions: null }) })) };
   }
 
@@ -942,7 +945,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     const query = z.object({ hub_id: uuid, from: day, to: day }).parse(req.query);
     const hub = hubFrom(hubs, query.hub_id);
     const [{ data: quotes, error }, { data: batches, error: batchError }] = await Promise.all([
-      db.from('eoffice_quotes').select('delivery_date, status, source, payment_method, subtotal, delivery_fee, eoffice_quote_lines(micro)')
+      db.from('eoffice_quotes').select('delivery_date, status, source, payment_method, subtotal, delivery_fee, discount, eoffice_quote_lines(micro)')
         .eq('hub_id', hub.id).gte('delivery_date', query.from).lte('delivery_date', query.to)
         .limit(5000),
       db.from('procurement_batches').select('batch_date, status, procurement_batch_items(selling_value, total_qty, actual_buy_price)')
@@ -956,7 +959,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     const cash = cashTotals((moves ?? []) as CashMove[], (quotes ?? []) as ChannelQuote[]);
     const summary = await services.ledger({
       quotes: (quotes ?? []).map((quote) => ({
-        delivery_date: quote.delivery_date, status: quote.status, subtotal: quote.subtotal, delivery_fee: quote.delivery_fee,
+        delivery_date: quote.delivery_date, status: quote.status, subtotal: quote.subtotal, delivery_fee: quote.delivery_fee, discount: Number(quote.discount ?? 0),
         has_micro: ((quote.eoffice_quote_lines ?? []) as { micro: boolean }[]).some((line) => line.micro),
       })),
       batches: (batches ?? []).map((batch) => {

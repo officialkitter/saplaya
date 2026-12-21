@@ -3,7 +3,7 @@
  * compared with the week before.
  */
 export type WeekQuote = {
-  id: string; status: string; source: string; payment_method?: string | null; subtotal: number; delivery_fee: number;
+  id: string; status: string; source: string; payment_method?: string | null; subtotal: number; delivery_fee: number; discount?: number | null;
   customer_name: string; customer_phone: string; created_at: string;
 };
 export type WeekLine = { quote_id: string; name: string; unit: string; qty: number; line_total: number };
@@ -21,7 +21,7 @@ export function weekSummary(input: { end: string; quotes: WeekQuote[]; previous:
   const start = addDays(input.end, -6);
   const days = Array.from({ length: 7 }, (_, index) => addDays(start, index));
   const live = (quote: WeekQuote) => quote.status !== 'cancelled' && quote.status !== 'quoted';
-  const value = (quote: WeekQuote) => Number(quote.subtotal) + Number(quote.delivery_fee);
+  const value = (quote: WeekQuote) => Number(quote.subtotal) + Number(quote.delivery_fee) - Number(quote.discount ?? 0);
   const booked = input.quotes.filter(live);
   const total = booked.reduce((sum, quote) => sum + value(quote), 0);
   const previousBooked = input.previous.filter(live);

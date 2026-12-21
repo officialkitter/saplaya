@@ -12,7 +12,7 @@ import { Btn, Chip, Empty, Field, inputClass, listItem, Notice, Seg, Sheet, Titl
 
 type QuoteRow = {
   id: string; code: string; status: string; customer_name: string; customer_phone: string; delivery_area: string;
-  delivery_window: string; delivery_date: string; subtotal: number; delivery_fee: number; source: string; order_id?: string | null; created_at: string; created_by_name: string;
+  delivery_window: string; delivery_date: string; subtotal: number; delivery_fee: number; discount?: number | null; source: string; order_id?: string | null; created_at: string; created_by_name: string;
   eoffice_quote_lines?: { count: number }[];
 };
 type QuoteDetail = QuoteRow & { delivery_address: string | null; notes: string | null; destination?: { lat: number; lng: number } | null; directions?: string | null; lines: { id: string; name: string; unit: string; grade: string | null; qty: number; line_total: number; micro: boolean; off_catalog: boolean }[] };
@@ -68,7 +68,7 @@ export function Quotes({ me, hub }: { me: Me; hub: Hub }) {
       <Title kicker={hub.name} aside={quotes.length > 0 && (
         <Btn tone="ghost" className="!min-h-[44px] text-[14px]" onClick={() => downloadCsv(`saplaya-quotations-${hub.code}-${me.today}.csv`, [
           ['Code', 'Status', 'Customer', 'Phone', 'Area', 'Delivery date', 'Window', 'Items (TZS)', 'Delivery (TZS)', 'Total (TZS)', 'Source', 'Taken by', 'Created'],
-          ...quotes.map((row) => [row.code, STATUS[row.status]?.label ?? row.status, row.customer_name, row.customer_phone, row.delivery_area, row.delivery_date, row.delivery_window, row.subtotal, row.delivery_fee, row.subtotal + row.delivery_fee, row.source, row.created_by_name, new Date(row.created_at).toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam' })]),
+          ...quotes.map((row) => [row.code, STATUS[row.status]?.label ?? row.status, row.customer_name, row.customer_phone, row.delivery_area, row.delivery_date, row.delivery_window, row.subtotal, row.delivery_fee, row.subtotal + row.delivery_fee - (row.discount ?? 0), row.source, row.created_by_name, new Date(row.created_at).toLocaleString('en-GB', { timeZone: 'Africa/Dar_es_Salaam' })]),
         ])}><Download size={16} /> Export CSV</Btn>
       )}>Quotations</Title>
       <div className="mb-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-[1fr_auto_auto_auto] lg:items-end">
@@ -114,7 +114,7 @@ export function Quotes({ me, hub }: { me: Me; hub: Hub }) {
               </div>
               <div className="shrink-0 text-right">
                 <Chip tone={STATUS[quote.status]?.tone}>{STATUS[quote.status]?.label ?? quote.status}</Chip>
-                <p className={cn(s.serif, 'mt-1 text-[22px] font-bold')}>{tzs(quote.subtotal + quote.delivery_fee)}</p>
+                <p className={cn(s.serif, 'mt-1 text-[22px] font-bold')}>{tzs(quote.subtotal + quote.delivery_fee - (quote.discount ?? 0))}</p>
               </div>
             </div>
           </motion.button>

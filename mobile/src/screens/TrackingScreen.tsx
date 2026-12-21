@@ -243,7 +243,7 @@ export default function TrackingScreen({ route, navigation }: any) {
                 <View style={[styles.amountRow, styles.grandTotal]}>
                   <Text style={styles.grandTotalLabel}>Order total</Text>
                   <Text style={[styles.grandTotalValue, { color: theme.accent }]}>
-                    {formatPrice(Number(selectedOrder.subtotal) + Number(selectedOrder.delivery_fee))}
+                    {formatPrice(Number(selectedOrder.subtotal) + Number(selectedOrder.delivery_fee) - Number(selectedOrder.discount ?? 0))}
                   </Text>
                 </View>
               </View>
@@ -338,10 +338,16 @@ export default function TrackingScreen({ route, navigation }: any) {
                       <Text style={styles.amountLabel}>Delivery</Text>
                       <Text style={styles.amountValue}>{Number(selectedOrder.delivery_fee) === 0 ? 'FREE' : formatPrice(Number(selectedOrder.delivery_fee))}</Text>
                     </View>
+                    {Number(selectedOrder.discount ?? 0) > 0 && (
+                      <View style={styles.amountRow}>
+                        <Text style={styles.amountLabel}>Promo{selectedOrder.promo_code ? ` ${selectedOrder.promo_code}` : ''}</Text>
+                        <Text style={[styles.amountValue, { color: colors.green }]}>-{formatPrice(Number(selectedOrder.discount))}</Text>
+                      </View>
+                    )}
                     <View style={[styles.amountRow, styles.grandTotal]}>
                       <Text style={styles.grandTotalLabel}>Order total</Text>
                       <Text style={[styles.grandTotalValue, { color: theme.accent }]}>
-                        {formatPrice(Number(selectedOrder.subtotal) + Number(selectedOrder.delivery_fee))}
+                        {formatPrice(Number(selectedOrder.subtotal) + Number(selectedOrder.delivery_fee) - Number(selectedOrder.discount ?? 0))}
                       </Text>
                     </View>
                   </MotiView>
@@ -419,7 +425,7 @@ function OrderCard({
           <Icon name={selected ? 'checkmark-circle' : 'chevron-forward-circle-outline'} size={24} color={theme.icon} />
         </View>
         <Text style={styles.orderCardMeta}>{order.order_items?.length ?? 0} items · {order.mode}</Text>
-        <Text style={[styles.orderCardTotal, { color: theme.accent }]}>{formatPrice(Number(order.subtotal) + Number(order.delivery_fee))}</Text>
+        <Text style={[styles.orderCardTotal, { color: theme.accent }]}>{formatPrice(Number(order.subtotal) + Number(order.delivery_fee) - Number(order.discount ?? 0))}</Text>
       </View>
     </Pressable>
   );
