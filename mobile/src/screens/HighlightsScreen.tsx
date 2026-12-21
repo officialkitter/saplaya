@@ -6,9 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Icon, type IconName } from '../components/Icon';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useReducedMotion } from 'react-native-reanimated';
-import { LinearGradient } from 'expo-linear-gradient';
 import ProductCard from '../components/ProductCard';
 import ProductImage from '../components/ProductImage';
+import PromoStage, { type StageSlide } from '../components/PromoStage';
 import MealPlanner from '../components/MealPlanner';
 import { API_URL } from '../lib/supabase';
 import { getCustomerApiToken } from '../lib/customer-auth';
@@ -141,13 +141,65 @@ export default function HighlightsScreen({ navigation }: any) {
 
   const open = (product: Product) => navigation.navigate('Product', { product });
   const section = (id: SectionId) => data?.sections.find((item) => item.id === id && item.items.length);
-  const hero = useMemo(() => {
-    if (!data) return [];
-    const slides: { id: SectionId | 'combos'; title: string; subtitle: string; photos: Product[] }[] = data.sections.filter((item) => item.items.length)
-      .map((item) => ({ id: item.id, title: item.title, subtitle: item.subtitle, photos: item.items.filter((product) => product.image_url).slice(0, 3) }));
-    if (data.combos.length) slides.splice(Math.min(2, slides.length), 0, { id: 'combos', title: 'Combos', subtitle: 'Ready baskets for a meal or a week', photos: data.combos.flatMap((combo) => combo.lines.map((line) => line.product)).filter((product) => product.image_url).slice(0, 3) });
+  // The same deck as the website: the brand promise first, then live slides from today's highlights.
+  const hero = useMemo<StageSlide[]>(() => {
+    const poster = 'https://www.saplaya.org/hero/market-poster.jpg';
+    const posterCredit = 'Photo: Inyor4mr, CC BY-SA 4.0';
+    const shelf = (items: Product[]) => items.filter((item) => item.image_url).slice(0, 3);
+    const scene = (items: Product[]) => items.find((item) => item.image_url && item.image_fit === 'fill')?.image_url ?? null;
+    const names = (items: { name: string }[]) => {
+      const list = [...new Set(items.map((item) => item.name))].slice(0, 3);
+      return list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] ?? '';
+    };
+    const backdrop = (items: Product[]) => { const photo = scene(items); return photo ? { image: photo } : { image: poster, credit: posterCredit }; };
+    const slides: StageSlide[] = [{
+      id: 'promise', eyebrow: 'You order, We deliver', headline: 'Straight from the market to your door', highlight: ['market', 'door'],
+      body: 'Vegetables, fruit, grains and flour, bought fresh and brought to you. Order a little for your kitchen or a lot for your shop.',
+      image: poster, credit: posterCredit, showcase: [], durationMs: 8000,
+      ctas: [{ label: 'Order now', target: 'market', primary: true }, { label: 'Fresh harvest', target: 'recommended' }],
+    }];
+    if (!data) return slides;
+    const find = (id: SectionId) => data.sections.find((item) => item.id === id && item.items.length);
+    const recommended = find('recommended');
+    if (recommended) slides.push({
+      id: 'harvest', eyebrow: 'Today’s fresh harvest', headline: recommended.subtitle || 'Picked for you today', highlight: ['today', 'fresh', 'fair'],
+      body: `${names(shelf(recommended.items).length ? shelf(recommended.items) : recommended.items)}${recommended.items.length > 3 ? ' and more' : ''}, all in stock now.`,
+      ...backdrop(recommended.items), showcase: shelf(recommended.items),
+      ctas: [{ label: 'See the harvest', target: 'recommended', primary: true }, { label: 'Order now', target: 'market' }],
+    });
+    const special = find('special');
+    if (special) slides.push({
+      id: 'specials', eyebrow: special.title, headline: special.subtitle || 'Picked out for you', highlight: ['different', 'you'],
+      body: `Picked out for you: ${names(shelf(special.items).length ? shelf(special.items) : special.items)}.`,
+      ...backdrop(special.items), showcase: shelf(special.items),
+      ctas: [{ label: 'See them all', target: 'special', primary: true }, { label: 'Order now', target: 'market' }],
+    });
+    if (data.combos.length) {
+      const products = data.combos.flatMap((combo) => combo.lines.map((line) => line.product));
+      slides.push({
+        id: 'combos', eyebrow: 'Ready baskets', headline: 'A whole meal, packed in one tap', highlight: ['meal', 'one'],
+        body: `${names(data.combos)}. Everything for the pot, already put together.`,
+        ...backdrop(products), showcase: shelf(products),
+        ctas: [{ label: 'See the baskets', target: 'combos', primary: true }],
+      });
+    }
+    const budget = find('budget');
+    if (budget) slides.push({
+      id: 'budget', eyebrow: budget.title, headline: budget.subtitle || 'Tell us your budget, we’ll fill the basket', highlight: ['budget'],
+      body: 'Set an amount and see how far it goes on everyday basics.',
+      ...backdrop(budget.items), showcase: shelf(budget.items),
+      ctas: [{ label: 'Plan my basket', target: 'budget', primary: true }],
+    });
     return slides;
   }, [data]);
+  const scrollRef = useRef<ScrollView>(null);
+  const sectionY = useRef<Record<string, number>>({});
+  const mark = (id: string) => (event: { nativeEvent: { layout: { y: number } } }) => { sectionY.current[id] = event.nativeEvent.layout.y; };
+  const stageAction = (target: string) => {
+    if (target === 'market') { navigation.navigate('Home'); return; }
+    const y = sectionY.current[target];
+    if (typeof y === 'number') scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true });
+  };
 
   const budget = Number(budgetText.replace(/[^\d]/g, '')) || 0;
   const total = Math.round(store.lines.reduce((sum, line) => sum + (store.linePrice(line) ?? 0) * line.qty, 0));
@@ -212,7 +264,7 @@ export default function HighlightsScreen({ navigation }: any) {
     const value = section(id);
     if (!value) return null;
     return (
-      <View style={styles.block} key={id}>
+      <View style={styles.block} key={id} onLayout={mark(id)}>
         <Heading id={id} title={value.title} subtitle={value.subtitle} />
         <AutoRow data={value.items} keyOf={(item) => item.id} width={CARD_W} interval={interval}
           render={(product, index) => <ProductCard product={product} index={index} onPress={() => open(product)} />} />
@@ -223,53 +275,15 @@ export default function HighlightsScreen({ navigation }: any) {
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 140 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.green} />}>
+      <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: 140 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} tintColor={colors.green} />}>
         <Text style={styles.pageTitle}>Highlights</Text>
         {hero.length > 0 && (
-          <AutoRow data={hero} keyOf={(slide) => slide.id} width={HERO_W} interval={5500} render={(slide) => {
-            // The almanac cover, as on the website: a numbered chapter, a serif headline and an arched photo.
-            const number = String(hero.findIndex((item) => item.id === slide.id) + 1).padStart(2, '0');
-            const main = slide.photos[0];
-            return (
-              <LinearGradient colors={['#1F6B24', '#0E3312']} start={{ x: 0.9, y: 0 }} end={{ x: 0.1, y: 1 }} style={styles.hero}>
-                <View pointerEvents="none" style={styles.heroRings}>
-                  {[70, 120, 170, 220].map((size) => <View key={size} style={[styles.heroRing, { width: size * 2, height: size * 2, borderRadius: size }]} />)}
-                </View>
-                <Text style={styles.heroKicker}>SAPLAYA HIGHLIGHTS</Text>
-                <View style={styles.heroChapter}>
-                  <Text style={styles.heroNumber}>{number}</Text>
-                  <Icon name={ICONS[slide.id]} size={13} color="#FFE082" />
-                  <Text style={styles.heroSection}>{slide.title}</Text>
-                </View>
-                <Text numberOfLines={3} style={styles.heroTitle}>{slide.subtitle}</Text>
-                {main && (
-                  <View style={styles.heroArch}>
-                    <ProductImage uri={main.image_url} name={main.name} style={StyleSheet.absoluteFill} />
-                  </View>
-                )}
-                {/* Price and a few details at the bottom, as on the website: a frosted shelf. */}
-                {slide.photos.length > 0 && (
-                  <View style={styles.heroShelf}>
-                    {slide.photos.slice(0, 3).map((product) => (
-                      <Pressable key={product.id} onPress={() => open(product)} accessibilityRole="button" accessibilityLabel={`${product.name}, ${formatPrice(product.retail_price)} per ${product.unit}`} style={({ pressed }) => [styles.heroItem, pressed && { backgroundColor: 'rgba(255,255,255,0.28)' }]}>
-                        <View style={styles.heroThumb}><ProductImage uri={product.image_url} name={product.name} style={StyleSheet.absoluteFill} /></View>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text numberOfLines={1} style={styles.heroItemName}>{product.name}</Text>
-                          <Text numberOfLines={1} style={styles.heroItemPrice}>{formatPrice(product.retail_price)}<Text style={styles.heroItemUnit}> / {product.unit}</Text></Text>
-                          <Text numberOfLines={1} style={styles.heroItemMeta}>{product.stock > 0 ? (product.harvested_at && Date.now() - new Date(product.harvested_at).getTime() < 48 * 3600_000 ? 'Fresh today' : 'In stock') : 'Sold out'}{product.farm_distance_km ? ` · ${Math.round(product.farm_distance_km)} km` : ''}</Text>
-                        </View>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
-              </LinearGradient>
-            );
-          }} />
+          <PromoStage slides={hero} width={HERO_W} onAction={stageAction} onOpen={open} formatPrice={formatPrice} />
         )}
         {productRow('recommended', 4200)}
         {productRow('special', 4800)}
         {data.combos.length > 0 && (
-          <View style={styles.block}>
+          <View style={styles.block} onLayout={mark('combos')}>
             <Heading id="combos" title="Combos" subtitle="Ready baskets for a meal or a week" />
             <AutoRow data={data.combos} keyOf={(combo) => combo.id} width={260} interval={5200} render={(combo) => (
               <View style={styles.combo}>
@@ -300,7 +314,7 @@ export default function HighlightsScreen({ navigation }: any) {
         {productRow('trending', 4600)}
         {productRow('picked', 5100)}
         {basics && (
-          <View style={styles.block}>
+          <View style={styles.block} onLayout={mark('budget')}>
             <Heading id="budget" title={basics.title} subtitle={basics.subtitle} />
             <View style={styles.planner}>
               <Text style={styles.plannerLabel}>Your budget</Text>
@@ -340,22 +354,6 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   pageTitle: { fontSize: 28, fontWeight: '900', color: colors.ink, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
-  hero: { height: 318, borderRadius: 26, padding: 18, overflow: 'hidden' },
-  heroRings: { position: 'absolute', right: -60, top: -40, width: 440, height: 440, alignItems: 'center', justifyContent: 'center' },
-  heroRing: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,213,79,0.10)' },
-  heroKicker: { fontSize: 10, fontWeight: '800', letterSpacing: 2.4, color: '#FFD54F' },
-  heroChapter: { marginTop: 8, flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-  heroNumber: { fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontSize: 34, lineHeight: 36, color: 'rgba(255,255,255,0.28)' },
-  heroSection: { fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontStyle: 'italic', fontSize: 15, color: '#FFE082' },
-  heroTitle: { marginTop: 4, maxWidth: '58%', fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontSize: 20, lineHeight: 25, color: colors.white },
-  heroArch: { position: 'absolute', right: 18, top: 22, width: 104, height: 140, borderTopLeftRadius: 52, borderTopRightRadius: 52, borderBottomLeftRadius: 14, borderBottomRightRadius: 14, overflow: 'hidden', backgroundColor: '#FBF8EF', borderWidth: 3, borderColor: '#FFD54F' },
-  heroShelf: { position: 'absolute', left: 10, right: 10, bottom: 10, flexDirection: 'row', gap: 6, padding: 6, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)' },
-  heroItem: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6, padding: 5, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.12)' },
-  heroThumb: { width: 34, height: 34, borderRadius: 10, overflow: 'hidden', backgroundColor: '#FBF8EF' },
-  heroItemName: { fontSize: 11, fontWeight: '800', color: colors.white },
-  heroItemPrice: { fontSize: 12, fontWeight: '900', color: '#FFD54F' },
-  heroItemUnit: { fontSize: 10, fontWeight: '600', color: 'rgba(255,255,255,0.75)' },
-  heroItemMeta: { fontSize: 9, fontWeight: '700', color: 'rgba(255,255,255,0.7)' },
   block: { marginTop: 26 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, marginBottom: 10 },
   headingIcon: { width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
