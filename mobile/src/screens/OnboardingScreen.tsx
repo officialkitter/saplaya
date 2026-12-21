@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from '../components/Icon';
 import * as Haptics from '../lib/feel';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -147,7 +147,7 @@ export default function OnboardingScreen({ navigation }: { navigation: { replace
               )}
               <View style={[styles.nextInner, last && styles.nextInnerWide]}>
                 {last && <Text style={styles.nextText}>Get started</Text>}
-                <Ionicons name="arrow-forward" size={22} color={colors.white} />
+                <Icon name="arrow-forward" size={22} color={colors.white} />
               </View>
             </Pressable>
           </MotiView>

@@ -1,5 +1,5 @@
 /**
- * e-Office rules, kept free of I/O so the same contract can be checked against the Go
+ * eOffice rules, kept free of I/O so the same contract can be checked against the Go
  * procurement service and the Java ledger service (see eoffice/contracts/fixtures).
  * When those services are not configured the gateway uses these functions directly.
  */

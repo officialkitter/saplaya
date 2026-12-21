@@ -6,7 +6,7 @@ type PromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ 
 
 export type Platform = 'ios' | 'android' | 'desktop';
 
-/** Install state for the e-Office app: the browser's install prompt when it offers one, and the device type. */
+/** Install state for the eOffice app: the browser's install prompt when it offers one, and the device type. */
 export function useInstall() {
   const [prompt, setPrompt] = useState<PromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);

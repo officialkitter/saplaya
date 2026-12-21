@@ -1,7 +1,7 @@
 'use client';
 
-import { motion, useReducedMotion } from 'framer-motion';
-import { BookOpen, Building2, CalendarRange, ChevronsUpDown, ClipboardList, Eye, EyeOff, Inbox, LayoutDashboard, LogOut, MoreHorizontal, PackageCheck, Settings as SettingsIcon, ShoppingBasket, Store } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { Bell, BookOpen, Building2, CalendarRange, Globe2, ChevronsUpDown, ClipboardList, Eye, EyeOff, Inbox, LayoutDashboard, LogOut, MoreHorizontal, PackageCheck, Settings as SettingsIcon, ShoppingBasket, Store } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { LogoMark } from '@/components/ui/Logo';
 import { cn } from '@/lib/format';
@@ -14,6 +14,7 @@ import { Ledger } from './Ledger';
 import { Market } from './Market';
 import { Overview } from './Overview';
 import { Pos } from './Pos';
+import { alertText, useOrderAlerts } from './alerts';
 import { Week } from './Week';
 import { Settings } from './Settings';
 import { Quotes } from './Quotes';
@@ -126,7 +127,7 @@ function SignIn() {
         <div className="flex items-center gap-3">
           <LogoMark size={48} />
           <div>
-            <p className={cn(s.serif, 'text-[30px] font-bold leading-none')}>e-Office</p>
+            <p className={cn(s.serif, 'text-[30px] font-bold leading-none')}>eOffice</p>
             <p className="text-[13px] font-bold uppercase tracking-[0.2em] text-[#1B5E20]">Saplaya</p>
           </div>
         </div>
@@ -185,7 +186,6 @@ function Office({ me, stale, onReload }: { me: Me; stale: boolean; onReload: () 
   const [dispatchBatch, setDispatchBatch] = useState<string | null>(null);
   const [mallId, setMallId] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
-  const [more, setMore] = useState(false);
   const [toast, setToast] = useState('');
   const idleWarning = useIdleSignOut(me.idle_minutes ?? 30);
 
@@ -234,122 +234,106 @@ function Office({ me, stale, onReload }: { me: Me; stale: boolean; onReload: () 
   const go = useCallback((next: Tab) => {
     setDirection(order.indexOf(next) >= order.indexOf(tab) ? 1 : -1);
     setTab(next);
-    setMore(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [order, tab]);
 
-  const navTabs = tabs.filter((item) => item.id !== 'settings');
-  const bottom = navTabs.length > 5 ? navTabs.slice(0, 4) : navTabs;
-  const overflow = navTabs.length > 5 ? navTabs.slice(4) : [];
-
-  const navButton = (item: typeof TABS[number], variant: 'side' | 'sheet') => {
-    const Icon = item.icon;
-    const active = tab === item.id;
-    return (
-      <button key={item.id} type="button" onClick={() => go(item.id)} aria-current={active ? 'page' : undefined}
-        className={cn('relative flex min-h-[48px] w-full items-center gap-3 rounded-[12px] px-3 text-left text-[15px] font-bold transition', active ? 'bg-[#13201A] text-[#FFD54F]' : 'text-[#13201A] hover:bg-[#13201A]/[0.06]', variant === 'sheet' && 'min-h-[56px]')}>
-        <Icon size={20} /> {item.label}
-      </button>
-    );
-  };
+  const alerts = useOrderAlerts(mall?.id ?? null);
+  const [bell, setBell] = useState(false);
 
   return (
-    <motion.div key="office" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="lg:flex">
-      {/* Desktop sidebar */}
-      <aside className={cn(s.noPrint, 'sticky top-0 hidden h-[100dvh] w-[272px] shrink-0 flex-col border-r border-[#13201A]/10 bg-[#F4F1E6] px-4 py-5 lg:flex')}>
-        <div className="flex items-center gap-3 px-1">
-          <LogoMark size={40} />
-          <div><p className={cn(s.serif, 'text-[24px] font-bold leading-none')}>e-Office</p><p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#1B5E20]">Saplaya</p></div>
-        </div>
-        <button type="button" onClick={() => setPicker(true)} className="mt-5 flex items-center gap-2 rounded-[14px] border border-[#13201A]/12 bg-white px-3 py-2.5 text-left">
-          <Building2 size={18} className="shrink-0 text-[#1B5E20]" />
-          <span className="min-w-0 flex-1"><span className="block truncate font-extrabold">{mall?.name ?? 'Choose a mall'}</span><span className="block truncate text-[12px] text-[#3D4A42]">{mall ? [mall.district_name, mall.region_name].filter(Boolean).join(', ') : ''}</span></span>
-          {malls.length > 1 && <ChevronsUpDown size={16} className="text-[#3D4A42]" />}
-        </button>
-        <nav aria-label="Sections" className="mt-5 space-y-1">{navTabs.map((item) => navButton(item, 'side'))}</nav>
-        <div className="mt-auto space-y-3">
-          <OnlineBadge online={online} pending={outbox.pending} />
-          <button type="button" onClick={() => go('settings')} className={cn('flex w-full items-center gap-3 rounded-[14px] px-2 py-2 text-left transition', tab === 'settings' ? 'bg-[#13201A] text-[#FFD54F]' : 'hover:bg-[#13201A]/[0.06]')}>
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#2E7D32] font-bold text-white">{me.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}</span>
-            <span className="min-w-0 flex-1"><span className="block truncate font-bold">{me.name}</span><span className="block truncate text-[12px] opacity-75">{me.role}</span></span>
-            <SettingsIcon size={18} />
-          </button>
-        </div>
-      </aside>
-
-      <div className="min-w-0 flex-1 pb-28 lg:pb-12">
-        {/* Phone and tablet header */}
-        <header className={cn(s.noPrint, 'sticky top-0 z-30 border-b border-[#13201A]/10 bg-[#FAF8F1]/92 backdrop-blur lg:hidden')}>
-          <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-2.5">
-            <LogoMark size={36} />
-            <button type="button" onClick={() => setPicker(true)} className="min-w-0 flex-1 text-left">
-              <span className={cn(s.serif, 'block text-[20px] font-bold leading-none')}>e-Office</span>
-              <span className="flex items-center gap-1 truncate text-[12px] font-bold text-[#1B5E20]">{mall?.name ?? 'Choose a mall'}{malls.length > 1 && <ChevronsUpDown size={12} />}</span>
-            </button>
-            <OnlineBadge online={online} pending={outbox.pending} />
-            <button type="button" aria-label="Settings" onClick={() => go('settings')} className="grid h-11 w-11 place-items-center rounded-full border border-[#13201A]/15 bg-white"><SettingsIcon size={18} /></button>
-          </div>
-        </header>
-
-        <main className="mx-auto max-w-3xl px-4 pt-5 lg:max-w-6xl lg:px-10 lg:pt-8">
-          {stale && <div className="mb-3"><Notice tone="sun">Offline: using the office details saved on this device. <button type="button" className="underline" onClick={onReload}>Retry</button></Notice></div>}
-          {idleWarning && <div className="mb-3"><Notice tone="sun">You will be signed out in about a minute because there has been no activity. Tap anywhere to stay signed in.</Notice></div>}
-          {outbox.failed.length > 0 && (
-            <div className="mb-3"><Notice tone="red">
-              <p className="font-extrabold">Some offline changes were refused:</p>
-              <ul className="list-disc pl-5 font-medium">{outbox.failed.map((text) => <li key={text}>{text}</li>)}</ul>
-              <button type="button" className="mt-1 underline" onClick={outbox.dismiss}>Dismiss</button>
-            </Notice></div>
-          )}
-          {tab === 'settings' ? (
-            <motion.div key="settings" initial={{ opacity: 0, x: 28 * direction }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease }}>
-              <Settings me={me} mall={mall} onMall={chooseMall} onReload={onReload} />
-            </motion.div>
-          ) : !mall ? (
-            <Notice tone="sun">No mall covers your work area yet. An administrator can add your region under Team in the admin panel, or a manager can open a mall for it in Settings.</Notice>
-          ) : (
-            // Each tab slides in from the side it lives on. (No exit animation: a screen being left never blocks the next.)
-            <motion.div
-              key={`${tab}-${mall.id}`}
-              initial={{ opacity: 0, x: 28 * direction, filter: 'blur(4px)' }}
-              animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
-              transition={{ duration: 0.35, ease }}
-            >
-              {tab === 'overview' && <Overview me={me} hub={mall} go={go} />}
-              {tab === 'week' && <Week me={me} hub={mall} />}
-              {tab === 'store' && <Pos me={me} hub={mall} />}
-              {tab === 'intake' && <Intake me={me} hub={mall} />}
-              {tab === 'quotes' && <Quotes me={me} hub={mall} />}
-              {tab === 'market' && <Market me={me} hub={mall} onOpenDispatch={(id) => { setDispatchBatch(id); go('dispatch'); }} />}
-              {tab === 'dispatch' && <Dispatch me={me} hub={mall} batchId={dispatchBatch} />}
-              {tab === 'ledger' && <Ledger me={me} hub={mall} />}
-            </motion.div>
-          )}
-        </main>
+    <motion.div key="office" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="relative">
+      {/* Soft light behind the glass */}
+      <div className={cn(s.noPrint, 'pointer-events-none fixed inset-0 -z-0 overflow-hidden')} aria-hidden>
+        <div className="absolute -left-32 -top-40 h-[420px] w-[420px] rounded-full bg-[#2E7D32]/12 blur-[90px]" />
+        <div className="absolute -right-24 top-24 h-[360px] w-[360px] rounded-full bg-[#FFD54F]/25 blur-[90px]" />
       </div>
 
-      {/* Phone bottom bar */}
-      <nav aria-label="e-Office" className={cn(s.navGlass, s.noPrint, 'fixed inset-x-0 bottom-0 z-40 lg:hidden')}>
-        <ul className="mx-auto flex max-w-3xl">
-          {[...bottom, ...(overflow.length ? [{ id: 'more' as const, label: 'More', icon: MoreHorizontal, perms: [] }] : [])].map((item) => {
-            const Icon = item.icon;
-            const active = item.id === 'more' ? overflow.some((entry) => entry.id === tab) : tab === item.id;
-            return (
-              <li key={item.id} className="flex-1">
-                <button type="button" onClick={() => (item.id === 'more' ? setMore(true) : go(item.id))} aria-current={active ? 'page' : undefined} className="relative flex min-h-[72px] w-full flex-col items-center justify-center gap-1">
-                  {active && <motion.span layoutId="eoffice-tab" className="absolute inset-x-3 top-0 h-[3px] rounded-b-full bg-[#FFD54F]" transition={{ type: 'spring', damping: 26, stiffness: 320 }} />}
-                  <motion.span animate={{ y: active ? -2 : 0, scale: active ? 1.12 : 1 }} className={active ? 'text-[#1B5E20]' : 'text-[#3D4A42]'}><Icon size={24} strokeWidth={active ? 2.4 : 2} /></motion.span>
-                  <span className={cn('text-[12px] font-extrabold', active ? 'text-[#1B5E20]' : 'text-[#3D4A42]')}>{item.label}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+      <header className={cn(s.noPrint, s.glassBar, 'sticky top-0 z-40')}>
+        <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 pt-2.5 lg:px-8">
+          <LogoMark size={38} />
+          <span className={cn(s.serif, 'hidden text-[24px] font-bold leading-none sm:block')}>eOffice</span>
+          <button type="button" onClick={() => setPicker(true)} className={cn(s.glassPill, 'ml-1 flex min-h-[42px] min-w-0 items-center gap-2 px-3 text-left')}>
+            <Building2 size={17} className="shrink-0 text-[#1B5E20]" />
+            <span className="min-w-0 truncate text-[14px] font-extrabold">{mall?.name ?? 'Choose a mall'}</span>
+            {malls.length > 1 && <ChevronsUpDown size={14} className="shrink-0 text-[#3D4A42]" />}
+          </button>
+          <div className="ml-auto flex items-center gap-2">
+            <span className="hidden sm:inline-flex"><OnlineBadge online={online} pending={outbox.pending} /></span>
+            <button type="button" aria-label={`New orders${alerts.unread ? `, ${alerts.unread} unread` : ''}`} onClick={() => { setBell(true); alerts.markRead(); }} className={cn(s.glassPill, 'relative grid h-11 w-11 place-items-center')}>
+              <motion.span animate={alerts.unread ? { rotate: [0, -16, 14, -10, 6, 0] } : { rotate: 0 }} transition={{ duration: 0.8, repeat: alerts.unread ? Infinity : 0, repeatDelay: 3 }}><Bell size={19} /></motion.span>
+              {alerts.unread > 0 && <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[#C62828] px-1 text-[11px] font-extrabold text-white">{alerts.unread}</span>}
+            </button>
+            <button type="button" aria-label="Settings" onClick={() => go('settings')} className={cn('grid h-11 w-11 place-items-center rounded-full font-bold transition', tab === 'settings' ? 'bg-[#13201A] text-[#FFD54F]' : 'bg-[#2E7D32] text-white')}>
+              {me.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}
+            </button>
+          </div>
+        </div>
+        {/* Hanging tabs: tags on a gold rail. The open one drops lower. */}
+        <nav aria-label="Sections" className="relative mx-auto max-w-6xl px-2 lg:px-6">
+          <div className="absolute inset-x-4 top-[9px] h-[2px] rounded-full bg-gradient-to-r from-[#FFB300]/30 via-[#FFB300] to-[#FFB300]/30 lg:inset-x-8" aria-hidden />
+          <ul className="no-scrollbar flex gap-1.5 overflow-x-auto px-2 pb-3 pt-[9px] sm:gap-2" style={{ scrollbarWidth: 'none' }}>
+            {tabs.filter((item) => item.id !== 'settings').map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <li key={item.id} className="relative shrink-0">
+                  <span className="absolute left-1/2 top-0 h-[7px] w-[2px] -translate-x-1/2 bg-[#B8860B]/70" aria-hidden />
+                  <motion.button
+                    type="button"
+                    onClick={() => go(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    animate={{ y: active ? 4 : 0 }}
+                    whileHover={{ y: active ? 4 : 2 }}
+                    whileTap={{ scale: 0.96 }}
+                    transition={{ type: 'spring', damping: 16, stiffness: 300 }}
+                    className={cn('relative mt-[6px] flex min-h-[44px] items-center gap-2 rounded-b-[16px] rounded-t-[6px] px-3.5 text-[14px] font-extrabold transition-colors',
+                      active ? 'bg-[#1B5E20] text-[#FFD54F] shadow-[0_12px_22px_-12px_rgba(27,94,32,0.8)]' : s.glassTag)}
+                  >
+                    <span className={cn('absolute left-1/2 top-[5px] h-[6px] w-[6px] -translate-x-1/2 rounded-full', active ? 'bg-[#FFD54F]' : 'bg-[#13201A]/25')} aria-hidden />
+                    <Icon size={17} className="mt-1" /> <span className="mt-1">{item.label}</span>
+                  </motion.button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      </header>
 
-      <Sheet open={more} onClose={() => setMore(false)} title="More">
-        <div className="space-y-1">{[...overflow, ...tabs.filter((item) => item.id === 'settings')].map((item) => navButton(item, 'sheet'))}</div>
-      </Sheet>
+      <main className="relative mx-auto max-w-3xl px-4 pb-16 pt-5 lg:max-w-6xl lg:px-10 lg:pt-7">
+        <div className="mb-3 sm:hidden"><OnlineBadge online={online} pending={outbox.pending} /></div>
+        {stale && <div className="mb-3"><Notice tone="sun">Offline: using the office details saved on this device. <button type="button" className="underline" onClick={onReload}>Retry</button></Notice></div>}
+        {idleWarning && <div className="mb-3"><Notice tone="sun">You will be signed out in about a minute because there has been no activity. Tap anywhere to stay signed in.</Notice></div>}
+        {outbox.failed.length > 0 && (
+          <div className="mb-3"><Notice tone="red">
+            <p className="font-extrabold">Some offline changes were refused:</p>
+            <ul className="list-disc pl-5 font-medium">{outbox.failed.map((text) => <li key={text}>{text}</li>)}</ul>
+            <button type="button" className="mt-1 underline" onClick={outbox.dismiss}>Dismiss</button>
+          </Notice></div>
+        )}
+        {tab === 'settings' ? (
+          <motion.div key="settings" initial={{ opacity: 0, x: 28 * direction }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.35, ease }}>
+            <Settings me={me} mall={mall} onMall={chooseMall} onReload={onReload} />
+          </motion.div>
+        ) : !mall ? (
+          <Notice tone="sun">No mall covers your work area yet. An administrator can add your region under Team in the admin panel, or a manager can open a mall for it in Settings.</Notice>
+        ) : (
+          <motion.div
+            key={`${tab}-${mall.id}`}
+            initial={{ opacity: 0, x: 28 * direction, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
+            transition={{ duration: 0.35, ease }}
+          >
+            {tab === 'overview' && <Overview me={me} hub={mall} go={go} />}
+            {tab === 'week' && <Week me={me} hub={mall} />}
+            {tab === 'store' && <Pos me={me} hub={mall} />}
+            {tab === 'intake' && <Intake me={me} hub={mall} />}
+            {tab === 'quotes' && <Quotes me={me} hub={mall} />}
+            {tab === 'market' && <Market me={me} hub={mall} onOpenDispatch={(id) => { setDispatchBatch(id); go('dispatch'); }} />}
+            {tab === 'dispatch' && <Dispatch me={me} hub={mall} batchId={dispatchBatch} />}
+            {tab === 'ledger' && <Ledger me={me} hub={mall} />}
+          </motion.div>
+        )}
+      </main>
 
       <Sheet open={picker} onClose={() => setPicker(false)} title="Choose a mall">
         <ul className="space-y-2">
@@ -365,8 +349,52 @@ function Office({ me, stale, onReload }: { me: Me; stale: boolean; onReload: () 
         <p className="mt-3 text-[13px] text-[#3D4A42]">Change your primary mall in Settings. Malls appear here when your work area covers them.</p>
       </Sheet>
 
+      <Sheet open={bell} onClose={() => setBell(false)} title="New orders">
+        {alerts.canAsk && (
+          <div className="mb-3"><Notice tone="sun">
+            Get a phone alert when an order arrives.{' '}
+            <button type="button" className="font-extrabold underline" onClick={() => void alerts.askPermission()}>Turn on alerts</button>
+          </Notice></div>
+        )}
+        {alerts.alerts.length ? (
+          <ul className="space-y-2">
+            {alerts.alerts.map((order) => (
+              <li key={order.id}>
+                <button type="button" onClick={() => { setBell(false); go('quotes'); }} className={cn(s.card, 'flex w-full items-center gap-3 p-3 text-left')}>
+                  <span className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-full text-white', order.online ? 'bg-[#1E88E5]' : 'bg-[#2E7D32]')}>{order.online ? <Globe2 size={18} /> : <Inbox size={18} />}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-extrabold">{order.code} · {order.customer_name}</span>
+                    <span className="text-[13px] text-[#3D4A42]">{new Date(order.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Dar_es_Salaam' })} · TZS {Math.round(order.total).toLocaleString('en-US')}</span>
+                  </span>
+                  {order.first_time && <span className="shrink-0 rounded-full bg-[#FFD54F] px-2 py-0.5 text-[11px] font-extrabold">New customer</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="py-6 text-center text-[15px] text-[#3D4A42]">New orders appear here the moment they arrive.</p>}
+      </Sheet>
+
+      <AnimatePresence>
+        {alerts.fresh && (
+          <motion.button
+            key={alerts.fresh.id}
+            type="button"
+            onClick={() => { alerts.dismiss(); alerts.markRead(); go('quotes'); }}
+            initial={{ opacity: 0, y: -30, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -20 }}
+            transition={{ type: 'spring', damping: 18, stiffness: 260 }}
+            className={cn(s.glassToast, 'fixed right-4 top-[124px] z-50 flex w-[min(92vw,380px)] items-center gap-3 p-3.5 text-left')}
+          >
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1B5E20] text-[#FFD54F]"><Bell size={20} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-extrabold uppercase tracking-wider text-[#1B5E20]">{alertText(alerts.fresh).title}</span>
+              <span className="block truncate text-[15px] font-bold">{alertText(alerts.fresh).body}</span>
+            </span>
+          </motion.button>
+        )}
+      </AnimatePresence>
+
       {toast && (
-        <motion.div role="status" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="fixed inset-x-4 bottom-24 z-50 mx-auto max-w-md rounded-[14px] bg-[#13201A] px-4 py-3 text-center text-[15px] font-bold text-[#FFD54F] shadow-xl lg:bottom-8">
+        <motion.div role="status" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="fixed inset-x-4 bottom-6 z-50 mx-auto max-w-md rounded-[14px] bg-[#13201A] px-4 py-3 text-center text-[15px] font-bold text-[#FFD54F] shadow-xl">
           {toast}
         </motion.div>
       )}

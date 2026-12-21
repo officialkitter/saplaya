@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import { AnimatePresence } from 'moti/build/core';
 import { View as MotiView } from 'moti/build/components/view';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,7 +24,7 @@ export default function OfflinePill() {
           accessibilityRole="alert"
           accessibilityLabel="Offline"
         >
-          <Ionicons name="cloud-offline-outline" size={14} color="#FFD54F" />
+          <Icon name="cloud-offline-outline" size={14} color="#FFD54F" />
           <Text style={styles.text}>Offline</Text>
         </MotiView>
       )}

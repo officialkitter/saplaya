@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ProductImage from './ProductImage';
 import { API_URL } from '../lib/supabase';
@@ -39,7 +39,7 @@ function parsePlan(body: any): Plan | null {
 function Chip({ on, label, onPress }: { on: boolean; label: string; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} style={[styles.chip, on && styles.chipOn]}>
-      {on && <Ionicons name="checkmark" size={13} color={colors.white} />}
+      {on && <Icon name="checkmark" size={13} color={colors.white} />}
       <Text style={[styles.chipText, on && { color: colors.white }]}>{label}</Text>
     </Pressable>
   );
@@ -106,7 +106,7 @@ export default function MealPlanner({ budget, formatPrice }: { budget: number; f
   return (
     <View style={styles.card}>
       <View style={styles.row}>
-        <View style={styles.badge}><Ionicons name="restaurant" size={18} color={colors.white} /></View>
+        <View style={styles.badge}><Icon name="restaurant" size={18} color={colors.white} /></View>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Plan meals with Saplaya</Text>
           <Text style={styles.sub}>Tell us what is in your kitchen and what you like. Saplaya suggests meals and a shopping list that fits your budget.</Text>
@@ -120,7 +120,7 @@ export default function MealPlanner({ budget, formatPrice }: { budget: number; f
       </View>
       <View style={styles.row}>
         <TextInput value={custom} onChangeText={setCustom} onSubmitEditing={addTool} maxLength={40} placeholder="Something else, e.g. clay pot" placeholderTextColor={colors.muted} style={[styles.input, { flex: 1 }]} accessibilityLabel="Add another kitchen tool" />
-        <Pressable onPress={addTool} accessibilityRole="button" style={styles.ghost}><Ionicons name="add" size={16} color={colors.ink} /><Text style={styles.ghostText}>Add</Text></Pressable>
+        <Pressable onPress={addTool} accessibilityRole="button" style={styles.ghost}><Icon name="add" size={16} color={colors.ink} /><Text style={styles.ghostText}>Add</Text></Pressable>
       </View>
 
       <Text style={styles.label}>What do you like to cook or eat?</Text>
@@ -133,9 +133,9 @@ export default function MealPlanner({ budget, formatPrice }: { budget: number; f
 
       <View style={[styles.row, { flexWrap: 'wrap', gap: 14 }]}>
         <View style={styles.stepper}>
-          <Pressable onPress={() => update({ people: Math.max(1, kitchen.people - 1) })} accessibilityLabel="Fewer people" style={styles.stepButton}><Ionicons name="remove" size={16} color={colors.ink} /></Pressable>
+          <Pressable onPress={() => update({ people: Math.max(1, kitchen.people - 1) })} accessibilityLabel="Fewer people" style={styles.stepButton}><Icon name="remove" size={16} color={colors.ink} /></Pressable>
           <Text style={styles.stepValue}>{kitchen.people} {kitchen.people === 1 ? 'person' : 'people'}</Text>
-          <Pressable onPress={() => update({ people: Math.min(50, kitchen.people + 1) })} accessibilityLabel="More people" style={styles.stepButton}><Ionicons name="add" size={16} color={colors.ink} /></Pressable>
+          <Pressable onPress={() => update({ people: Math.min(50, kitchen.people + 1) })} accessibilityLabel="More people" style={styles.stepButton}><Icon name="add" size={16} color={colors.ink} /></Pressable>
         </View>
         <View style={styles.segment}>
           {DAYS.map((days) => (
@@ -147,7 +147,7 @@ export default function MealPlanner({ budget, formatPrice }: { budget: number; f
       </View>
 
       <Pressable onPress={() => void suggest()} disabled={loading} accessibilityRole="button" style={[styles.primary, loading && { opacity: 0.6 }]}>
-        {loading ? <ActivityIndicator color={colors.yellow} /> : <Ionicons name="restaurant" size={16} color={colors.yellow} />}
+        {loading ? <ActivityIndicator color={colors.yellow} /> : <Icon name="restaurant" size={16} color={colors.yellow} />}
         <Text style={styles.primaryText}>{loading ? 'Planning your meals…' : 'Suggest meals'}</Text>
       </Pressable>
       {!!error && <Text style={styles.error}>{error}</Text>}
@@ -181,7 +181,7 @@ export default function MealPlanner({ budget, formatPrice }: { budget: number; f
                 </View>
               ))}
               <Pressable onPress={addAll} accessibilityRole="button" style={[styles.primary, { backgroundColor: colors.green }]}>
-                <Ionicons name={added ? 'checkmark' : 'basket'} size={16} color={colors.white} />
+                <Icon name={added ? 'checkmark' : 'basket'} size={16} color={colors.white} />
                 <Text style={[styles.primaryText, { color: colors.white }]}>{added ? 'Added to your basket' : 'Add all to basket'}</Text>
               </Pressable>
               <Text style={styles.small}>Prices are today’s. Delivery is added at checkout.</Text>

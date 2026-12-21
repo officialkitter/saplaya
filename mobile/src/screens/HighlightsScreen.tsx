@@ -3,7 +3,7 @@ import LogoLoader from '../components/LogoLoader';
 import { withSavedCopy } from '../lib/offline';
 import { ActivityIndicator, AppState, Dimensions, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon, type IconName } from '../components/Icon';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useReducedMotion } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -27,7 +27,7 @@ const W = Dimensions.get('window').width;
 const HERO_W = W - 32;
 const CARD_W = 172;
 const BUDGET_KEY = 'saplaya.highlights.budget';
-const ICONS: Record<SectionId | 'combos', keyof typeof Ionicons.glyphMap> = {
+const ICONS: Record<SectionId | 'combos', IconName> = {
   recommended: 'star', special: 'gift', combos: 'layers', trending: 'flame', picked: 'heart', budget: 'wallet',
 };
 /** Platform colours only: green, yellow and white. */
@@ -97,7 +97,7 @@ function Heading({ id, title, subtitle }: { id: SectionId | 'combos'; title: str
   return (
     <View style={styles.heading}>
       <View style={[styles.headingIcon, { backgroundColor: warm ? colors.yellow : colors.green }]}>
-        <Ionicons name={ICONS[id]} size={18} color={warm ? colors.ink : colors.white} />
+        <Icon name={ICONS[id]} size={18} color={warm ? colors.ink : colors.white} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={styles.headingTitle}>{title}</Text>
@@ -238,7 +238,7 @@ export default function HighlightsScreen({ navigation }: any) {
                 <Text style={styles.heroKicker}>SAPLAYA HIGHLIGHTS</Text>
                 <View style={styles.heroChapter}>
                   <Text style={styles.heroNumber}>{number}</Text>
-                  <Ionicons name={ICONS[slide.id]} size={13} color="#FFE082" />
+                  <Icon name={ICONS[slide.id]} size={13} color="#FFE082" />
                   <Text style={styles.heroSection}>{slide.title}</Text>
                 </View>
                 <Text numberOfLines={3} style={styles.heroTitle}>{slide.subtitle}</Text>
@@ -247,10 +247,19 @@ export default function HighlightsScreen({ navigation }: any) {
                     <ProductImage uri={main.image_url} name={main.name} style={StyleSheet.absoluteFill} />
                   </View>
                 )}
-                {main && (
-                  <View style={styles.heroTag}>
-                    <Text numberOfLines={1} style={styles.heroTagName}>{main.name}</Text>
-                    <Text style={styles.heroTagPrice}>from {formatPrice(main.retail_price)}</Text>
+                {/* Price and a few details at the bottom, as on the website: a frosted shelf. */}
+                {slide.photos.length > 0 && (
+                  <View style={styles.heroShelf}>
+                    {slide.photos.slice(0, 3).map((product) => (
+                      <Pressable key={product.id} onPress={() => open(product)} accessibilityRole="button" accessibilityLabel={`${product.name}, ${formatPrice(product.retail_price)} per ${product.unit}`} style={({ pressed }) => [styles.heroItem, pressed && { backgroundColor: 'rgba(255,255,255,0.28)' }]}>
+                        <View style={styles.heroThumb}><ProductImage uri={product.image_url} name={product.name} style={StyleSheet.absoluteFill} /></View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text numberOfLines={1} style={styles.heroItemName}>{product.name}</Text>
+                          <Text numberOfLines={1} style={styles.heroItemPrice}>{formatPrice(product.retail_price)}<Text style={styles.heroItemUnit}> / {product.unit}</Text></Text>
+                          <Text numberOfLines={1} style={styles.heroItemMeta}>{product.stock > 0 ? (product.harvested_at && Date.now() - new Date(product.harvested_at).getTime() < 48 * 3600_000 ? 'Fresh today' : 'In stock') : 'Sold out'}{product.farm_distance_km ? ` · ${Math.round(product.farm_distance_km)} km` : ''}</Text>
+                        </View>
+                      </Pressable>
+                    ))}
                   </View>
                 )}
               </LinearGradient>
@@ -280,7 +289,7 @@ export default function HighlightsScreen({ navigation }: any) {
                 <View style={styles.comboFoot}>
                   <Text style={styles.comboTotal}>{formatPrice(combo.total)}</Text>
                   <Pressable onPress={() => addCombo(combo)} accessibilityRole="button" accessibilityLabel={`Add all of ${combo.name}`} style={[styles.primary, added === combo.id && { backgroundColor: '#E8F5E9' }]}>
-                    <Ionicons name={added === combo.id ? 'checkmark' : 'basket'} size={16} color={added === combo.id ? colors.green : colors.white} />
+                    <Icon name={added === combo.id ? 'checkmark' : 'basket'} size={16} color={added === combo.id ? colors.green : colors.white} />
                     <Text style={[styles.primaryText, added === combo.id && { color: colors.green }]}>{added === combo.id ? 'Added' : 'Add all'}</Text>
                   </Pressable>
                 </View>
@@ -312,7 +321,7 @@ export default function HighlightsScreen({ navigation }: any) {
                 ))}
               </View>
               <Pressable onPress={fill} disabled={left <= 0} accessibilityRole="button" style={[styles.primary, { alignSelf: 'flex-start' }, left <= 0 && { opacity: 0.5 }]}>
-                <Ionicons name="wallet" size={16} color={colors.white} />
+                <Icon name="wallet" size={16} color={colors.white} />
                 <Text style={styles.primaryText}>Fill my budget</Text>
               </Pressable>
               <Text style={styles.headingSub}>{note ?? (budget > 0 && budget < 500 ? 'Most items start at TSh 500. Saplaya will suggest what fits.' : 'Any amount works. Delivery is added at checkout.')}</Text>
@@ -331,7 +340,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.cream },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   pageTitle: { fontSize: 28, fontWeight: '900', color: colors.ink, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
-  hero: { height: 210, borderRadius: 26, padding: 18, overflow: 'hidden' },
+  hero: { height: 318, borderRadius: 26, padding: 18, overflow: 'hidden' },
   heroRings: { position: 'absolute', right: -60, top: -40, width: 440, height: 440, alignItems: 'center', justifyContent: 'center' },
   heroRing: { position: 'absolute', borderWidth: 1, borderColor: 'rgba(255,213,79,0.10)' },
   heroKicker: { fontSize: 10, fontWeight: '800', letterSpacing: 2.4, color: '#FFD54F' },
@@ -339,10 +348,14 @@ const styles = StyleSheet.create({
   heroNumber: { fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontSize: 34, lineHeight: 36, color: 'rgba(255,255,255,0.28)' },
   heroSection: { fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontStyle: 'italic', fontSize: 15, color: '#FFE082' },
   heroTitle: { marginTop: 4, maxWidth: '58%', fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontSize: 20, lineHeight: 25, color: colors.white },
-  heroArch: { position: 'absolute', right: 18, bottom: 16, width: 104, height: 140, borderTopLeftRadius: 52, borderTopRightRadius: 52, borderBottomLeftRadius: 14, borderBottomRightRadius: 14, overflow: 'hidden', backgroundColor: '#FBF8EF', borderWidth: 3, borderColor: '#FFD54F' },
-  heroTag: { position: 'absolute', right: 96, bottom: 22, maxWidth: 130, borderRadius: 12, backgroundColor: colors.white, paddingHorizontal: 9, paddingVertical: 5, transform: [{ rotate: '-3deg' }] },
-  heroTagName: { fontSize: 9, fontWeight: '800', letterSpacing: 0.6, color: colors.muted },
-  heroTagPrice: { fontFamily: Platform.select({ ios: 'Georgia', default: 'serif' }), fontSize: 13, fontWeight: '700', color: colors.ink },
+  heroArch: { position: 'absolute', right: 18, top: 22, width: 104, height: 140, borderTopLeftRadius: 52, borderTopRightRadius: 52, borderBottomLeftRadius: 14, borderBottomRightRadius: 14, overflow: 'hidden', backgroundColor: '#FBF8EF', borderWidth: 3, borderColor: '#FFD54F' },
+  heroShelf: { position: 'absolute', left: 10, right: 10, bottom: 10, flexDirection: 'row', gap: 6, padding: 6, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)' },
+  heroItem: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6, padding: 5, borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.12)' },
+  heroThumb: { width: 34, height: 34, borderRadius: 10, overflow: 'hidden', backgroundColor: '#FBF8EF' },
+  heroItemName: { fontSize: 11, fontWeight: '800', color: colors.white },
+  heroItemPrice: { fontSize: 12, fontWeight: '900', color: '#FFD54F' },
+  heroItemUnit: { fontSize: 10, fontWeight: '600', color: 'rgba(255,255,255,0.75)' },
+  heroItemMeta: { fontSize: 9, fontWeight: '700', color: 'rgba(255,255,255,0.7)' },
   block: { marginTop: 26 },
   heading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, marginBottom: 10 },
   headingIcon: { width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },

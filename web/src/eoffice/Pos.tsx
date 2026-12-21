@@ -221,7 +221,7 @@ export function Pos({ me, hub }: { me: Me; hub: Hub }) {
       <AnimatePresence>
         {count > 0 && (
           <motion.button type="button" onClick={() => setCartOpen(true)} initial={{ y: 80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 80, opacity: 0 }}
-            className="fixed inset-x-4 bottom-[88px] z-30 mx-auto flex min-h-[60px] max-w-md items-center justify-between rounded-[18px] bg-[#13201A] px-5 text-white shadow-2xl lg:hidden">
+            className="fixed inset-x-4 bottom-5 z-30 mx-auto flex min-h-[60px] max-w-md items-center justify-between rounded-[18px] bg-[#13201A] px-5 text-white shadow-2xl lg:hidden">
             <span className="font-bold">{count} item{count === 1 ? '' : 's'}</span>
             <span className="text-[18px] font-extrabold text-[#FFD54F]">Charge {tzs(total)}</span>
           </motion.button>

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { View as MotiView } from 'moti/build/components/view';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from '../components/Icon';
 import { useStore } from '../store/StoreContext';
 import { colors, glassElevated, radius, shadow, TAB_BAR_CLEARANCE, volumeTheme } from '../theme';
 import { basketTiers, unlockedVolumeTier, volumeTierLabel } from '../lib/volume';
@@ -12,7 +12,6 @@ import AssistantLauncher from '../components/AssistantLauncher';
 import type { CartLine } from '../types';
 import ProductImage from '../components/ProductImage';
 import { MIN_LINE_TOTAL_TZS, PACKAGE_IDS, PACKAGES, optionLabel } from '../lib/variants';
-import { RemoveIcon } from '../components/RemoveIcon';
 
 export default function CartScreen({ navigation }: any) {
   const { lines, setQty, setPackage, subtotal, linePrice, tierOf, mode, baseMode } = useStore();
@@ -48,7 +47,7 @@ export default function CartScreen({ navigation }: any) {
     return (
       <SafeAreaView style={[styles.root, styles.empty, { backgroundColor: tierTheme.background }]}>
         <MotiView from={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring' }}>
-          <Ionicons name="basket-outline" size={96} color={tierTheme.icon} />
+          <Icon name="basket-outline" size={96} color={tierTheme.icon} />
         </MotiView>
         <Text style={styles.emptyTitle}>Your basket is empty</Text>
         <Text style={styles.emptySub}>Pick something fresh from the shop.</Text>
@@ -71,70 +70,85 @@ export default function CartScreen({ navigation }: any) {
           })}
         </View>
       )}
+      <Text style={styles.count}>{lines.length} item{lines.length === 1 ? '' : 's'} · priced at today's market</Text>
       <FlatList
         data={lines}
         keyExtractor={(l) => l.product.id}
-        contentContainerStyle={{ padding: 20, paddingBottom: TAB_BAR_CLEARANCE + 120 }}
-        renderItem={({ item }) => (
-          <View style={[styles.line, glassElevated, { borderColor: tierTheme.accent + '55', backgroundColor: 'rgba(255,255,255,0.88)' }]}>
-            <ProductImage
-              uri={item.product.image_url}
-              name={item.product.name}
-              style={styles.thumb}
-              fallbackColor={tierTheme.soft}
-              iconColor={tierTheme.icon}
-              iconSize={22}
-            />
-            <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={styles.name} numberOfLines={1}>{item.product.name}</Text>
-              {optionLabel(item.product) ? <Text style={styles.option} numberOfLines={1}>{optionLabel(item.product)}</Text> : null}
-              <Text style={[styles.price, { color: tierTheme.accent }]}>
-                {linePrice(item) === null ? 'Price confirmed at checkout' : formatPrice((linePrice(item) ?? 0) * item.qty)}
-              </Text>
-              {(item.product.package_prices?.classic || item.product.package_prices?.premium) ? (
-                <View style={styles.packages} accessibilityRole="radiogroup" accessibilityLabel={`Packaging for ${item.product.name}`}>
-                  {PACKAGE_IDS.filter((id) => id === 'essential' || item.product.package_prices?.[id]).map((id) => {
-                    const active = (item.pkg ?? 'essential') === id;
-                    const look = PACKAGES[id];
-                    return (
-                      <Pressable
-                        key={id}
-                        onPress={() => setPackage(item.product.id, id)}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: active }}
-                        style={[styles.package, active && { backgroundColor: id === 'essential' ? colors.white : look.color, borderColor: id === 'essential' ? colors.green : look.color }]}
-                      >
-                        <Text style={[styles.packageText, active && { color: look.ink }]}>{look.label}</Text>
-                      </Pressable>
-                    );
-                  })}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: TAB_BAR_CLEARANCE + 120 }}
+        renderItem={({ item, index }) => {
+          const unit = linePrice(item);
+          const total = unit === null ? null : Math.round(unit * item.qty);
+          const lineTier = tierOf(item.product, item.qty);
+          return (
+            <View style={[styles.line, index === 0 && styles.lineFirst, index === lines.length - 1 && styles.lineLast, index > 0 && styles.lineDivider]}>
+              <ProductImage
+                uri={item.product.image_url}
+                name={item.product.name}
+                style={styles.thumb}
+                fallbackColor={tierTheme.soft}
+                iconColor={tierTheme.icon}
+                iconSize={22}
+              />
+              <View style={styles.lineBody}>
+                <View style={styles.lineTop}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.name} numberOfLines={2}>{item.product.name}</Text>
+                    <Text style={styles.option} numberOfLines={1}>
+                      {[optionLabel(item.product), unit === null ? null : `${formatPrice(unit)} / ${item.product.unit}`].filter(Boolean).join(' · ')}
+                    </Text>
+                  </View>
+                  <Text style={styles.lineTotal}>{total === null ? 'At checkout' : formatPrice(total)}</Text>
                 </View>
-              ) : null}
-              {(() => {
-                const unit = linePrice(item);
-                const total = unit === null ? null : Math.round(unit * item.qty);
-                return total !== null && total < MIN_LINE_TOTAL_TZS
+                {(item.product.package_prices?.classic || item.product.package_prices?.premium) ? (
+                  <View style={styles.packages} accessibilityRole="radiogroup" accessibilityLabel={`Packaging for ${item.product.name}`}>
+                    {PACKAGE_IDS.filter((id) => id === 'essential' || item.product.package_prices?.[id]).map((id) => {
+                      const active = (item.pkg ?? 'essential') === id;
+                      const look = PACKAGES[id];
+                      return (
+                        <Pressable
+                          key={id}
+                          onPress={() => setPackage(item.product.id, id)}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: active }}
+                          style={[styles.package, active && { backgroundColor: id === 'essential' ? colors.white : look.color, borderColor: id === 'essential' ? colors.green : look.color }]}
+                        >
+                          <Text style={[styles.packageText, active && { color: look.ink }]}>{look.label}</Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : null}
+                {total !== null && total < MIN_LINE_TOTAL_TZS
                   ? <Text style={styles.short}>Add {formatPrice(MIN_LINE_TOTAL_TZS - total)} more to include this item</Text>
-                  : null;
-              })()}
-              <Text style={[styles.tierLabel, { color: volumeTheme(tierOf(item.product, item.qty)).accent }]}>
-                {volumeTierLabel(tierOf(item.product, item.qty))}
-              </Text>
-              <View style={[styles.stepper, { backgroundColor: tierTheme.soft }]}>
-                <Pressable onPress={() => updateQuantity(item, item.qty - 1)} style={styles.sBtn} accessibilityLabel={`Decrease ${item.product.name} quantity`}><Ionicons name="remove" size={20} color={tierTheme.icon} /></Pressable>
-                <QuantityInput qty={item.qty} onChange={(qty) => updateQuantity(item, qty)} />
-                <Pressable onPress={() => updateQuantity(item, item.qty + 1)} style={styles.sBtn} accessibilityLabel={`Increase ${item.product.name} quantity`}><Ionicons name="add" size={20} color={tierTheme.icon} /></Pressable>
+                  : null}
+                <View style={styles.controls}>
+                  <View style={styles.stepper}>
+                    <Pressable onPress={() => updateQuantity(item, item.qty - 1)} style={({ pressed }) => [styles.sBtn, pressed && styles.sBtnPressed]} accessibilityLabel={`Decrease ${item.product.name} quantity`}><Icon name="remove" size={18} color={colors.ink} /></Pressable>
+                    <QuantityInput qty={item.qty} onChange={(qty) => updateQuantity(item, qty)} />
+                    <Pressable onPress={() => updateQuantity(item, item.qty + 1)} style={({ pressed }) => [styles.sBtn, pressed && styles.sBtnPressed]} accessibilityLabel={`Increase ${item.product.name} quantity`}><Icon name="add" size={18} color={colors.ink} /></Pressable>
+                  </View>
+                  {lineTier !== 'retail' && <Text style={[styles.tierLabel, { color: volumeTheme(lineTier).accent }]}>{volumeTierLabel(lineTier)}</Text>}
+                  <Pressable
+                    onPress={() => setQty(item.product.id, 0)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${item.product.name} from the basket`}
+                    hitSlop={6}
+                    style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [styles.remove, (pressed || hovered) && styles.removeActive]}
+                  >
+                    {({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => <Text style={[styles.removeText, (pressed || hovered) && styles.removeTextActive]}>Remove</Text>}
+                  </Pressable>
+                </View>
               </View>
-              <Pressable style={styles.remove} onPress={() => setQty(item.product.id, 0)} accessibilityRole="button">
-                <RemoveIcon size={16} color="#C62828" />
-                <Text style={styles.removeText}>Remove item</Text>
-              </Pressable>
             </View>
-          </View>
-        )}
+          );
+        }}
         ListFooterComponent={
-          <View style={[styles.summary, glassElevated]}>
-            <Row label="Estimated items" value={subtotal === null ? 'Confirmed at checkout' : formatPrice(subtotal)} />
+          <View style={styles.summary}>
+            <Text style={styles.summaryTitle}>Summary</Text>
+            <Row label={`Items (${lines.length})`} value={subtotal === null ? 'Confirmed at checkout' : formatPrice(subtotal)} />
+            <Row label="Delivery" value="At checkout" />
+            <View style={styles.rule} />
+            <Row label="Estimated total" value={subtotal === null ? 'At checkout' : formatPrice(subtotal)} accent />
             <Text style={styles.dist}>Farm availability, delivery distance and fees are confirmed at checkout.</Text>
           </View>
         }
@@ -211,20 +225,35 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 24, fontWeight: '900', color: colors.ink, marginTop: 14 },
   emptySub: { color: colors.muted, marginTop: 4, marginBottom: 22 },
   h1: { fontSize: 30, fontWeight: '900', color: colors.green, marginHorizontal: 20, marginTop: 8 },
-  line: { flexDirection: 'row', backgroundColor: colors.white, borderRadius: radius.md, padding: 10, marginBottom: 12 },
-  thumb: { width: 84, height: 84, borderRadius: radius.sm, backgroundColor: colors.line },
-  name: { fontSize: 17, fontWeight: '800', color: colors.ink },
-  option: { fontSize: 13, fontWeight: '700', color: colors.muted },
+  count: { marginHorizontal: 20, marginTop: 2, color: colors.muted, fontSize: 14, fontWeight: '600' },
+  // One paper card for the whole list, rows split by hairlines: a classic receipt.
+  line: { flexDirection: 'row', backgroundColor: colors.white, paddingHorizontal: 14, paddingVertical: 14, borderLeftWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(19,32,26,0.12)' },
+  lineFirst: { borderTopLeftRadius: radius.md, borderTopRightRadius: radius.md, borderTopWidth: StyleSheet.hairlineWidth },
+  lineLast: { borderBottomLeftRadius: radius.md, borderBottomRightRadius: radius.md, borderBottomWidth: StyleSheet.hairlineWidth, marginBottom: 14, ...shadow },
+  lineDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(19,32,26,0.1)' },
+  lineBody: { flex: 1, marginLeft: 12, minWidth: 0 },
+  lineTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  lineTotal: { fontSize: 16, fontWeight: '900', color: colors.ink, textAlign: 'right' },
+  thumb: { width: 72, height: 72, borderRadius: 14, backgroundColor: colors.line },
+  name: { fontSize: 16, fontWeight: '800', color: colors.ink, lineHeight: 20 },
+  option: { fontSize: 13, fontWeight: '600', color: colors.muted, marginTop: 2 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  summaryTitle: { fontSize: 17, fontWeight: '900', color: colors.ink, marginBottom: 4 },
+  rule: { height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(19,32,26,0.18)', marginVertical: 6 },
   short: { fontSize: 12, fontWeight: '800', color: '#8A6D00', backgroundColor: '#FFF8E1', alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 2 },
   price: { fontSize: 16, fontWeight: '800', color: colors.green, marginTop: 2 },
   tierLabel: { color: colors.green, fontWeight: '800', fontSize: 12, marginTop: 3 },
   bulkTier: { color: colors.bulk },
-  stepper: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', marginTop: 8, backgroundColor: '#F1F8E9', borderRadius: 14 },
-  sBtn: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
-  qtyInput: { width: 60, flexShrink: 1, minWidth: 0, textAlign: 'center', fontWeight: '900', color: colors.ink, paddingVertical: 6 },
-  remove: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 5, paddingVertical: 7 },
-  removeText: { color: '#C62828', fontSize: 12, fontWeight: '800' },
-  summary: { backgroundColor: colors.white, borderRadius: radius.md, padding: 16, marginTop: 4 },
+  stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 999, borderWidth: 1, borderColor: 'rgba(19,32,26,0.16)', backgroundColor: '#FAF8F1' },
+  sBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
+  sBtnPressed: { backgroundColor: 'rgba(46,125,50,0.12)' },
+  qtyInput: { width: 46, flexShrink: 1, minWidth: 0, textAlign: 'center', fontWeight: '900', fontSize: 15, color: colors.ink, paddingVertical: 4 },
+  // Quiet until touched, then red: no bin icon.
+  remove: { marginLeft: 'auto', minHeight: 36, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: 'rgba(19,32,26,0.14)' },
+  removeActive: { backgroundColor: '#C62828', borderColor: '#C62828' },
+  removeText: { color: colors.muted, fontSize: 13, fontWeight: '800' },
+  removeTextActive: { color: colors.white },
+  summary: { backgroundColor: colors.white, borderRadius: radius.md, padding: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(19,32,26,0.12)' },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, paddingVertical: 6 },
   rowL: { flex: 1, color: colors.muted, fontSize: 15 },
   rowV: { flexShrink: 1, fontWeight: '800', color: colors.ink, fontSize: 15, textAlign: 'right' },

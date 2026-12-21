@@ -315,7 +315,7 @@ export function Intake({ me, hub }: { me: Me; hub: Hub }) {
           </Card>
           <Field label="Notes for the team"><textarea rows={2} className={inputClass()} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
 
-          <div className="sticky bottom-[88px] z-20">
+          <div className="sticky bottom-4 z-20">
             <Card className="!p-3">
               <div className="mb-2 flex items-baseline justify-between px-1">
                 <span className="text-[14px] font-bold text-[#3D4A42]">Items {tzs(subtotal)} + delivery {tzs(Number(form.fee) || 0)}</span>

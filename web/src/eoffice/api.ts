@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * e-Office API client with an offline layer:
+ * eOffice API client with an offline layer:
  * - every successful read is kept in IndexedDB, so the last known list still opens with no signal;
  * - market prices, "bought" ticks and status changes made offline wait in an outbox and are sent,
  *   in order, as soon as the phone is back online.
@@ -109,7 +109,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   }
   const body = await response.json().catch(() => ({})) as { error?: string };
   if (!response.ok) {
-    // e-Office messages are written for staff; anything unexpected gets a plain fallback.
+    // eOffice messages are written for staff; anything unexpected gets a plain fallback.
     const message = response.status < 500 && typeof body.error === 'string' ? body.error : 'The office could not finish this. Try again.';
     throw new ApiError(response.status, message);
   }

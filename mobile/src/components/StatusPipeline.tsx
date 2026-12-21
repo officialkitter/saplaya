@@ -1,10 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Icon, type IconName } from './Icon';
 import { colors, OrderStatus, statusColor } from '../theme';
 
-const STEPS: { key: Exclude<OrderStatus, 'cancelled'>; label: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }[] = [
+const STEPS: { key: Exclude<OrderStatus, 'cancelled'>; label: string; icon: IconName }[] = [
   { key: 'pending', label: 'Received', icon: 'clipboard-text' },
   { key: 'packing', label: 'Packing', icon: 'shopping' }, // paper bag
   { key: 'en_route', label: 'On the way', icon: 'truck-fast' },
@@ -56,7 +56,7 @@ export default function StatusPipeline({ status }: { status: OrderStatus }) {
                     style={[styles.halo, { backgroundColor: c }]}
                   />
                 )}
-                <MaterialCommunityIcons name={s.icon} size={26} color={reached ? colors.white : colors.muted} />
+                <Icon name={s.icon} size={26} color={reached ? colors.white : colors.muted} />
               </MotiView>
               <Text style={[styles.label, reached && { color: colors.ink, fontWeight: '800' }]}>{s.label}</Text>
             </View>

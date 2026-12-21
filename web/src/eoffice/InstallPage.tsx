@@ -25,7 +25,7 @@ const STEPS: Record<Platform, { title: string; steps: { icon: typeof Share; text
     steps: [
       { icon: Download, text: 'Tap “Download for Android” and open the file.' },
       { icon: ShieldCheck, text: 'If the phone asks, allow installing from this source, then Install.' },
-      { icon: Smartphone, text: 'Open Saplaya e-Office from your apps and sign in.' },
+      { icon: Smartphone, text: 'Open eOffice from your apps and sign in.' },
     ],
   },
   desktop: {
@@ -33,12 +33,12 @@ const STEPS: Record<Platform, { title: string; steps: { icon: typeof Share; text
     steps: [
       { icon: Smartphone, text: 'Open this page in Chrome or Edge.' },
       { icon: Download, text: 'Click the install icon at the right of the address bar.' },
-      { icon: Check, text: 'The e-Office opens in its own window from now on.' },
+      { icon: Check, text: 'The eOffice opens in its own window from now on.' },
     ],
   },
 };
 
-/** Public download page for the e-Office app: one link for Android, iPhone and computers. */
+/** Public download page for the eOffice app: one link for Android, iPhone and computers. */
 export function InstallPage() {
   const { canPrompt, install, installed, platform, inAppBrowser } = useInstall();
   const [tab, setTab] = useState<Platform | null>(null);
@@ -53,7 +53,7 @@ export function InstallPage() {
             <Image src="/saplaya-round.png" alt="" width={56} height={56} className="rounded-full" priority />
             <div>
               <p className="text-[12px] font-bold uppercase tracking-[0.2em] text-[#1B5E20]">Saplaya</p>
-              <p className={cn(s.serif, 'text-[26px] font-bold leading-none')}>e-Office</p>
+              <p className={cn(s.serif, 'text-[26px] font-bold leading-none')}>eOffice</p>
             </div>
           </div>
           <h1 className={cn(s.serif, 'mt-8 text-[44px] font-bold leading-[1.02] sm:text-[56px]')}>The office in your pocket</h1>
@@ -63,7 +63,7 @@ export function InstallPage() {
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             {installed ? (
-              <a href="/e-office" className="inline-flex min-h-[56px] items-center justify-center gap-2 rounded-[16px] bg-[#2E7D32] px-7 text-[17px] font-extrabold text-white"><Check size={20} /> Installed. Open the e-Office</a>
+              <a href="/e-office" className="inline-flex min-h-[56px] items-center justify-center gap-2 rounded-[16px] bg-[#2E7D32] px-7 text-[17px] font-extrabold text-white"><Check size={20} /> Installed. Open the eOffice</a>
             ) : platform === 'android' ? (
               <a href={EOFFICE_ANDROID_LINK} className="inline-flex min-h-[56px] items-center justify-center gap-2 rounded-[16px] bg-[#2E7D32] px-7 text-[17px] font-extrabold text-white shadow-[0_14px_30px_-14px_rgba(46,125,50,0.9)]"><Download size={20} /> Download for Android</a>
             ) : canPrompt ? (
@@ -102,7 +102,7 @@ export function InstallPage() {
             <a href={EOFFICE_ANDROID_LINK} className="mt-5 flex min-h-[56px] items-center justify-center gap-2 rounded-[16px] bg-[#13201A] px-6 text-[17px] font-extrabold text-white"><Download size={20} /> Download for Android</a>
           )}
           <div className="mt-6 flex items-center gap-4 border-t border-[#13201A]/10 pt-5">
-            <Image src="/e-office/install-qr.svg" alt="QR code for the e-Office download page" width={112} height={112} className="rounded-[10px] border border-[#13201A]/10 bg-white p-1" unoptimized />
+            <Image src="/e-office/install-qr.svg" alt="QR code for the eOffice download page" width={112} height={112} className="rounded-[10px] border border-[#13201A]/10 bg-white p-1" unoptimized />
             <div className="min-w-0">
               <p className="font-bold">On a computer now?</p>
               <p className="text-[14px] text-[#3D4A42]">Scan this with the phone camera to open the download page there.</p>

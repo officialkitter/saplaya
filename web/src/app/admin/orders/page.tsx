@@ -40,6 +40,13 @@ function actionsFor(role: Role, status: OrderStatus, permissions?: Perm[]) {
   };
 }
 
+/** Items can change only on cash orders that have not left the farm. */
+function canEditItemsFor(role: Role, o: SupplierOrder, permissions?: Perm[]) {
+  return can(role, 'orders.update_status', permissions) && role !== 'driver' && Boolean(o.orderId)
+    && (o.status === 'pending' || o.status === 'packing') && o.paymentMethod === 'cash_on_delivery'
+    && o.items.length > 1 && o.items.every((it) => it.id);
+}
+
 function Pipeline({ status }: { status: OrderStatus }) {
   const cancelled = status === 'cancelled';
   const current = STATUS_FLOW.indexOf(status);
@@ -158,6 +165,10 @@ function Orders() {
   const [quote, setQuote] = useState<AdminQuote | null>(null);
   const [quoteBusy, setQuoteBusy] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [editingItems, setEditingItems] = useState(false);
+  const [pickedItems, setPickedItems] = useState<string[]>([]);
+  const [removingItems, setRemovingItems] = useState(false);
+  const removeOrderItems = useDB((s) => s.removeOrderItems);
 
   useEffect(() => {
     const h = window.location.hash.replace('#', '');
@@ -212,6 +223,25 @@ function Orders() {
     } finally {
       busyOrder.current = null;
       setBusyOrderId(null);
+    }
+  }
+
+  const canEditItems = (o: SupplierOrder) => canEditItemsFor(me!.role, o, me!.permissions);
+
+  async function removeItems(o: SupplierOrder) {
+    if (!o.orderId || !pickedItems.length || removingItems) return;
+    const names = o.items.filter((it) => it.id && pickedItems.includes(it.id)).map((it) => byId.get(it.productId)?.name ?? 'Item').join(', ');
+    if (!window.confirm(`Remove ${names} from ${o.code}? Stock is returned, the total is recalculated and the change is kept on record.`)) return;
+    setRemovingItems(true);
+    try {
+      await removeOrderItems(o.orderId, pickedItems);
+      push(`Removed ${names} from ${o.code}.`, 'info');
+      setPickedItems([]);
+      setEditingItems(false);
+    } catch (error) {
+      push(userFacingMessage(error, 'Could not remove these items.'), 'bad');
+    } finally {
+      setRemovingItems(false);
     }
   }
 
@@ -419,7 +449,7 @@ function Orders() {
         <div className="mt-5 text-center"><Button variant="soft" onClick={() => setLimit((l) => l + 15)}>Show more orders</Button></div>
       )}
 
-      <Drawer open={!!open} onClose={() => setOpenId(null)} title={open ? `Order ${open.code}` : 'Order'}>
+      <Drawer open={!!open} onClose={() => { setOpenId(null); setEditingItems(false); setPickedItems([]); }} title={open ? `Order ${open.code}` : 'Order'}>
         {open && (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -450,12 +480,26 @@ function Orders() {
             )}
 
             <div>
-              <h3 className="mb-2 font-display text-lg font-extrabold">What to pack</h3>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="font-display text-lg font-extrabold">What to pack</h3>
+                {canEditItems(open) && (
+                  <button type="button" onClick={() => { setEditingItems((value) => !value); setPickedItems([]); }} aria-pressed={editingItems} className="rounded-full border border-line bg-white px-3.5 py-1.5 text-sm font-extrabold hover:border-brand">
+                    {editingItems ? 'Done' : 'Edit items'}
+                  </button>
+                )}
+              </div>
               <ul className="divide-y divide-line rounded-3xl bg-white px-4">
                 {open.items.map((it) => {
                   const p = byId.get(it.productId);
+                  const picked = Boolean(it.id && pickedItems.includes(it.id));
+                  const toggle = () => it.id && setPickedItems((current) => current.includes(it.id!) ? current.filter((value) => value !== it.id) : current.length + 1 >= open.items.length ? current : [...current, it.id!]);
                   return (
-                    <li key={it.productId} className="flex items-center gap-3 py-3">
+                    <li key={it.id ?? it.productId} onClick={editingItems ? toggle : undefined} className={cn('flex items-center gap-3 py-3 transition-colors', editingItems && '-mx-4 cursor-pointer px-4 hover:bg-[#FFF3F2]', picked && 'bg-[#FDECEA]')}>
+                      {editingItems && (
+                        <span role="checkbox" aria-checked={picked} aria-label={`Remove ${p?.name ?? 'item'}`} className={cn('grid h-6 w-6 shrink-0 place-items-center rounded-full border-2 transition', picked ? 'border-[#C62828] bg-[#C62828]' : 'border-ink/25 bg-white')}>
+                          {picked && <span className="h-0.5 w-3 rounded bg-white" />}
+                        </span>
+                      )}
                       <SmartImage src={p?.image} alt={p?.name ?? 'Item'} className="h-14 w-14 shrink-0 rounded-2xl text-xl" />
                       <div className="min-w-0 flex-1">
                         <p className="font-bold">{p?.name ?? 'Item'}</p>
@@ -469,6 +513,15 @@ function Orders() {
                   <span>Total</span><span>{formatPrice(orderTotal(open))}</span>
                 </li>
               </ul>
+              {editingItems && (
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-sm text-ink-mute">Tap the items the customer no longer wants. One item must stay; to drop everything, cancel the order.</p>
+                  <button type="button" disabled={!pickedItems.length || removingItems} onClick={() => { void removeItems(open); }}
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border-[1.5px] border-[#C62828]/50 bg-white px-5 font-extrabold text-[#B3261E] transition hover:bg-[#C62828] hover:text-white active:bg-[#B3261E] active:text-white disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-[#B3261E]">
+                    {removingItems ? 'Removing…' : pickedItems.length ? `Remove ${pickedItems.length} item${pickedItems.length === 1 ? '' : 's'}` : 'Choose items to remove'}
+                  </button>
+                </div>
+              )}
             </div>
             <ActionButtons o={open} size="md" />
           </div>

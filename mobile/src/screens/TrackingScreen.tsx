@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { View as MotiView } from 'moti/build/components/view';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from '../components/Icon';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CustomerOrder, deliveryWindowLabel, fetchOrderHistory, OrderItem } from '../lib/api';
@@ -253,7 +253,7 @@ export default function TrackingScreen({ route, navigation }: any) {
           <View style={styles.trackEmpty}>
             {loading
               ? <LogoLoader />
-              : <Ionicons name="receipt-outline" size={64} color={theme.icon} />}
+              : <Icon name="receipt-outline" size={64} color={theme.icon} />}
             <Text style={styles.emptyTitle}>{loading ? 'Loading your orders…' : 'No active order'}</Text>
             {!loading && <Text style={styles.emptyText}>Your delivery progress will appear here after you place an order.</Text>}
           </View>
@@ -280,7 +280,7 @@ export default function TrackingScreen({ route, navigation }: any) {
             {historyError && <Text style={styles.error}>{historyError}</Text>}
             {visibleOrders.length === 0 ? (
               <View style={styles.ordersEmpty}>
-                <Ionicons name={orderView === 'ongoing' ? 'bicycle-outline' : 'time-outline'} size={40} color={theme.icon} />
+                <Icon name={orderView === 'ongoing' ? 'bicycle-outline' : 'time-outline'} size={40} color={theme.icon} />
                 <Text style={styles.emptyTitle}>
                   {orderView === 'ongoing' ? 'No ongoing orders' : 'Your order history is empty'}
                 </Text>
@@ -416,7 +416,7 @@ function OrderCard({
             <Text style={styles.orderCardTitle}>Order #{order.id.slice(0, 8)}</Text>
             <Text style={styles.orderCardDate}>{formatTanzaniaDate(order.created_at)}</Text>
           </View>
-          <Ionicons name={selected ? 'checkmark-circle' : 'chevron-forward-circle-outline'} size={24} color={theme.icon} />
+          <Icon name={selected ? 'checkmark-circle' : 'chevron-forward-circle-outline'} size={24} color={theme.icon} />
         </View>
         <Text style={styles.orderCardMeta}>{order.order_items?.length ?? 0} items · {order.mode}</Text>
         <Text style={[styles.orderCardTotal, { color: theme.accent }]}>{formatPrice(Number(order.subtotal) + Number(order.delivery_fee))}</Text>

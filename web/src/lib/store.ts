@@ -21,6 +21,7 @@ interface Actions {
   stockCatalogProduct: (catalogProductId: string, supplierId: string, qty: number) => Promise<{ already_stocked: boolean; stock: number }>;
   publishCatalogProduct: (catalogProductId: string, supplierId: string) => Promise<void>;
   setOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  removeOrderItems: (orderId: string, itemIds: string[], reason?: string) => Promise<void>;
   addOrder: (order: {
     customerName: string;
     customerEmail: string;
@@ -189,6 +190,13 @@ const createAdminStore: StateCreator<DB> = (set) => {
       await reload(['products']);
     },
 
+    removeOrderItems: async (orderId, itemIds, reason) => {
+      await fetchAdmin(`/admin/orders/${encodeURIComponent(orderId)}/items/remove`, {
+        method: 'POST',
+        body: JSON.stringify({ item_ids: itemIds, ...(reason ? { reason } : {}) }),
+      });
+      await reload(['orders', 'products', 'movements']);
+    },
     setOrderStatus: async (orderId, status) => {
       await fetchAdmin(`/admin/supplier-orders/${encodeURIComponent(orderId)}/status`, {
         method: 'PATCH',

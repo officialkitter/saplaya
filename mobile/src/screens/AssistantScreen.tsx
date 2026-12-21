@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from '../components/Icon';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from '../lib/feel';
 import * as ImagePicker from 'expo-image-picker';
@@ -551,21 +551,21 @@ export default function AssistantScreen({ navigation }: any) {
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.row}>
             <Text style={[styles.title, dark && { color: '#F5E6B8' }]}>{NAME}</Text>
-            {isPro && <View style={styles.pro}><Ionicons name="diamond" size={10} color={GOLD} /><Text style={styles.proText}>PRO</Text></View>}
+            {isPro && <View style={styles.pro}><Icon name="diamond" size={10} color={GOLD} /><Text style={styles.proText}>PRO</Text></View>}
           </View>
           <Text numberOfLines={1} style={[styles.subtitle, dark && { color: '#C8BFA0' }]}>{listening ? 'Listening…' : busy ? 'Thinking…' : speaking ? 'Speaking…' : handsFree ? 'Say “Saplaya” to start' : 'Ask in any language'}</Text>
         </View>
         <Pressable onPress={() => void newChat()} accessibilityRole="button" accessibilityLabel="New chat" style={styles.iconButton}>
-          <Ionicons name="create-outline" size={22} color={dark ? '#F5E6B8' : colors.ink} />
+          <Icon name="create-outline" size={22} color={dark ? '#F5E6B8' : colors.ink} />
         </Pressable>
         <Pressable onPress={() => { if (speak) stopSpeaking(); setSpeak((value) => !value); }} accessibilityRole="switch" accessibilityState={{ checked: speak }} accessibilityLabel="Speak replies" style={styles.iconButton}>
-          <Ionicons name={speak ? 'volume-high' : 'volume-mute'} size={22} color={dark ? GOLD : colors.green} />
+          <Icon name={speak ? 'volume-high' : 'volume-mute'} size={22} color={dark ? GOLD : colors.green} />
         </Pressable>
         <Pressable onPress={() => openSettings(isPro ? 'voice' : 'plan')} accessibilityRole="button" accessibilityLabel="Saplaya settings" style={styles.iconButton}>
-          <Ionicons name="settings-outline" size={22} color={dark ? '#F5E6B8' : colors.ink} />
+          <Icon name="settings-outline" size={22} color={dark ? '#F5E6B8' : colors.ink} />
         </Pressable>
         <Pressable onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel={`Close ${NAME}`} style={styles.iconButton}>
-          <Ionicons name="close" size={24} color={dark ? '#F5E6B8' : colors.ink} />
+          <Icon name="close" size={24} color={dark ? '#F5E6B8' : colors.ink} />
         </Pressable>
       </View>
       <AssistantSettings
@@ -591,8 +591,8 @@ export default function AssistantScreen({ navigation }: any) {
           {available === false && <Text style={styles.error}>{NAME} is not available right now. Please try again later.</Text>}
           {upgradeOpen && (
             <View style={styles.upgrade}>
-              <View style={styles.row}><Ionicons name="diamond" size={18} color={colors.yellowDeep} /><Text style={styles.cardTitle}>Saplaya Pro</Text></View>
-              {PRO_BENEFITS.map((feature) => <View key={feature} style={styles.row}><Ionicons name="checkmark" size={16} color={colors.green} /><Text style={styles.cardLineText}>{feature}</Text></View>)}
+              <View style={styles.row}><Icon name="diamond" size={18} color={colors.yellowDeep} /><Text style={styles.cardTitle}>Saplaya Pro</Text></View>
+              {PRO_BENEFITS.map((feature) => <View key={feature} style={styles.row}><Icon name="checkmark" size={16} color={colors.green} /><Text style={styles.cardLineText}>{feature}</Text></View>)}
               {plan && <Text style={styles.cardMuted}><Text style={styles.cardTotal}>{formatPrice(plan.price_tzs)}</Text> for {plan.days} days. It does not renew by itself.</Text>}
               {plan?.can_buy === false || !tiers.some((option) => option.id === 'pro' && option.available) ? (
                 <Text style={styles.cardMuted}>Log in from your account to get Pro.</Text>
@@ -617,7 +617,7 @@ export default function AssistantScreen({ navigation }: any) {
                 </Pressable>
               ))}
               <Pressable onPress={choosePhoto} style={[styles.suggestion, dark && styles.darkSuggestion, styles.row, { alignItems: 'center' }]} accessibilityRole="button">
-                <Ionicons name="camera-outline" size={18} color={dark ? GOLD : colors.green} />
+                <Icon name="camera-outline" size={18} color={dark ? GOLD : colors.green} />
                 <Text style={[styles.suggestionText, dark && { color: '#F5E6B8' }]}>Show me a photo of your list or fridge</Text>
               </Pressable>
             </View>
@@ -640,7 +640,7 @@ export default function AssistantScreen({ navigation }: any) {
               return (
                 <View key={entry.id} style={styles.card}>
                   <Text style={styles.cardLineText}>{entry.text}</Text>
-                  <Pressable onPress={() => setUpgradeOpen(true)} accessibilityRole="button" style={[styles.cardButton, { alignSelf: 'flex-start' }]}><Ionicons name="diamond" size={15} color={colors.white} /><Text style={styles.cardButtonText}>Get Pro</Text></Pressable>
+                  <Pressable onPress={() => setUpgradeOpen(true)} accessibilityRole="button" style={[styles.cardButton, { alignSelf: 'flex-start' }]}><Icon name="diamond" size={15} color={colors.white} /><Text style={styles.cardButtonText}>Get Pro</Text></Pressable>
                 </View>
               );
             }
@@ -650,8 +650,8 @@ export default function AssistantScreen({ navigation }: any) {
                 <View key={entry.id} style={styles.card}>
                   <Text style={styles.cardTitle}>Talk to the Saplaya team</Text>
                   <View style={styles.row}>
-                    {entry.phone ? <Pressable onPress={() => void Linking.openURL(`tel:${entry.phone}`)} style={styles.cardButton}><Ionicons name="call" size={16} color={colors.white} /><Text style={styles.cardButtonText}>Call</Text></Pressable> : null}
-                    {entry.email ? <Pressable onPress={() => void Linking.openURL(`mailto:${entry.email}`)} style={styles.cardButton}><Ionicons name="mail" size={16} color={colors.white} /><Text style={styles.cardButtonText}>Email</Text></Pressable> : null}
+                    {entry.phone ? <Pressable onPress={() => void Linking.openURL(`tel:${entry.phone}`)} style={styles.cardButton}><Icon name="call" size={16} color={colors.white} /><Text style={styles.cardButtonText}>Call</Text></Pressable> : null}
+                    {entry.email ? <Pressable onPress={() => void Linking.openURL(`mailto:${entry.email}`)} style={styles.cardButton}><Icon name="mail" size={16} color={colors.white} /><Text style={styles.cardButtonText}>Email</Text></Pressable> : null}
                   </View>
                 </View>
               );
@@ -668,7 +668,7 @@ export default function AssistantScreen({ navigation }: any) {
                 <View style={styles.cardLine}><Text style={styles.cardMuted}>Delivery</Text><Text style={styles.cardMuted}>{formatPrice(entry.card.delivery_fee)}</Text></View>
                 <View style={styles.cardLine}><Text style={styles.cardTotal}>Total</Text><Text style={styles.cardTotal}>{formatPrice(entry.card.amount)}</Text></View>
                 <Pressable onPress={() => navigation.navigate('Checkout')} style={[styles.cardButton, { alignSelf: 'stretch', justifyContent: 'center' }]} accessibilityRole="button">
-                  <Ionicons name="checkmark" size={18} color={colors.white} />
+                  <Icon name="checkmark" size={18} color={colors.white} />
                   <Text style={styles.cardButtonText}>Continue to checkout</Text>
                 </Pressable>
               </View>
@@ -686,7 +686,7 @@ export default function AssistantScreen({ navigation }: any) {
                 <View key={photo.uri}>
                   <Image source={{ uri: photo.uri }} style={styles.draftPhoto} accessibilityLabel={`Photo ${index + 1}`} />
                   <Pressable onPress={() => setPhotos((current) => current.filter((item) => item.uri !== photo.uri))} accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`} style={styles.removePhoto}>
-                    <Ionicons name="close" size={14} color={colors.white} />
+                    <Icon name="close" size={14} color={colors.white} />
                   </Pressable>
                 </View>
               ))}
@@ -704,16 +704,16 @@ export default function AssistantScreen({ navigation }: any) {
           />
           <View style={styles.composerRow}>
             <Pressable onPress={choosePhoto} disabled={busy} accessibilityRole="button" accessibilityLabel="Add a photo" style={styles.roundButton}>
-              <Ionicons name="camera-outline" size={21} color={dark ? GOLD : colors.ink} />
+              <Icon name="camera-outline" size={21} color={dark ? GOLD : colors.ink} />
             </Pressable>
             {canListen && (
               <Pressable onPress={() => setHandsFree((value) => !value)} accessibilityRole="switch" accessibilityState={{ checked: handsFree }} accessibilityLabel="Hands-free: listen for Saplaya" style={[styles.roundButton, handsFree && { backgroundColor: dark ? GOLD : colors.yellow }]}>
-                <Ionicons name={handsFree ? 'ear' : 'ear-outline'} size={19} color={dark && !handsFree ? '#F5E6B8' : colors.ink} />
+                <Icon name={handsFree ? 'ear' : 'ear-outline'} size={19} color={dark && !handsFree ? '#F5E6B8' : colors.ink} />
               </Pressable>
             )}
             {isPro ? (
               <Pressable onPress={() => openSettings('plan')} accessibilityRole="button" accessibilityLabel="Saplaya Pro" style={styles.proChip}>
-                <Ionicons name="diamond" size={13} color={GOLD} />
+                <Icon name="diamond" size={13} color={GOLD} />
                 <Text style={styles.proChipText}>Pro</Text>
               </Pressable>
             ) : (
@@ -724,11 +724,11 @@ export default function AssistantScreen({ navigation }: any) {
             <View style={{ flex: 1 }} />
             {canListen && (
               <Pressable onPress={toggleMic} accessibilityRole="button" accessibilityLabel={listening ? 'Stop listening' : 'Talk to Saplaya'} style={[styles.roundButton, listening && { backgroundColor: '#C62828' }]}>
-                <Ionicons name={listening ? 'stop' : 'mic'} size={20} color={listening ? colors.white : dark ? '#F5E6B8' : colors.ink} />
+                <Icon name={listening ? 'stop' : 'mic'} size={20} color={listening ? colors.white : dark ? '#F5E6B8' : colors.ink} />
               </Pressable>
             )}
             <Pressable onPress={() => void send(draft)} disabled={(!draft.trim() && !photos.length) || busy} accessibilityRole="button" accessibilityLabel="Send" style={[styles.send, dark && { backgroundColor: GOLD }, ((!draft.trim() && !photos.length) || busy) && { backgroundColor: dark ? '#2E3A2F' : colors.line }]}>
-              <Ionicons name="arrow-up" size={20} color={(!draft.trim() && !photos.length) || busy ? colors.muted : dark ? '#0E1510' : colors.white} />
+              <Icon name="arrow-up" size={20} color={(!draft.trim() && !photos.length) || busy ? colors.muted : dark ? '#0E1510' : colors.white} />
             </Pressable>
           </View>
         </View>

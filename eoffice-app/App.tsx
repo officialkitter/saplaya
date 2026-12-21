@@ -1,13 +1,14 @@
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { WebView, type WebViewNavigation } from 'react-native-webview';
+import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
-/** The Saplaya e-Office in its own app: the live office, full screen, with phone calls and messages handed to the phone. */
+/** The eOffice in its own app: the live office, full screen, with phone calls and messages handed to the phone. */
 const OFFICE = 'https://www.saplaya.org/e-office';
 const OWN_HOSTS = ['www.saplaya.org', 'saplaya.org'];
 /** Sign-in pages the office may pass through. Everything else opens outside the app. */
@@ -43,6 +44,21 @@ function Offline({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+// Show new-order alerts even while the office is on screen.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+});
+
+/** The office page asks for a phone notification when a new order arrives. */
+async function notify(title: string, body: string, tab: string) {
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted') return;
+  await Notifications.scheduleNotificationAsync({
+    content: { title: title.slice(0, 80), body: body.slice(0, 240), data: { tab }, sound: 'default' },
+    trigger: { channelId: 'orders' } as Notifications.NotificationTriggerInput,
+  });
+}
+
 function Office() {
   const web = useRef<WebView>(null);
   const [canGoBack, setCanGoBack] = useState(false);
@@ -54,6 +70,35 @@ function Office() {
 
   // Ask for location once so the office can open the nearest mall.
   useEffect(() => { Location.requestForegroundPermissionsAsync().catch(() => {}); }, []);
+
+  // New orders: a loud channel, permission once, and a tap opens the right tab.
+  const [startUrl, setStartUrl] = useState(OFFICE);
+  useEffect(() => {
+    Notifications.setNotificationChannelAsync('orders', {
+      name: 'New orders', importance: Notifications.AndroidImportance.HIGH, vibrationPattern: [0, 220, 120, 220], lightColor: '#FFD54F',
+    }).catch(() => {});
+    Notifications.requestPermissionsAsync().catch(() => {});
+    const open = (tab: unknown) => {
+      const target = `${OFFICE}?tab=${typeof tab === 'string' && /^[a-z]+$/.test(tab) ? tab : 'quotes'}`;
+      if (web.current) web.current.injectJavaScript(`window.location.href = ${JSON.stringify(target)}; true;`);
+      else setStartUrl(target);
+    };
+    const last = Notifications.getLastNotificationResponse();
+    if (last) open(last.notification.request.content.data?.tab);
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => open(response.notification.request.content.data?.tab));
+    return () => sub.remove();
+  }, []);
+
+  const onMessage = useCallback((event: WebViewMessageEvent) => {
+    try {
+      const message = JSON.parse(event.nativeEvent.data) as { type?: string; title?: unknown; body?: unknown; tab?: unknown };
+      if (message.type === 'notify' && typeof message.title === 'string' && typeof message.body === 'string') {
+        notify(message.title, message.body, typeof message.tab === 'string' ? message.tab : 'quotes').catch(() => {});
+      }
+    } catch {
+      // Not ours; ignore.
+    }
+  }, []);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -92,9 +137,10 @@ function Office() {
         <WebView
           key={key}
           ref={web}
-          source={{ uri: OFFICE }}
+          source={{ uri: startUrl }}
+          onMessage={onMessage}
           style={styles.web}
-          applicationNameForUserAgent="SaplayaEOfficeApp/1.1"
+          applicationNameForUserAgent="SaplayaEOfficeApp/1.2"
           originWhitelist={['https://*', 'about:*', 'blob:*', 'data:*', 'tel:*', 'sms:*', 'mailto:*', 'whatsapp:*', 'intent:*']}
           onShouldStartLoadWithRequest={onRequest}
           onNavigationStateChange={(state: WebViewNavigation) => setCanGoBack(state.canGoBack)}

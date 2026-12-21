@@ -4,7 +4,7 @@ import {
   ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from '../components/Icon';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { View as MotiView } from 'moti/build/components/view';
@@ -556,7 +556,7 @@ export default function CheckoutScreen({ navigation }: any) {
       <SafeAreaView style={[styles.root, { backgroundColor: tierTheme.background }]} edges={['top']}>
         <ScreenHeader title="Checkout" onBack={() => navigation.goBack()} />
         <View style={styles.empty}>
-          <Ionicons name="basket-outline" size={74} color={tierTheme.icon} />
+          <Icon name="basket-outline" size={74} color={tierTheme.icon} />
           <Text style={styles.heading}>Your basket is empty</Text>
           <Text style={styles.subheading}>Add something fresh before checkout.</Text>
           <Pressable style={[styles.primaryButton, { backgroundColor: tierTheme.button }]} onPress={() => navigation.navigate('Tabs', { screen: 'Home' })}>
@@ -585,7 +585,7 @@ export default function CheckoutScreen({ navigation }: any) {
             </View>
           </View>
           <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: forSomeoneElse }} disabled={!!pendingVerification} style={styles.acceptDelivery} onPress={() => setForSomeoneElse((value) => !value)}>
-            <Ionicons name={forSomeoneElse ? 'checkbox' : 'square-outline'} size={22} color={tierTheme.icon} />
+            <Icon name={forSomeoneElse ? 'checkbox' : 'square-outline'} size={22} color={tierTheme.icon} />
             <Text style={styles.choiceHint}>I’m ordering for someone else</Text>
           </Pressable>
           {forSomeoneElse && (
@@ -604,7 +604,7 @@ export default function CheckoutScreen({ navigation }: any) {
 
           <View style={[styles.deliveryCard, glassElevated]}>
             <View style={styles.deliveryTop}>
-              <View style={[styles.pin, { backgroundColor: tierTheme.soft }]}><Ionicons name="location" size={20} color={tierTheme.icon} /></View>
+              <View style={[styles.pin, { backgroundColor: tierTheme.soft }]}><Icon name="location" size={20} color={tierTheme.icon} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.label}>Delivering to</Text>
                 <Text style={styles.address}>{place.label}</Text>
@@ -654,7 +654,7 @@ export default function CheckoutScreen({ navigation }: any) {
                 accessibilityState={{ selected: deliveryWindow === option.value }}
               >
                 <Text style={[styles.choiceKind, { color: look.ink }]}>{look.title}</Text>
-                <Ionicons name={look.icon} size={20} color={look.color} />
+                <Icon name={look.icon} size={20} color={look.color} />
                 <Text style={styles.choiceTitle}>
                   {(option.value === 'morning' || option.value === 'evening')
                     ? `${dailyDeliveryDay(option.value, deliveryClock)} · ${deliveryWindowLabel(option.value)}`
@@ -748,7 +748,7 @@ export default function CheckoutScreen({ navigation }: any) {
               accessibilityRole="checkbox"
               accessibilityState={{ checked: acceptedDeliveryFee }}
             >
-              <Ionicons name={acceptedDeliveryFee ? 'checkbox' : 'square-outline'} size={22} color={acceptedDeliveryFee ? tierTheme.icon : colors.muted} />
+              <Icon name={acceptedDeliveryFee ? 'checkbox' : 'square-outline'} size={22} color={acceptedDeliveryFee ? tierTheme.icon : colors.muted} />
               <Text style={styles.choiceHint}>I accept the delivery and selected-timeframe charges.</Text>
             </Pressable>
           )}
@@ -803,7 +803,7 @@ export default function CheckoutScreen({ navigation }: any) {
               accessibilityRole="radio"
               accessibilityState={{ selected: checkoutPayment === 'online' }}
             >
-              <Ionicons name="card-outline" size={21} color={checkoutPayment === 'online' ? tierTheme.icon : colors.muted} />
+              <Icon name="card-outline" size={21} color={checkoutPayment === 'online' ? tierTheme.icon : colors.muted} />
               <Text style={styles.choiceTitle}>Pay online</Text>
               <Text style={styles.choiceHint}>Mobile money, cards and wallets</Text>
             </Pressable>
@@ -817,7 +817,7 @@ export default function CheckoutScreen({ navigation }: any) {
               accessibilityRole="radio"
               accessibilityState={{ selected: checkoutPayment === 'cash_on_delivery' }}
             >
-              <Ionicons name="cash-outline" size={21} color={checkoutPayment === 'cash_on_delivery' ? tierTheme.icon : colors.muted} />
+              <Icon name="cash-outline" size={21} color={checkoutPayment === 'cash_on_delivery' ? tierTheme.icon : colors.muted} />
               <Text style={styles.choiceTitle}>Payment on delivery</Text>
               <Text style={styles.choiceHint}>Pay when it arrives</Text>
             </Pressable>
@@ -829,7 +829,7 @@ export default function CheckoutScreen({ navigation }: any) {
                 <View style={[styles.gatewayPanel, glassSoft]}>
                   <View style={styles.gatewayHeading}>
                     <View style={[styles.gatewayIcon, { backgroundColor: tierTheme.soft }]}>
-                      <Ionicons name="shield-checkmark-outline" size={19} color={tierTheme.icon} />
+                      <Icon name="shield-checkmark-outline" size={19} color={tierTheme.icon} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.choiceTitle}>Choose a payment method</Text>
@@ -857,10 +857,10 @@ export default function CheckoutScreen({ navigation }: any) {
                             accessibilityState={{ selected }}
                           >
                             {channel.id === 'mobile_money'
-                              ? <Ionicons name="phone-portrait-outline" size={17} color={selected ? tierTheme.icon : colors.muted} />
+                              ? <Icon name="phone-portrait-outline" size={17} color={selected ? tierTheme.icon : colors.muted} />
                               : channel.id === 'cards'
-                                ? <Ionicons name="card-outline" size={17} color={selected ? tierTheme.icon : colors.muted} />
-                                : <Ionicons name="ellipsis-horizontal-circle-outline" size={17} color={selected ? tierTheme.icon : colors.muted} />}
+                                ? <Icon name="card-outline" size={17} color={selected ? tierTheme.icon : colors.muted} />
+                                : <Icon name="ellipsis-horizontal-circle-outline" size={17} color={selected ? tierTheme.icon : colors.muted} />}
                             <Text style={[styles.paymentChannelText, selected && { color: tierTheme.accent }]}>{channel.label}</Text>
                           </Pressable>
                         );
@@ -889,10 +889,10 @@ export default function CheckoutScreen({ navigation }: any) {
                         accessibilityState={{ selected }}
                       >
                         {selectedChannel?.id === 'mobile_money'
-                          ? <Ionicons name="phone-portrait-outline" size={21} color={selected ? tierTheme.icon : colors.muted} />
+                          ? <Icon name="phone-portrait-outline" size={21} color={selected ? tierTheme.icon : colors.muted} />
                           : selectedChannel?.id === 'other'
-                            ? <Ionicons name="wallet-outline" size={21} color={selected ? tierTheme.icon : colors.muted} />
-                            : <Ionicons name="card-outline" size={21} color={selected ? tierTheme.icon : colors.muted} />}
+                            ? <Icon name="wallet-outline" size={21} color={selected ? tierTheme.icon : colors.muted} />
+                            : <Icon name="card-outline" size={21} color={selected ? tierTheme.icon : colors.muted} />}
                         <View style={{ flex: 1 }}>
                           <Text style={styles.choiceTitle}>{provider.label}</Text>
                           <Text style={styles.choiceHint}>
@@ -901,7 +901,7 @@ export default function CheckoutScreen({ navigation }: any) {
                               : provider.methods.join(' · ')}
                           </Text>
                         </View>
-                        <Ionicons
+                        <Icon
                           name={selected ? 'checkmark-circle' : 'ellipse-outline'}
                           size={21}
                           color={selected ? tierTheme.icon : colors.muted}
@@ -923,12 +923,12 @@ export default function CheckoutScreen({ navigation }: any) {
                       accessibilityRole="radio"
                       accessibilityState={{ selected: paymentPhone === method.phone_e164 }}
                     >
-                      <Ionicons name="phone-portrait-outline" size={20} color={tierTheme.icon} />
+                      <Icon name="phone-portrait-outline" size={20} color={tierTheme.icon} />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.choiceTitle}>{method.label}</Text>
                         <Text style={styles.choiceHint}>{method.phone_e164}</Text>
                       </View>
-                      {paymentPhone === method.phone_e164 && <Ionicons name="checkmark-circle" size={21} color={tierTheme.icon} />}
+                      {paymentPhone === method.phone_e164 && <Icon name="checkmark-circle" size={21} color={tierTheme.icon} />}
                     </Pressable>
                   ))}
                 </View>
@@ -999,14 +999,14 @@ export default function CheckoutScreen({ navigation }: any) {
         <SafeAreaView style={styles.paymentModal} edges={['top', 'bottom']}>
           <View style={styles.paymentHeader}>
             <Pressable onPress={() => void finishEmbeddedPayment()} accessibilityRole="button" accessibilityLabel="Close secure payment">
-              <Ionicons name="close" size={26} color={colors.ink} />
+              <Icon name="close" size={26} color={colors.ink} />
             </Pressable>
             <View style={{ flex: 1 }}>
               <Text style={styles.paymentTitle}>Secure payment</Text>
               <Text style={styles.helper} numberOfLines={1}>{paymentOrigin || 'Connecting securely…'}</Text>
             </View>
             <Pressable onPress={() => void openBrowserFallback()} accessibilityRole="button" accessibilityLabel="Open payment in secure browser">
-              <Ionicons name="open-outline" size={23} color={tierTheme.icon} />
+              <Icon name="open-outline" size={23} color={tierTheme.icon} />
             </Pressable>
           </View>
           {payment && (

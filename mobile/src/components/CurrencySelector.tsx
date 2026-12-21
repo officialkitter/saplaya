@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import { useCurrency } from '../lib/currency';
 import { colors, glass, glassElevated, radius } from '../theme';
 
@@ -16,19 +16,19 @@ export default function CurrencySelector() {
   return (
     <>
       <Pressable style={styles.trigger} accessibilityRole="button" accessibilityLabel={`Currency ${currency}. Choose currency.`} onPress={() => setOpen(true)}>
-        <Text style={styles.code}>{currency}</Text><Ionicons name="chevron-down" size={14} color={colors.green} />
+        <Text style={styles.code}>{currency}</Text><Icon name="chevron-down" size={14} color={colors.green} />
       </Pressable>
       <Modal visible={open} animationType="slide" onRequestClose={close}>
         <SafeAreaView style={styles.root}>
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.title}>Choose currency</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close currency selection" onPress={close} style={styles.close}><Ionicons name="close" size={26} color={colors.ink} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close currency selection" onPress={close} style={styles.close}><Icon name="close" size={26} color={colors.ink} /></Pressable>
           </View>
           <TextInput autoFocus value={search} onChangeText={setSearch} placeholder="Search currency name or code" accessibilityLabel="Search currencies" autoCapitalize="none" style={styles.search} />
           <FlatList keyboardShouldPersistTaps="handled" data={filtered} keyExtractor={(code) => code} ListEmptyComponent={<Text style={styles.empty}>No matching currencies.</Text>} renderItem={({ item }) => (
             <Pressable accessibilityRole="radio" accessibilityState={{ checked: item === currency }} style={styles.row} onPress={() => { setCurrency(item); close(); }}>
               <Text style={styles.name}>{label(item)}</Text>
-              {item === currency && <Ionicons name="checkmark" size={22} color={colors.green} />}
+              {item === currency && <Icon name="checkmark" size={22} color={colors.green} />}
             </Pressable>
           )} />
         </SafeAreaView>

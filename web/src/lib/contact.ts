@@ -1,4 +1,4 @@
-/** Shared by the admin panel and the e-Office: language choices and phone links for messages. */
+/** Shared by the admin panel and the eOffice: language choices and phone links for messages. */
 
 /** Common languages first; any other ISO 639-1 code can be typed. */
 export const MESSAGE_LANGUAGES: { code: string; label: string }[] = [

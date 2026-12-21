@@ -1,7 +1,7 @@
-/* Saplaya e-Office service worker (scope /e-office).
+/* eOffice service worker (scope /e-office).
    Keeps the office screen and its code on the phone so it opens with no signal.
    Data is kept separately by the page in IndexedDB; API calls are never cached here. */
-const CACHE = 'saplaya-eoffice-v2';
+const CACHE = 'saplaya-eoffice-v3';
 const SHELL = ['/e-office', '/e-office/manifest.webmanifest', '/saplaya-round.png', '/saplaya-brand.png'];
 
 self.addEventListener('install', (event) => {
@@ -51,4 +51,17 @@ self.addEventListener('fetch', (event) => {
       })),
     );
   }
+});
+
+// New-order alerts: tapping one opens the office on the right tab.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || '/e-office';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((client) => new URL(client.url).pathname.startsWith('/e-office'));
+      if (open) return open.focus().then((client) => client && client.navigate ? client.navigate(target) : undefined);
+      return self.clients.openWindow(target);
+    }),
+  );
 });

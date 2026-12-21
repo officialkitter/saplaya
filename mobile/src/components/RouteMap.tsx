@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import Animated, { useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import { colors, OrderStatus, radius, statusColor, volumeTheme } from '../theme';
 import { useStore } from '../store/StoreContext';
 
@@ -66,7 +66,7 @@ export default function RouteMap({ status }: { status: OrderStatus }) {
         <ACircle animatedProps={props} r={12} fill={c} stroke="#fff" strokeWidth={4} />
       </Svg>
       <View style={[styles.pin, { left: `${end.x / W * 100}%`, top: `${(end.y - 34) / H * 100}%` }]}>
-        <MaterialCommunityIcons name="home-map-marker" size={28} color={colors.yellowDeep} />
+        <Icon name="home-map-marker" size={28} color={colors.yellowDeep} />
       </View>
     </View>
   );

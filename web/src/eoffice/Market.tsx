@@ -82,7 +82,7 @@ export function Market({ me, hub, onOpenDispatch }: { me: Me; hub: Hub; onOpenDi
                 <>
                   <RunnerPreview items={runner.data.items} />
                   {me.perms.includes('eoffice.procure') && (
-                    <div className="sticky bottom-[88px] z-20">
+                    <div className="sticky bottom-4 z-20">
                       <Btn className="w-full shadow-lg" busy={starting} onClick={start}><ShoppingBasket size={19} /> Start the market run</Btn>
                     </div>
                   )}
@@ -161,27 +161,27 @@ function BatchBoard({ batchId, me, onOpenDispatch, onChanged }: { batchId: strin
   const allBought = items.length > 0 && items.every((item) => item.procured);
   const bought = items.filter((item) => item.procured).length;
 
-  const savePrice = async (item: BatchItem, raw: string) => {
-    const price = Math.round(Number(raw));
-    if (!raw || !Number.isFinite(price) || price < 0 || price === item.actual_buy_price) return;
-    setLocal((current) => ({ ...current, [item.id]: { ...current[item.id], price } }));
+  // One tap: the price is already filled in (what was paid, last paid, or the
+  // suggestion), the buyer changes it only when the market price differs.
+  const buy = async (item: BatchItem, price: number) => {
+    setLocal((current) => ({ ...current, [item.id]: { price, procured: true } }));
     try {
-      const result = await send(`${item.name} price`, `/eoffice/batches/${batchId}/prices`, 'POST', { prices: [{ item_id: item.id, price, offline_id: `${item.id}:${price}:${Date.now()}` }] });
+      const result = await send(`${item.name} bought at ${price}`, `/eoffice/batches/${batchId}/items/${item.id}/buy`, 'POST', { price, offline_id: `${item.id}:${price}:${Date.now()}` });
       if (result.sent) { setLocal((current) => { const next = { ...current }; delete next[item.id]; return next; }); setRefresh((value) => value + 1); }
       else setLocal((current) => ({ ...current, [item.id]: { ...current[item.id], waiting: true } }));
     } catch (caught) {
+      setLocal((current) => { const next = { ...current }; delete next[item.id]; return next; });
       setError((caught as Error).message);
     }
   };
 
-  const toggleBought = async (item: BatchItem) => {
-    const procured = !item.procured;
-    setLocal((current) => ({ ...current, [item.id]: { ...current[item.id], procured } }));
+  const undo = async (item: BatchItem) => {
+    setLocal((current) => ({ ...current, [item.id]: { ...current[item.id], procured: false } }));
     try {
-      const result = await send(`${item.name} bought`, `/eoffice/batches/${batchId}/items/${item.id}/procured`, 'POST', { procured });
+      const result = await send(`${item.name} not bought`, `/eoffice/batches/${batchId}/items/${item.id}/procured`, 'POST', { procured: false });
       if (!result.sent) setLocal((current) => ({ ...current, [item.id]: { ...current[item.id], waiting: true } }));
     } catch (caught) {
-      setLocal((current) => ({ ...current, [item.id]: { ...current[item.id], procured: !procured } }));
+      setLocal((current) => ({ ...current, [item.id]: { ...current[item.id], procured: true } }));
       setError((caught as Error).message);
     }
   };
@@ -237,39 +237,13 @@ function BatchBoard({ batchId, me, onOpenDispatch, onChanged }: { batchId: strin
                       <div className="min-w-0">
                         <p className="text-[18px] font-extrabold">{item.name}</p>
                         <p className="text-[14px] text-[#3D4A42]">Buy <b className="text-[#13201A]">{qtyText(item.total_qty)} {item.unit}</b> · sells at {tzs(m?.unit_sell ?? 0)}/{item.unit}</p>
-                        {item.baseline_buy_price !== null && <p className="text-[13px] text-[#3D4A42]">Last paid {tzs(item.baseline_buy_price)}/{item.unit}</p>}
                       </div>
                       <Chip tone={look.chip}>{m?.margin_pct !== null && m?.margin_pct !== undefined ? `${m.margin_pct}%` : look.label}</Chip>
                     </div>
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#EFEBDD]" aria-hidden>
                       <motion.div className="h-full rounded-full" initial={false} animate={{ width: `${width}%`, backgroundColor: look.bar }} transition={{ duration: 0.6, ease }} />
                     </div>
-                    <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
-                      <input
-                        aria-label={`Price paid per ${item.unit} for ${item.name}`}
-                        inputMode="numeric"
-                        placeholder={`Paid per ${item.unit}`}
-                        defaultValue={item.actual_buy_price ?? ''}
-                        disabled={!canBuy || item.procured}
-                        onBlur={(event) => savePrice(item, event.target.value.replace(/[^\d]/g, ''))}
-                        onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }}
-                        className={cn(inputClass(), 'text-[19px] font-extrabold')}
-                      />
-                      <button
-                        type="button"
-                        disabled={!canBuy || item.actual_buy_price === null || (item.needs_approval && !item.procured)}
-                        onClick={() => toggleBought(item)}
-                        aria-pressed={item.procured}
-                        className={cn('inline-flex min-h-[52px] min-w-[116px] items-center justify-center gap-2 rounded-[14px] border-[1.5px] px-4 font-extrabold transition disabled:opacity-40',
-                          item.procured ? 'border-[#2E7D32] bg-[#2E7D32] text-white' : 'border-[#13201A]/20 bg-white')}
-                      >
-                        <AnimatePresence mode="wait" initial={false}>
-                          <motion.span key={String(item.procured)} initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} className="inline-flex items-center gap-2">
-                            {item.procured ? <><Check size={19} /> Bought</> : 'Mark bought'}
-                          </motion.span>
-                        </AnimatePresence>
-                      </button>
-                    </div>
+                    <BuyRow item={item} floor={data.floor_pct} canBuy={canBuy} onBuy={(price) => buy(item, price)} onUndo={() => undo(item)} />
                     {local[item.id]?.waiting && <p className="mt-2 text-[13px] font-bold text-[#8D6E00]">Saved on this phone, waiting for signal</p>}
                     {item.needs_approval && !item.procured && (
                       <div className="mt-2 flex items-center justify-between gap-2 rounded-[12px] bg-[#FCEEEE] px-3 py-2">
@@ -288,22 +262,84 @@ function BatchBoard({ batchId, me, onOpenDispatch, onChanged }: { batchId: strin
         </section>
       ))}
 
-      <div className="sticky bottom-[88px] z-20">
-        <Card className="!p-3.5">
-          <div className="grid grid-cols-3 gap-2 text-center">
+      <div className="sticky bottom-4 z-20">
+        <Card className={cn(s.glassToast, '!p-2.5 sm:!p-3.5 lg:flex lg:items-center lg:gap-4')}>
+          <div className="grid flex-1 grid-cols-3 gap-2 text-center">
             <div><p className="text-[12px] font-extrabold uppercase tracking-wider text-[#3D4A42]">Sales</p><Rolling className={cn(s.serif, 'text-[21px] font-bold')} value={data.totals.sales} /></div>
             <div><p className="text-[12px] font-extrabold uppercase tracking-wider text-[#3D4A42]">Market cost</p><Rolling className={cn(s.serif, 'text-[21px] font-bold')} value={data.totals.cost} /></div>
             <div><p className="text-[12px] font-extrabold uppercase tracking-wider text-[#3D4A42]">Profit</p><Rolling className={cn(s.serif, 'text-[21px] font-bold', data.totals.gross_profit < 0 ? 'text-[#B3261E]' : 'text-[#1B5E20]')} value={data.totals.gross_profit} /></div>
           </div>
-          <p className="mt-1 text-center text-[13px] font-semibold text-[#3D4A42]">
+          <p className="mt-1 hidden text-center text-[13px] font-semibold text-[#3D4A42] sm:block lg:hidden">
             Margin {data.totals.margin_pct ?? '-'}% on priced items · delivery fees {tzs(data.totals.delivery_fees)} kept separate
           </p>
-          <Btn className="mt-2 w-full" disabled={!allBought || !canBuy} busy={splitting} onClick={split}>
+          <Btn className="mt-2 w-full !min-h-[46px] lg:mt-0 lg:w-auto" disabled={!allBought || !canBuy} busy={splitting} onClick={split}>
             <Scissors size={18} /> {allBought ? 'Split into packing slips' : `Buy ${items.length - bought} more to split`}
           </Btn>
         </Card>
       </div>
       <ApproveSheet item={approving} batchId={batchId} floor={data.floor_pct} onClose={() => setApproving(null)} onDone={() => { setApproving(null); setRefresh((value) => value + 1); }} />
+    </div>
+  );
+}
+
+/** Price to suggest: a margin a little above the floor, rounded to 50. */
+export function suggestedPrice(unitSell: number, floorPct: number) {
+  if (!(unitSell > 0)) return null;
+  return Math.max(50, Math.round((unitSell * (1 - (floorPct + 10) / 100)) / 50) * 50);
+}
+
+function BuyRow({ item, floor, canBuy, onBuy, onUndo }: { item: BatchItem; floor: number; canBuy: boolean; onBuy: (price: number) => void; onUndo: () => void }) {
+  const suggested = suggestedPrice(item.matrix?.unit_sell ?? 0, floor);
+  const start = item.actual_buy_price ?? item.baseline_buy_price ?? suggested;
+  const [price, setPrice] = useState<number | null>(start);
+  const [editing, setEditing] = useState(false);
+  const step = (price ?? 0) >= 2000 ? 100 : 50;
+  const source = price === null ? '' : price === item.actual_buy_price ? 'Paid' : price === item.baseline_buy_price ? 'Last paid' : price === suggested ? 'Suggested' : 'Your price';
+
+  if (item.procured) {
+    return (
+      <div className="mt-3 flex items-center justify-between gap-2 rounded-[14px] bg-[#E8F5E9] px-3.5 py-2.5">
+        <span className="flex items-center gap-2 font-extrabold text-[#1B5E20]"><Check size={19} /> Bought at {tzs(item.actual_buy_price ?? 0)}/{item.unit}</span>
+        {canBuy && <button type="button" onClick={onUndo} className="rounded-full px-3 py-1.5 text-[14px] font-bold text-[#3D4A42] underline-offset-2 hover:underline">Undo</button>}
+      </div>
+    );
+  }
+
+  const chip = (label: string, value: number | null) => value === null ? null : (
+    <button type="button" onClick={() => { setPrice(value); setEditing(false); }} aria-pressed={price === value}
+      className={cn('rounded-full border px-3 py-1.5 text-[13px] font-extrabold transition', price === value ? 'border-[#1B5E20] bg-[#1B5E20] text-[#FFD54F]' : 'border-[#13201A]/15 bg-white hover:border-[#1B5E20]')}>
+      {label} {tzs(value)}
+    </button>
+  );
+
+  return (
+    <div className="mt-3 space-y-2">
+      <div className="flex flex-wrap gap-1.5">
+        {chip('Last paid', item.baseline_buy_price)}
+        {suggested !== item.baseline_buy_price && chip('Suggested', suggested)}
+      </div>
+      <div className="grid grid-cols-[auto_1fr_auto] items-stretch gap-2">
+        <div className="flex items-center overflow-hidden rounded-[14px] border-[1.5px] border-[#13201A]/15 bg-white">
+          <button type="button" aria-label="Lower the price" disabled={!canBuy} onClick={() => setPrice((value) => Math.max(0, (value ?? 0) - step))} className="grid h-[52px] w-11 place-items-center text-[22px] font-bold hover:bg-[#F3F0E6]">−</button>
+          {editing ? (
+            <input autoFocus inputMode="numeric" aria-label={`Price per ${item.unit} for ${item.name}`} defaultValue={price ?? ''}
+              onBlur={(event) => { const value = Number(event.target.value.replace(/[^\d]/g, '')); setPrice(Number.isFinite(value) && event.target.value ? value : price); setEditing(false); }}
+              onKeyDown={(event) => { if (event.key === 'Enter') (event.target as HTMLInputElement).blur(); }}
+              className="h-[52px] w-24 border-x border-[#13201A]/10 text-center text-[18px] font-extrabold outline-none" />
+          ) : (
+            <button type="button" disabled={!canBuy} onClick={() => setEditing(true)} className="h-[52px] min-w-24 border-x border-[#13201A]/10 px-2 text-center leading-tight">
+              <span className="block text-[18px] font-extrabold">{price === null ? 'Set' : price.toLocaleString('en-US')}</span>
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-[#3D4A42]">{source || 'price'}</span>
+            </button>
+          )}
+          <button type="button" aria-label="Raise the price" disabled={!canBuy} onClick={() => setPrice((value) => (value ?? 0) + step)} className="grid h-[52px] w-11 place-items-center text-[22px] font-bold hover:bg-[#F3F0E6]">+</button>
+        </div>
+        <span />
+        <button type="button" disabled={!canBuy || price === null || price <= 0} onClick={() => price !== null && onBuy(price)}
+          className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-[14px] bg-[#2E7D32] px-4 font-extrabold text-white shadow-[0_10px_20px_-14px_rgba(46,125,50,0.9)] transition hover:bg-[#1B5E20] disabled:opacity-40">
+          <Check size={18} /> Bought
+        </button>
+      </div>
     </div>
   );
 }

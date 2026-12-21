@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import { colors, glass } from '../theme';
 
 export default function ScreenHeader({
@@ -15,7 +15,7 @@ export default function ScreenHeader({
   return (
     <View style={styles.row}>
       <Pressable onPress={onBack} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
-        <Ionicons name="arrow-back" size={23} color={colors.ink} />
+        <Icon name="arrow-back" size={23} color={colors.ink} />
       </Pressable>
       <Text style={styles.title} numberOfLines={1}>{title}</Text>
       <View style={styles.trailing}>{right}</View>

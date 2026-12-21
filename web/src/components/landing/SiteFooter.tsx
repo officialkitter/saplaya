@@ -177,7 +177,7 @@ export function SiteFooter({ variant = 'site' }: { variant?: 'site' | 'app' }) {
         siteLink('For farmers', '/for-farmers'),
         { label: 'Farmer portal', href: '/farmers/login' },
         { label: 'Employee login', href: '/staff/login' },
-        { label: 'Saplaya e-Office', href: '/e-office' },
+        { label: 'eOffice', href: '/e-office' },
       ],
     },
     {

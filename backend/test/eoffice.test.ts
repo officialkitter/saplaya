@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { buildDraft, intakeSystemPrompt, matchCatalog, type CatalogEntry, type Extraction } from '../src/eoffice/intake.ts';
 import { consolidate, ledgerSummary, priceMatrix, splitSlips, verifyChain } from '../src/eoffice/logic.ts';
-import { allowedTransition, hubsInScope } from '../src/eoffice/router.ts';
+import { allowedTransition, hubsInScope, HttpError, removalError } from '../src/eoffice/router.ts';
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../../eoffice/contracts/fixtures/${name}.json`, import.meta.url), 'utf8'));
 
@@ -196,4 +196,18 @@ test('the weekly summary covers every channel and compares with the week before'
   assert.equal(summary.by_day.at(-1)!.value, 10000, 'the 01:30 order counts on the 20th');
   assert.deepEqual(summary.top_items, [{ name: 'Tomatoes', unit: 'kg', qty: 3.5, value: 10000, orders: 2 }]);
   assert.equal(summary.market, null);
+});
+
+test('removing items: database refusals become clear answers, anything else stays an error', () => {
+  const cases: [string, number][] = [['ORDER_LOCKED', 409], ['ORDER_PAID_ONLINE', 409], ['WOULD_EMPTY_ORDER', 409], ['ITEM_NOT_IN_ORDER', 400], ['ORDER_NOT_FOUND', 404]];
+  for (const [code, status] of cases) {
+    const error = removalError(`P0001: ${code}`);
+    assert.ok(error instanceof HttpError, code);
+    assert.equal((error as HttpError).status, status);
+  }
+  const other = removalError('connection reset');
+  assert.ok(!(other instanceof HttpError));
+  // The migration refuses online-paid and dispatched orders and keeps a record of every removal.
+  const sql = readFileSync(new URL('../../supabase/migrations/20261230090000_remove_order_items.sql', import.meta.url), 'utf8');
+  for (const word of ['ORDER_LOCKED', 'ORDER_PAID_ONLINE', 'WOULD_EMPTY_ORDER', 'order_item_removals', 'cancel_return']) assert.ok(sql.includes(word), word);
 });

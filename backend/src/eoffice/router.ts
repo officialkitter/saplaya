@@ -1,5 +1,5 @@
 /**
- * Saplaya e-Office gateway: /eoffice/*
+ * eOffice gateway: /eoffice/*
  * Staff only (Supabase employee login + team role). Every route is limited to the malls in the
  * member's operation areas (set in Admin -> Team), and every change is written to the
  * append-only audit trail. Malls sit on the platform's own country / region / district codes.
@@ -88,7 +88,7 @@ export function allowedTransition(from: string, to: string, source?: string): Eo
   return null;
 }
 
-/** The platform order status that matches an e-Office status, for the orders that came from the website or app. */
+/** The platform order status that matches an eOffice status, for the orders that came from the website or app. */
 export const ORDER_STATUS_FOR: Record<string, 'packing' | 'en_route' | 'delivered' | 'cancelled'> = {
   packed: 'packing', dispatched: 'en_route', delivered: 'delivered', cancelled: 'cancelled',
 };
@@ -204,7 +204,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     const { error } = await db.from('audit_trails').insert({
       actor_id: m.user_id, actor_name: m.full_name || 'Team member', action, entity, entity_id: entityId, hub_id: hubId, detail,
     });
-    if (error) console.error('Could not write the e-Office audit trail:', error.message);
+    if (error) console.error('Could not write the eOffice audit trail:', error.message);
   }
 
   const has = (m: EofficeMember, perm: EofficePerm) => m.permissions.includes(perm);
@@ -213,8 +213,8 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
   function route(perm: EofficePerm | null, handler: (ctx: { req: Request; res: Response; m: EofficeMember; hubs: Hub[] }) => Promise<unknown>) {
     return [requireTeam, async (req: Request, res: Response) => {
       const m = member(req);
-      if (!m || !EOFFICE_PERMS.some((p) => m.permissions.includes(p))) return res.status(403).json({ error: 'Your role does not include the e-Office.' });
-      if (perm && !has(m, perm)) return res.status(403).json({ error: 'Your role is not allowed to do this in the e-Office.' });
+      if (!m || !EOFFICE_PERMS.some((p) => m.permissions.includes(p))) return res.status(403).json({ error: 'Your role does not include the eOffice.' });
+      if (perm && !has(m, perm)) return res.status(403).json({ error: 'Your role is not allowed to do this in the eOffice.' });
       try {
         const hubs = await loadHubs(m);
         return await handler({ req, res, m, hubs });
@@ -222,8 +222,8 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
         if (error instanceof z.ZodError) return res.status(400).json({ error: error.issues[0]?.message ?? 'Check the details and try again.', issues: error.issues });
         if (error instanceof IntakeError) return res.status(422).json({ error: error.message });
         if (error instanceof HttpError) return res.status(error.status).json({ error: error.message });
-        console.error('e-Office request failed:', error instanceof Error ? error.message : error);
-        return res.status(503).json({ error: 'The e-Office could not finish this. Try again.' });
+        console.error('eOffice request failed:', error instanceof Error ? error.message : error);
+        return res.status(503).json({ error: 'The eOffice could not finish this. Try again.' });
       }
     }] as Handler[];
   }
@@ -332,6 +332,37 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
       runs: batches.data ?? [],
       due: dueToday.slice(0, 8),
       activity: activity.data ?? [],
+    });
+  }));
+
+  // ---------- New-order alerts: phones and computers ask every half minute ----------
+  router.get('/eoffice/alerts', ...route(null, async ({ req, res, hubs }) => {
+    const query = z.object({ hub_id: uuid, since: z.string().datetime({ offset: true }).optional() }).parse(req.query);
+    const hub = hubFrom(hubs, query.hub_id);
+    const floor = new Date(Date.now() - 6 * 3_600_000).toISOString();
+    const since = query.since && query.since > floor ? query.since : floor;
+    const { data, error } = await db.from('eoffice_quotes')
+      .select('id, code, source, status, customer_name, customer_phone, subtotal, delivery_fee, created_at, created_by_name')
+      .eq('hub_id', hub.id).gt('created_at', since).in('source', ['platform', 'text', 'image', 'manual'])
+      .order('created_at', { ascending: true }).limit(30);
+    if (error) throw new Error(error.message);
+    const rows = data ?? [];
+    const phones = [...new Set(rows.map((row) => row.customer_phone).filter(Boolean))];
+    const seen = new Set<string>();
+    if (phones.length) {
+      const { data: earlier, error: earlierError } = await db.from('eoffice_quotes').select('customer_phone, created_at').in('customer_phone', phones).limit(2000);
+      if (earlierError) throw new Error(earlierError.message);
+      for (const row of rows) {
+        if ((earlier ?? []).some((other) => other.customer_phone === row.customer_phone && other.created_at < row.created_at)) seen.add(row.id);
+      }
+    }
+    return res.json({
+      now: new Date().toISOString(),
+      orders: rows.map((row) => ({
+        id: row.id, code: row.code, online: row.source === 'platform', customer_name: row.customer_name,
+        total: Number(row.subtotal) + Number(row.delivery_fee), created_at: row.created_at, by: row.created_by_name,
+        first_time: !seen.has(row.id),
+      })),
     });
   }));
 
@@ -483,7 +514,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
 
   // Set where an office quotation is delivered: a pasted map link or coordinates, the phone's own position, and landmarks.
   router.put('/eoffice/quotes/:id/location', ...route(null, async ({ req, res, m, hubs }) => {
-    if (!has(m, 'eoffice.intake') && !has(m, 'eoffice.dispatch')) throw new HttpError(403, 'Your role is not allowed to do this in the e-Office.');
+    if (!has(m, 'eoffice.intake') && !has(m, 'eoffice.dispatch')) throw new HttpError(403, 'Your role is not allowed to do this in the eOffice.');
     const body = z.object({
       pin: z.string().trim().max(2000).optional(),
       lat: z.number().optional(),
@@ -507,6 +538,41 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     return res.json({ destination: validPin(data.dest_lat, data.dest_lng), directions: data.directions ?? null });
   }));
 
+  // Remove one or more items from a quotation or a website/app order. Everything removed stays on record.
+  router.post('/eoffice/quotes/:id/lines/remove', ...route(null, async ({ req, res, m, hubs }) => {
+    if (!has(m, 'eoffice.intake') && !has(m, 'eoffice.manage')) throw new HttpError(403, 'Your role is not allowed to do this in the eOffice.');
+    const body = z.object({ line_ids: z.array(uuid).min(1).max(80), reason: z.string().trim().max(200).optional() }).parse(req.body);
+    const { quote, hub } = await quoteInScope(hubs, uuid.parse(req.params.id));
+    if (quote.source === 'pos') throw new HttpError(409, 'A store sale is final. Record a refund as cash out instead.');
+    const { data: lines, error } = await db.from('eoffice_quote_lines').select('id, name, qty, unit, line_total, batch_item_id, order_item_id').eq('quote_id', quote.id);
+    if (error) throw new Error(error.message);
+    const chosen = (lines ?? []).filter((line) => body.line_ids.includes(line.id));
+    if (chosen.length !== body.line_ids.length) throw new HttpError(400, 'One of these items is no longer on the order. Refresh.');
+    if (chosen.length >= (lines ?? []).length) throw new HttpError(409, 'An order needs at least one item. Cancel it instead.');
+    if (chosen.some((line) => line.batch_item_id)) throw new HttpError(409, 'One of these items is already on a market run.');
+    const removed = chosen.map((line) => ({ name: line.name, qty: Number(line.qty), unit: line.unit, line_total: Number(line.line_total) }));
+
+    if (quote.source === 'platform') {
+      const itemIds = chosen.map((line) => line.order_item_id).filter((id): id is string => typeof id === 'string');
+      if (itemIds.length !== chosen.length || typeof quote.order_id !== 'string') throw new HttpError(409, 'These items are not linked to the online order. Change them in the admin panel.');
+      const { data: result, error: rpcError } = await db.rpc('remove_order_items', {
+        p_order: quote.order_id, p_items: itemIds, p_actor: m.user_id, p_actor_name: m.full_name || 'Team member', p_reason: body.reason ?? null, p_channel: 'eoffice',
+      });
+      if (rpcError) throw removalError(rpcError.message);
+      await audit(m, 'quote.items_removed', 'quote', quote.id, hub.id, { code: quote.code, order: quote.order_id.slice(0, 8).toUpperCase(), items: removed, reason: body.reason ?? null, channel: 'office' });
+      return res.json({ ok: true, subtotal: (result as { subtotal: number }).subtotal });
+    }
+
+    if (!['quoted', 'accepted'].includes(quote.status)) throw new HttpError(409, `A ${quote.status} order cannot change its items.`);
+    const { error: deleteError } = await db.from('eoffice_quote_lines').delete().in('id', chosen.map((line) => line.id)).eq('quote_id', quote.id).is('batch_item_id', null);
+    if (deleteError) throw new Error(deleteError.message);
+    const subtotal = (lines ?? []).filter((line) => !body.line_ids.includes(line.id)).reduce((sum, line) => sum + Number(line.line_total), 0);
+    const { error: totalError } = await db.from('eoffice_quotes').update({ subtotal, updated_at: new Date().toISOString() }).eq('id', quote.id);
+    if (totalError) throw new Error(totalError.message);
+    await audit(m, 'quote.items_removed', 'quote', quote.id, hub.id, { code: quote.code, items: removed, reason: body.reason ?? null });
+    return res.json({ ok: true, subtotal });
+  }));
+
   // The quotation as a plain text message (SMS, WhatsApp, copy), in the customer's language.
   router.post('/eoffice/quotes/:id/message', ...route(null, async ({ req, res, m, hubs }) => {
     const { language } = z.object({ language: z.string().trim().max(20).optional() }).parse(req.body ?? {});
@@ -525,7 +591,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     const { quote, hub } = await quoteInScope(hubs, uuid.parse(req.params.id));
     const perm = allowedTransition(quote.status, status, quote.source);
     if (!perm) throw new HttpError(409, `A ${quote.status} quotation cannot be marked ${status}.`);
-    if (!has(m, perm)) throw new HttpError(403, 'Your role is not allowed to do this in the e-Office.');
+    if (!has(m, perm)) throw new HttpError(403, 'Your role is not allowed to do this in the eOffice.');
     let order: { id: string; status: string; payment_method: string } | null = null;
     if (quote.source === 'platform' && typeof quote.order_id === 'string') {
       const { data: found, error: orderError } = await db.from('orders').select('id, status, payment_method').eq('id', quote.order_id).maybeSingle();
@@ -552,7 +618,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     return res.json({ quote: data });
   }));
 
-  /** Carries an e-Office status to the platform order (its farm orders), so the customer and the admin panel see it. */
+  /** Carries an eOffice status to the platform order (its farm orders), so the customer and the admin panel see it. */
   async function moveOrder(order: { id: string; status: string }, status: string, m: EofficeMember) {
     const target = ORDER_STATUS_FOR[status];
     if (!target || order.status === target) return;
@@ -656,7 +722,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
   }));
 
   router.get('/eoffice/batches', ...route(null, async ({ req, res, m, hubs }) => {
-    if (!has(m, 'eoffice.procure') && !has(m, 'eoffice.dispatch')) throw new HttpError(403, 'Your role is not allowed to do this in the e-Office.');
+    if (!has(m, 'eoffice.procure') && !has(m, 'eoffice.dispatch')) throw new HttpError(403, 'Your role is not allowed to do this in the eOffice.');
     const hub = hubFrom(hubs, req.query.hub_id);
     const { data, error } = await db.from('procurement_batches').select('*').eq('hub_id', hub.id).order('batch_date', { ascending: false }).limit(30);
     if (error) throw new Error(error.message);
@@ -746,6 +812,51 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     return res.json({ ok: true, changed: changed.length, totals: matrix.totals, engine: matrix.engine });
   }));
 
+  // One tap at the market: record the price paid and mark the item bought. A price under the margin floor
+  // is kept, but the item waits for a supervisor before it counts as bought.
+  router.post('/eoffice/batches/:id/items/:itemId/buy', ...route('eoffice.procure', async ({ req, res, m, hubs }) => {
+    const { price, offline_id } = z.object({ price: z.number().int().min(0).max(100_000_000), offline_id: z.string().max(80).optional() }).parse(req.body);
+    const { batch, hub } = await batchInScope(hubs, uuid.parse(req.params.id));
+    if (batch.status !== 'buying') throw new HttpError(409, 'This market run is closed.');
+    const { data: item, error } = await db.from('procurement_batch_items').select('*').eq('id', uuid.parse(req.params.itemId)).eq('batch_id', batch.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!item) throw new HttpError(404, 'Item not found.');
+    if (item.procured && item.actual_buy_price === price) return res.json({ ok: true, procured: true, needs_approval: false });
+    if (offline_id) {
+      const { data: seen } = await db.from('market_price_logs').select('id').eq('offline_id', offline_id).maybeSingle();
+      if (seen) return res.json({ ok: true, repeated: true });
+    }
+    const { error: logError } = await db.from('market_price_logs').insert({
+      hub_id: hub.id, item_key: item.item_key, catalog_product_id: item.catalog_product_id, name: item.name, unit: item.unit,
+      market_zone: item.market_zone, price, batch_item_id: item.id, logged_by: m.user_id, offline_id: offline_id ?? null,
+    });
+    if (logError && logError.code !== '23505') throw new Error(logError.message);
+    const priceChanged = item.actual_buy_price !== price;
+    if (priceChanged) {
+      const { error: updateError } = await db.from('procurement_batch_items')
+        .update({ actual_buy_price: price, approved_by: null, approved_at: null, procured: false, procured_by: null, procured_at: null }).eq('id', item.id);
+      if (updateError) throw new Error(updateError.message);
+    }
+    const { rows, matrix } = await batchView(batch.id, hub);
+    const flags = new Map(matrix.items.map((entry) => [entry.item_key, entry.needs_approval]));
+    for (const row of rows) {
+      const needs = flags.get(row.item_key) ?? false;
+      if (needs !== row.needs_approval) {
+        const { error: flagError } = await db.from('procurement_batch_items').update({ needs_approval: needs }).eq('id', row.id);
+        if (flagError) throw new Error(flagError.message);
+      }
+    }
+    const needsApproval = (flags.get(item.item_key) ?? false) && !(item.approved_by && !priceChanged);
+    if (!needsApproval) {
+      const { error: buyError } = await db.from('procurement_batch_items')
+        .update({ procured: true, procured_by: m.user_id, procured_at: new Date().toISOString() }).eq('id', item.id);
+      if (buyError) throw new Error(buyError.message);
+    }
+    await audit(m, needsApproval ? 'price.set' : 'item.procured', needsApproval ? 'batch' : 'batch_item', needsApproval ? batch.id : item.id, hub.id,
+      needsApproval ? { changes: [{ item: item.name, price, was: item.actual_buy_price }] } : { batch: batch.id, item: item.name, price });
+    return res.json({ ok: true, procured: !needsApproval, needs_approval: needsApproval, totals: matrix.totals });
+  }));
+
   router.post('/eoffice/batches/:id/items/:itemId/approve', ...route('eoffice.approve', async ({ req, res, m, hubs }) => {
     const { batch, hub } = await batchInScope(hubs, uuid.parse(req.params.id));
     const { reason } = z.object({ reason: z.string().trim().min(3, 'Say why this price is accepted.').max(300) }).parse(req.body);
@@ -821,7 +932,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
   }));
 
   router.get('/eoffice/batches/:id/slips', ...route(null, async ({ req, res, m, hubs }) => {
-    if (!has(m, 'eoffice.dispatch') && !has(m, 'eoffice.procure')) throw new HttpError(403, 'Your role is not allowed to do this in the e-Office.');
+    if (!has(m, 'eoffice.dispatch') && !has(m, 'eoffice.procure')) throw new HttpError(403, 'Your role is not allowed to do this in the eOffice.');
     const { batch } = await batchInScope(hubs, uuid.parse(req.params.id));
     return res.json(await slipsFor(batch.id));
   }));
@@ -1059,6 +1170,16 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
   }));
 
   return router;
+}
+
+/** Turns the database's reasons for refusing an item removal into plain sentences. */
+export function removalError(message: string) {
+  if (message.includes('ORDER_LOCKED')) return new HttpError(409, 'This order is already on the road or finished. Items can no longer change.');
+  if (message.includes('ORDER_PAID_ONLINE')) return new HttpError(409, 'This order was paid online. Removing items needs a refund, so change it with the customer first.');
+  if (message.includes('WOULD_EMPTY_ORDER')) return new HttpError(409, 'An order needs at least one item. Cancel it instead.');
+  if (message.includes('ITEM_NOT_IN_ORDER')) return new HttpError(400, 'One of these items is no longer on the order. Refresh.');
+  if (message.includes('ORDER_NOT_FOUND')) return new HttpError(404, 'Order not found.');
+  return new Error(message);
 }
 
 export class HttpError extends Error {

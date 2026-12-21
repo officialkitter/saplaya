@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import * as Haptics from '../lib/feel';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Product } from '../types';
@@ -94,7 +94,7 @@ export default function ProductCard({ product, index, wide, onPress }: { product
               hitSlop={4}
               style={({ pressed }) => [styles.basket, styles.minus, pressed && !reduceMotion && styles.pressed]}
             >
-              <Ionicons name="remove" size={22} color={colors.green} />
+              <Icon name="remove" size={22} color={colors.green} />
             </Pressable>
           )}
           <View>
@@ -109,7 +109,7 @@ export default function ProductCard({ product, index, wide, onPress }: { product
             accessibilityState={{ disabled: !increment }}
             style={({ pressed }) => [styles.basket, qty > 0 ? styles.basketActive : { backgroundColor: tierTheme.button }, !increment && styles.disabled, pressed && !reduceMotion && styles.pressed]}
           >
-            <Ionicons name="basket-outline" size={21} color={qty > 0 ? colors.green : tierTheme.buttonText} />
+            <Icon name="basket-outline" size={21} color={qty > 0 ? colors.green : tierTheme.buttonText} />
             {qty > 0 && (
               <View style={styles.badge}><Text style={styles.badgeText}>{formatQty(qty)}</Text></View>
             )}
@@ -159,7 +159,7 @@ export default function ProductCard({ product, index, wide, onPress }: { product
               )}
               <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`View ${product.name} details`} hitSlop={8} style={styles.details}>
                 <Text style={styles.detailsText}>View details</Text>
-                <Ionicons name="arrow-forward" size={13} color={colors.green} />
+                <Icon name="arrow-forward" size={13} color={colors.green} />
               </Pressable>
             </View>
           </MotiView>

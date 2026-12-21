@@ -52,7 +52,7 @@ import { publicErrorMessage } from './middleware.js';
 import { createMeRouter } from './me.js';
 import { createProductFeedbackRouter } from './product-feedback.js';
 import { createOccasionsRouter } from './occasions.js';
-import { createEofficeRouter } from './eoffice/router.js';
+import { createEofficeRouter, HttpError as EofficeHttpError, removalError } from './eoffice/router.js';
 import { rateLimits, securityHeaders } from './security.js';
 import { languageCode, ORDER_MESSAGE_KINDS, orderMessage } from './eoffice/message.js';
 import { createServices as createEofficeServices, probeServices as probeEofficeServices } from './eoffice/services.js';
@@ -345,7 +345,7 @@ app.post('/api/v1/payments/paypal-webhook', rawWebhookBody, async (req, res) => 
 
 // Messages to Saplaya may carry up to three photos, made small by the app.
 app.use('/assistant/turn', express.json({ limit: '5mb' }));
-// e-Office Smart Intake accepts a photo of a handwritten order.
+// eOffice Smart Intake accepts a photo of a handwritten order.
 app.use('/eoffice/intake', express.json({ limit: '8mb' }));
 app.use(express.json());
 app.use(doorRewrite);
@@ -1022,7 +1022,7 @@ app.use(createOccasionsRouter({
   userId: (req) => (req as AuthedRequest).userId,
 }));
 
-// Saplaya e-Office (staff): intake, market runs, packing and the audited ledger.
+// eOffice (staff): intake, market runs, packing and the audited ledger.
 // The Go, Python and Java services in eoffice/ are optional; without them the gateway does the work.
 const eofficeUrls = {
   procurementUrl: process.env.EOFFICE_PROCUREMENT_URL?.trim() || undefined,
@@ -3531,7 +3531,7 @@ app.get('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest, 
   if (allowedSupplierIds?.length === 0) return res.json([]);
   let q = db
     .from('supplier_orders')
-    .select('id, order_id, supplier_id, status, updated_at, orders!supplier_orders_order_id_fkey(id, mode, created_at, delivery_fee, dest_lat, dest_lng, customer_id, delivery_window, requested_delivery_at, special_instructions, payment_method, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(product_id, qty, unit_price, products(name, unit)), supplier_order_assignments(team_member_id, team_members!supplier_order_assignments_team_member_id_fkey(full_name))')
+    .select('id, order_id, supplier_id, status, updated_at, orders!supplier_orders_order_id_fkey(id, mode, created_at, delivery_fee, dest_lat, dest_lng, customer_id, delivery_window, requested_delivery_at, special_instructions, payment_method, contact_name, contact_phone, recipient_name, recipient_phone, delivery_address), order_items!order_items_supplier_order_id_fkey(id, product_id, qty, unit_price, products(name, unit)), supplier_order_assignments(team_member_id, team_members!supplier_order_assignments_team_member_id_fkey(full_name))')
     .order('updated_at', { ascending: false })
     .limit(300);
   if (allowedSupplierIds) q = q.in('supplier_id', allowedSupplierIds);
@@ -3587,6 +3587,7 @@ app.get('/admin/orders', requirePerm('orders.view'), async (req: AuthedRequest, 
       assignee_id: typeof assignment?.team_member_id === 'string' ? assignment.team_member_id : null,
       assignee_name: typeof assignee?.full_name === 'string' ? assignee.full_name : null,
       items: (row.order_items ?? []).map((item) => ({
+        id: item.id,
         product_id: item.product_id,
         qty: item.qty,
         unit_price: item.unit_price,
@@ -3814,6 +3815,42 @@ const statusSchema = z.object({ status: z.enum(['pending', 'packing', 'en_route'
 
 // Updating supplier_orders fires the DB trigger -> orders.status -> Supabase Realtime
 // -> the customer's tracking screen glows in the new colour.
+// Remove single items from a cash-on-delivery order before it leaves. Stock returns and a record is kept.
+app.post('/admin/orders/:id/items/remove', requirePerm('orders.update_status'), async (req: AuthedRequest, res: Response) => {
+  const parsed = z.object({ item_ids: z.array(z.string().uuid()).min(1).max(80), reason: z.string().trim().max(200).optional() }).safeParse(req.body);
+  const orderId = z.string().uuid().safeParse(req.params.id);
+  if (!parsed.success || !orderId.success) return res.status(400).json({ error: 'Choose the items to remove.' });
+  const m = req.member!;
+  if (m.role === 'driver') return res.status(403).json({ error: 'Drivers cannot change order items.' });
+  let allowedSupplierIds: string[] | null;
+  try {
+    allowedSupplierIds = await scopedSupplierIds(m);
+  } catch (scopeError) {
+    return res.status(503).json({ error: publicErrorMessage(scopeError) });
+  }
+  const { data: items, error: itemsError } = await db.from('order_items').select('id, supplier_id').eq('order_id', orderId.data).in('id', parsed.data.item_ids);
+  if (itemsError) return res.status(500).json({ error: publicErrorMessage(itemsError) });
+  if ((items ?? []).length !== parsed.data.item_ids.length) return res.status(404).json({ error: 'One of these items is no longer on the order. Refresh.' });
+  if (allowedSupplierIds && (items ?? []).some((item) => !allowedSupplierIds!.includes(item.supplier_id))) return res.status(403).json({ error: 'You can only change items from your own farms.' });
+  const { data, error } = await db.rpc('remove_order_items', {
+    p_order: orderId.data, p_items: parsed.data.item_ids, p_actor: m.id, p_actor_name: m.full_name || 'Team member', p_reason: parsed.data.reason ?? null, p_channel: 'admin',
+  });
+  if (error) {
+    const known = removalError(error.message);
+    if (known instanceof EofficeHttpError) return res.status(known.status).json({ error: known.message });
+    console.error('Could not remove order items:', error.message);
+    return res.status(500).json({ error: 'Could not remove these items. Try again.' });
+  }
+  const { data: quote } = await db.from('eoffice_quotes').select('id, code, hub_id').eq('order_id', orderId.data).maybeSingle();
+  if (quote) {
+    await db.from('audit_trails').insert({
+      actor_id: req.userId ?? null, actor_name: m.full_name || 'Team member', action: 'quote.items_removed', entity: 'quote', entity_id: quote.id, hub_id: quote.hub_id,
+      detail: { code: quote.code, order: orderId.data.slice(0, 8).toUpperCase(), items: (data as { removed: unknown }).removed, reason: parsed.data.reason ?? null, channel: 'online' },
+    }).then(({ error: auditError }) => { if (auditError) console.error('Could not write the item removal to the audit trail:', auditError.message); });
+  }
+  res.json(data);
+});
+
 app.patch('/admin/supplier-orders/:id/status', requirePerm('orders.update_status'), async (req: AuthedRequest, res: Response) => {
   const parsed = statusSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });

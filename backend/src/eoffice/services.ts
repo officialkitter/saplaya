@@ -1,5 +1,5 @@
 /**
- * Calls to the e-Office services in eoffice/: Go (procurement), Python (intake) and Java (ledger).
+ * Calls to the eOffice services in eoffice/: Go (procurement), Python (intake) and Java (ledger).
  * Each is optional. If a service is not configured or does not answer in time, the gateway uses
  * the matching TypeScript function, so the office keeps working.
  */
@@ -27,12 +27,12 @@ async function post<T>(base: string | undefined, path: string, body: unknown, ke
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
-      console.warn(`e-Office service ${path} answered ${response.status}; using the gateway instead.`);
+      console.warn(`eOffice service ${path} answered ${response.status}; using the gateway instead.`);
       return null;
     }
     return await response.json() as T;
   } catch (error) {
-    console.warn(`e-Office service ${path} is unavailable (${error instanceof Error ? error.name : 'error'}); using the gateway instead.`);
+    console.warn(`eOffice service ${path} is unavailable (${error instanceof Error ? error.name : 'error'}); using the gateway instead.`);
     return null;
   }
 }
@@ -73,7 +73,7 @@ export function createServices(config: ServiceConfig) {
         // Never trust a service blindly: the gateway re-checks the shape.
         const checked = extractionSchema.safeParse(remote);
         if (checked.success) return { extraction: checked.data, engine: 'python' };
-        console.warn('e-Office intake service returned an invalid extraction; using the gateway instead.');
+        console.warn('eOffice intake service returned an invalid extraction; using the gateway instead.');
       }
       if (!config.anthropic) throw new IntakeError('Smart intake is not switched on. Enter the order by hand.');
       return { extraction: await extractWithClaude(config.anthropic, config.intakeModel, input), engine: 'gateway' };
@@ -83,7 +83,7 @@ export function createServices(config: ServiceConfig) {
 export type Services = ReturnType<typeof createServices>;
 
 /**
- * Logs once at startup whether each configured e-Office service answers /health, so the
+ * Logs once at startup whether each configured eOffice service answers /health, so the
  * deploy logs show if the gateway will use it or fall back to its own TypeScript.
  */
 export async function probeServices(config: Pick<ServiceConfig, 'procurementUrl' | 'intakeUrl' | 'ledgerUrl'>) {

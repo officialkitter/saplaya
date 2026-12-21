@@ -100,6 +100,8 @@ export interface Product {
 }
 
 export interface OrderItem {
+  /** The order line, so a single item can be removed. */
+  id?: string;
   productId: string;
   qty: number;
   unitPrice: number;
@@ -108,6 +110,8 @@ export interface OrderItem {
 /** One farm's share of a customer order. This is what a supplier works on. */
 export interface SupplierOrder {
   id: string;
+  /** The customer's order this farm part belongs to. */
+  orderId?: string;
   code: string;
   supplierId: string;
   status: OrderStatus;

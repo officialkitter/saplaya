@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import * as Haptics from '../lib/feel';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -45,7 +45,7 @@ export default function TopBasket({ visible, onOpen }: { visible: boolean; onOpe
   return (
     <Animated.View pointerEvents={shown ? 'auto' : 'none'} style={[styles.wrap, { top: insets.top + TOP_BASKET.top, right: TOP_BASKET.right }, body]}>
       <Pressable onPress={onOpen} style={styles.button} accessibilityRole="button" accessibilityLabel={`Basket, ${Math.round(count)} item${count === 1 ? '' : 's'}`}>
-        <Ionicons name="basket" size={24} color={theme.accent} />
+        <Icon name="basket" size={24} color={theme.accent} />
         <Animated.View style={[styles.badge, badge]}>
           <Text style={styles.badgeText}>{count > 99 ? '99+' : Math.round(count)}</Text>
         </Animated.View>

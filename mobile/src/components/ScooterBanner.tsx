@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import { colors, radius } from '../theme';
 
 /** Cheerful banner: the scooter drives in, bounces, then idles with a gentle wobble. */
@@ -23,7 +23,7 @@ export default function ScooterBanner({ km }: { km: number }) {
           animate={{ rotate: '4deg' }}
           transition={{ type: 'timing', duration: 600, loop: true, repeatReverse: true, delay: 1000 }}
         >
-          <Ionicons name="bicycle" size={44} color={colors.green} />
+          <Icon name="bicycle" size={44} color={colors.green} />
         </MotiView>
       </MotiView>
       <View style={{ flex: 1, marginLeft: 12 }}>

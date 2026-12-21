@@ -46,6 +46,10 @@ export function sentence(entry: Pick<AuditEntry, 'action' | 'detail'>): string {
     case 'quote.create_accepted': return `Order taken · ${money(d.subtotal)}${Number(d.lines) ? ` · ${d.lines} items` : ''}`;
     case 'quote.accepted': return 'Customer agreed';
     case 'quote.cancelled': return 'Cancelled';
+    case 'quote.items_removed': {
+      const items = Array.isArray(d.items) ? (d.items as { name?: string }[]).map((item) => item?.name).filter(Boolean) : [];
+      return `Removed ${items.length ? items.join(', ') : 'items'} from the order${d.reason ? ` (${str(d.reason)})` : ''}`;
+    }
     case 'quote.packed': return 'Packed';
     case 'quote.dispatched': return 'Out for delivery';
     case 'quote.delivered': return 'Delivered';

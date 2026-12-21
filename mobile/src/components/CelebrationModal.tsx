@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { AccessibilityInfo, Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import { LinearGradient } from 'expo-linear-gradient';
 import BrandMark from './BrandMark';
 import { colors, radius, volumeTheme } from '../theme';
@@ -60,7 +60,7 @@ export default function CelebrationModal({ visible, title, message, detail, butt
                   <Text style={styles.brandName}>SAPLAYA</Text>
                 </View>
                 <View style={[styles.badge, { backgroundColor: accent }]}>
-                  <Ionicons name="checkmark-done-circle" size={26} color={colors.white} />
+                  <Icon name="checkmark-done-circle" size={26} color={colors.white} />
                 </View>
                 <Text accessibilityRole="header" style={styles.cardTitle}>{title}</Text>
                 <Text style={styles.cardMessage}>{message}</Text>
@@ -81,7 +81,7 @@ export default function CelebrationModal({ visible, title, message, detail, butt
       <SafeAreaView style={styles.root}>
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.iconBackground}>
-            <Ionicons name="checkmark-done-circle" size={58} color={colors.green} />
+            <Icon name="checkmark-done-circle" size={58} color={colors.green} />
           </View>
           <Text accessibilityRole="header" style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>

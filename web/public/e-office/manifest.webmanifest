@@ -1,6 +1,6 @@
 {
-  "name": "Saplaya e-Office",
-  "short_name": "e-Office",
+  "name": "eOffice",
+  "short_name": "eOffice",
   "description": "Saplaya staff office: order intake, market buying, packing and the ledger.",
   "start_url": "/e-office",
   "scope": "/e-office",

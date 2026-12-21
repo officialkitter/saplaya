@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon, type IconName } from './Icon';
 import * as Haptics from '../lib/feel';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
@@ -17,7 +17,7 @@ import { colors, volumeTheme } from '../theme';
 export const BAR = { height: 66, side: 16, notch: 44, button: 64 };
 
 type TabKey = 'Home' | 'Highlights' | 'Tracking';
-const SIDE_TABS: Record<'Home' | 'Tracking', { label: string; icon: keyof typeof Ionicons.glyphMap; active: keyof typeof Ionicons.glyphMap }> = {
+const SIDE_TABS: Record<'Home' | 'Tracking', { label: string; icon: IconName; active: IconName }> = {
   Home: { label: 'Market', icon: 'storefront-outline', active: 'storefront' },
   Tracking: { label: 'Track order', icon: 'navigate-circle-outline', active: 'navigate-circle' },
 };
@@ -56,7 +56,7 @@ function SideTab({ name, focused, onPress, accent, soft }: { name: 'Home' | 'Tra
       <View style={styles.iconSlot}>
         <Animated.View style={[styles.pill, { backgroundColor: soft }, pill]} />
         <Animated.View style={icon}>
-          <Ionicons name={focused ? tab.active : tab.icon} size={23} color={focused ? accent : colors.muted} />
+          <Icon name={focused ? tab.active : tab.icon} size={23} color={focused ? accent : colors.muted} />
         </Animated.View>
       </View>
       <Text style={[styles.label, { color: focused ? accent : colors.muted }, focused && styles.labelOn]} numberOfLines={1}>{tab.label}</Text>
@@ -85,7 +85,7 @@ function CenterButton({ focused, onPress, button, buttonText }: { focused: boole
       <Animated.View style={[styles.centerBody, body]}>
         <LinearGradient colors={[button, shade(button)]} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={styles.centerFill}>
           <Animated.View style={glyph}>
-            <Ionicons name={focused ? 'ribbon' : 'ribbon-outline'} size={27} color={buttonText} />
+            <Icon name={focused ? 'ribbon' : 'ribbon-outline'} size={27} color={buttonText} />
           </Animated.View>
         </LinearGradient>
       </Animated.View>

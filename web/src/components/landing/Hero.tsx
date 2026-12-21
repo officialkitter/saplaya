@@ -45,7 +45,7 @@ export function Hero({ initialData, initialError = false }: { initialData?: Stor
                 <ArrowRight size={21} aria-hidden />
               </span>
             </a>
-            <LinkButton href="#download" variant="soft" size="lg" icon={<Smartphone size={20} />}>Get the app</LinkButton>
+            <LinkButton href="#download" variant="sun" size="lg" icon={<Smartphone size={20} />}>Get the app</LinkButton>
           </div>
           <p className="mt-5 text-[15px] text-ink-soft">
             Grow produce?{' '}

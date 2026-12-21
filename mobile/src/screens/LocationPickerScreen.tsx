@@ -2,7 +2,7 @@ import { userFacingMessage } from '../lib/user-facing-error';
 import React, { useRef, useState } from 'react';
 import { Alert, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from '../components/Icon';
 import ScreenHeader from '../components/ScreenHeader';
 import { LocationProblem, openLocationSettings, useDeliveryActions, useDeliveryPlace } from '../lib/location';
 import { useAccount } from '../store/AccountContext';
@@ -86,7 +86,7 @@ export default function LocationPickerScreen({ navigation }: any) {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.heading}>Where should we deliver?</Text>
         <View style={styles.searchBox}>
-          <Ionicons name="search" size={20} color={colors.muted} />
+          <Icon name="search" size={20} color={colors.muted} />
           <TextInput
             ref={searchInput}
             value={label}
@@ -107,7 +107,7 @@ export default function LocationPickerScreen({ navigation }: any) {
             <ActivityIndicator size="small" color={theme.icon} />
           ) : label.length > 0 ? (
             <Pressable onPress={() => setLabel('')} accessibilityRole="button" accessibilityLabel="Clear address search">
-              <Ionicons name="close-circle" size={20} color={colors.muted} />
+              <Icon name="close-circle" size={20} color={colors.muted} />
             </Pressable>
           ) : null}
         </View>
@@ -138,12 +138,12 @@ export default function LocationPickerScreen({ navigation }: any) {
               ]);
             }}
           >
-            <View style={styles.resultIcon}><Ionicons name="location-outline" size={20} color={theme.icon} /></View>
+            <View style={styles.resultIcon}><Icon name="location-outline" size={20} color={theme.icon} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.itemTitle}>{result.label}</Text>
               {result.partial_match && <Text style={styles.subtitle}>Nearest match · the rider confirms the exact place</Text>}
             </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            <Icon name="chevron-forward" size={18} color={colors.muted} />
           </Pressable>
         ))}
 
@@ -151,13 +151,13 @@ export default function LocationPickerScreen({ navigation }: any) {
           <>
             <Pressable style={styles.gps} onPress={locate} disabled={busy}>
               <View style={styles.gpsIcon}>
-                {busy ? <ActivityIndicator size="small" color={theme.icon} /> : <Ionicons name="navigate" size={21} color={theme.icon} />}
+                {busy ? <ActivityIndicator size="small" color={theme.icon} /> : <Icon name="navigate" size={21} color={theme.icon} />}
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.itemTitle}>{busy ? 'Finding your location…' : 'Use current location'}</Text>
                 <Text style={styles.subtitle}>Uses your phone GPS</Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+              <Icon name="chevron-forward" size={18} color={colors.muted} />
             </Pressable>
             {gpsProblem ? (
               <View style={styles.gpsProblem} accessibilityRole="alert">
@@ -193,7 +193,7 @@ export default function LocationPickerScreen({ navigation }: any) {
                     }}
                   >
                     <View style={styles.savedIcon}>
-                      <Ionicons name={address.label.toLowerCase().includes('home') ? 'home-outline' : 'location-outline'} size={20} color={theme.icon} />
+                      <Icon name={address.label.toLowerCase().includes('home') ? 'home-outline' : 'location-outline'} size={20} color={theme.icon} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <View style={styles.savedTitleRow}>
@@ -202,7 +202,7 @@ export default function LocationPickerScreen({ navigation }: any) {
                       </View>
                       <Text style={styles.subtitle} numberOfLines={2}>{address.address}</Text>
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+                    <Icon name="chevron-forward" size={18} color={colors.muted} />
                   </Pressable>
                 ))}
               </>

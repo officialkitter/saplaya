@@ -5,7 +5,7 @@ import * as Haptics from '../lib/feel';
 import { setPref, usePrefs } from '../lib/prefs';
 import { forgetAllCopies } from '../lib/offline';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from '../components/Icon';
 import { View as MotiView } from 'moti/build/components/view';
 import ScreenHeader from '../components/ScreenHeader';
 import { useAccount } from '../store/AccountContext';
@@ -55,7 +55,7 @@ export default function AccountScreen({ navigation }: any) {
             {profile.avatarUrl ? (
               <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} />
             ) : (
-              <View style={[styles.avatarFallback, { backgroundColor: theme.soft }]}><Ionicons name="person" size={30} color={theme.icon} /></View>
+              <View style={[styles.avatarFallback, { backgroundColor: theme.soft }]}><Icon name="person" size={30} color={theme.icon} /></View>
             )}
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{profile.fullName || (isSignedIn ? 'Welcome to Saplaya' : 'Welcome, shopper')}</Text>
@@ -65,12 +65,12 @@ export default function AccountScreen({ navigation }: any) {
         </MotiView>
 
         <Pressable style={[styles.orderShortcut, { backgroundColor: theme.soft }]} onPress={() => navigation.navigate('Tabs', { screen: 'Tracking' })}>
-          <View style={styles.shortcutIcon}><Ionicons name="receipt-outline" size={22} color={theme.icon} /></View>
+          <View style={styles.shortcutIcon}><Icon name="receipt-outline" size={22} color={theme.icon} /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.rowTitle}>My orders</Text>
             <Text style={styles.rowSubtitle}>{isSignedIn ? 'Track deliveries and view your order history' : 'Track a delivery in this session'}</Text>
           </View>
-          <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+          <Icon name="chevron-forward" size={20} color={colors.muted} />
         </Pressable>
 
         <Text style={styles.sectionTitle}>Preferences</Text>
@@ -79,7 +79,7 @@ export default function AccountScreen({ navigation }: any) {
             <MotiView key={item.key} from={{ opacity: 0, translateX: -10 }} animate={{ opacity: 1, translateX: 0 }} transition={{ type: 'timing', duration: 240, delay: index * 50 }}>
               <View style={[styles.row, index < toggles.length - 1 && styles.rowBorder]}>
                 <MotiView animate={{ scale: item.value ? 1 : 0.9, backgroundColor: item.value ? theme.soft : '#F1F3F0' }} transition={{ type: 'spring', damping: 14 }} style={styles.rowIcon}>
-                  <Ionicons name={item.icon} size={20} color={item.value ? theme.icon : colors.muted} />
+                  <Icon name={item.icon} size={20} color={item.value ? theme.icon : colors.muted} />
                 </MotiView>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>{item.title}</Text>
@@ -101,7 +101,7 @@ export default function AccountScreen({ navigation }: any) {
           <View style={styles.stars}>
             {[0, 1, 2, 3, 4].map((star) => (
               <MotiView key={star} from={{ scale: 0, rotate: '-40deg' }} animate={{ scale: 1, rotate: '0deg' }} transition={{ type: 'spring', damping: 9, delay: 300 + star * 80 }}>
-                <Ionicons name="star" size={18} color={colors.yellowDeep} />
+                <Icon name="star" size={18} color={colors.yellowDeep} />
               </MotiView>
             ))}
           </View>
@@ -109,7 +109,7 @@ export default function AccountScreen({ navigation }: any) {
             <Text style={styles.rowTitle}>Rate Saplaya</Text>
             <Text style={styles.rowSubtitle}>Tell others on Google Play</Text>
           </View>
-          <Ionicons name="open-outline" size={18} color={colors.muted} />
+          <Icon name="open-outline" size={18} color={colors.muted} />
         </Pressable>
 
         <Text style={styles.sectionTitle}>Manage your account</Text>
@@ -127,12 +127,12 @@ export default function AccountScreen({ navigation }: any) {
                 onPress={() => navigation.navigate('AccountDetail', { section: section.key })}
                 accessibilityRole="button"
               >
-                <View style={[styles.rowIcon, { backgroundColor: theme.soft }]}><Ionicons name={section.icon} size={21} color={theme.icon} /></View>
+                <View style={[styles.rowIcon, { backgroundColor: theme.soft }]}><Icon name={section.icon} size={21} color={theme.icon} /></View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>{section.title}</Text>
                   <Text style={styles.rowSubtitle}>{section.subtitle}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={19} color={colors.muted} />
+                <Icon name="chevron-forward" size={19} color={colors.muted} />
               </Pressable>
             </MotiView>
           ))}
@@ -144,7 +144,7 @@ export default function AccountScreen({ navigation }: any) {
             ? navigation.navigate('AccountDetail', { section: 'signout' })
             : navigation.navigate('Authentication')}
         >
-          <Ionicons name={isSignedIn ? 'log-out-outline' : 'log-in-outline'} size={20} color={isSignedIn ? '#C62828' : theme.buttonText} />
+          <Icon name={isSignedIn ? 'log-out-outline' : 'log-in-outline'} size={20} color={isSignedIn ? '#C62828' : theme.buttonText} />
           <Text style={[styles.authText, { color: theme.buttonText }, isSignedIn && { color: '#C62828' }]}>
             {isSignedIn ? 'Sign out' : 'Sign in or create an account'}
           </Text>

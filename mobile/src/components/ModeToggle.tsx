@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import * as Haptics from '../lib/feel';
 import { useStore } from '../store/StoreContext';
 import { colors, glass, radius, volumeTheme } from '../theme';
@@ -53,8 +53,8 @@ export function ModeToggle() {
             }}
           >
             {icon.family === 'ion'
-              ? <Ionicons name={icon.name as any} size={18} color={tint} />
-              : <MaterialCommunityIcons name={icon.name as any} size={18} color={tint} />}
+              ? <Icon name={icon.name as any} size={18} color={tint} />
+              : <Icon name={icon.name as any} size={18} color={tint} />}
             <Text numberOfLines={1} style={[styles.text, { color: tint }]}>{option.label}</Text>
           </Pressable>
         );

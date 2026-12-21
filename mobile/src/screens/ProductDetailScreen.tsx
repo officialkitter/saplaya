@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { View as MotiView } from 'moti/build/components/view';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Icon } from '../components/Icon';
 import * as Haptics from '../lib/feel';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/StoreContext';
@@ -151,7 +151,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
           </ScrollView>
         )}
         <Pressable onPress={() => navigation.goBack()} style={[styles.back, { top: insets.top + 8 }]} accessibilityLabel="Back">
-          <Ionicons name="arrow-back" size={24} color={colors.ink} />
+          <Icon name="arrow-back" size={24} color={colors.ink} />
         </Pressable>
       </View>
 
@@ -164,7 +164,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
       >
         <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
         <View style={[styles.badge, { backgroundColor: tierTheme.soft }]}>
-          <MaterialCommunityIcons name="barley" size={18} color={tierTheme.icon} />
+          <Icon name="barley" size={18} color={tierTheme.icon} />
           <Text numberOfLines={1} style={[styles.badgeText, { color: tierTheme.accent }]}>Open-field farm · {harvestedText(product.harvested_at)}</Text>
         </View>
 
@@ -274,7 +274,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
             </View>
             <Pressable onPress={() => setShowDetails((value) => !value)} style={styles.detailsToggle} accessibilityRole="button" accessibilityState={{ expanded: showDetails }}>
               <Text style={styles.detailsToggleText}>{PACKAGES[level].tagline}</Text>
-              <Ionicons name={showDetails ? 'chevron-up' : 'chevron-down'} size={16} color={colors.green} />
+              <Icon name={showDetails ? 'chevron-up' : 'chevron-down'} size={16} color={colors.green} />
             </Pressable>
             {showDetails && (
               <MotiView from={{ opacity: 0, translateY: -4 }} animate={{ opacity: 1, translateY: 0 }} transition={{ type: 'timing', duration: 180 }}>
@@ -282,7 +282,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
                   const added = feature.level === level && level !== 'essential';
                   return (
                     <View key={feature.key} style={styles.feature}>
-                      <Ionicons name="checkmark-circle" size={16} color={added ? colors.yellowDeep : colors.green} />
+                      <Icon name="checkmark-circle" size={16} color={added ? colors.yellowDeep : colors.green} />
                       <Text style={[styles.featureText, added && styles.featureNew]}>{feature.label}</Text>
                     </View>
                   );
@@ -301,7 +301,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
               updateQuantity(next);
               setQtyText(String(next));
             }} style={styles.stepBtn} accessibilityLabel="Less">
-              <Ionicons name="remove" size={26} color={tierTheme.icon} />
+              <Icon name="remove" size={26} color={tierTheme.icon} />
             </Pressable>
             <TextInput
               value={qtyText}
@@ -327,7 +327,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
               updateQuantity(next);
               setQtyText(String(next));
             }} style={styles.stepBtn} accessibilityLabel="More" disabled={qty >= 10000}>
-              <Ionicons name="add" size={26} color={tierTheme.icon} />
+              <Icon name="add" size={26} color={tierTheme.icon} />
             </Pressable>
           </View>
 
@@ -342,7 +342,7 @@ export default function ProductDetailScreen({ route, navigation }: any) {
                 accessibilityRole="button"
                 accessibilityLabel={`Add ${qty} ${product.unit}${level === 'essential' ? '' : `, ${PACKAGES[level].label} packaging,`} to basket${unitPrice === null ? '' : ` for ${formatPrice(unitPrice * qty)}`}`}
               >
-                <Ionicons name="cart" size={20} color={tierTheme.buttonText} />
+                <Icon name="cart" size={20} color={tierTheme.buttonText} />
                 <Text numberOfLines={1} style={[styles.addText, { color: tierTheme.buttonText }]}>Add to basket</Text>
               </Pressable>
             </MotiView>

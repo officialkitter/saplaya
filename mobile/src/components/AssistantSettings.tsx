@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import * as Speech from 'expo-speech';
 import { API_URL } from '../lib/supabase';
 import { getCustomerApiToken } from '../lib/customer-auth';
@@ -58,7 +58,7 @@ export default function AssistantSettings({ visible, initial = 'plan', onClose, 
         <View style={styles.header}>
           <Text style={[styles.title, isPro && { color: '#F5E6B8' }]}>Saplaya Intelligence</Text>
           <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close settings" style={styles.iconButton}>
-            <Ionicons name="close" size={24} color={isPro ? '#F5E6B8' : colors.ink} />
+            <Icon name="close" size={24} color={isPro ? '#F5E6B8' : colors.ink} />
           </Pressable>
         </View>
         <View style={styles.tabs} accessibilityRole="tablist">
@@ -66,7 +66,7 @@ export default function AssistantSettings({ visible, initial = 'plan', onClose, 
             const active = item.id === section;
             return (
               <Pressable key={item.id} onPress={() => setSection(item.id)} accessibilityRole="tab" accessibilityState={{ selected: active }} style={[styles.tab, active && { backgroundColor: accent }]}>
-                <Ionicons name={item.icon as any} size={16} color={active ? (isPro ? '#0E1510' : colors.white) : isPro ? '#C8BFA0' : colors.muted} />
+                <Icon name={item.icon as any} size={16} color={active ? (isPro ? '#0E1510' : colors.white) : isPro ? '#C8BFA0' : colors.muted} />
                 <Text style={[styles.tabText, { color: active ? (isPro ? '#0E1510' : colors.white) : isPro ? '#C8BFA0' : colors.muted }]}>{item.label}</Text>
               </Pressable>
             );
@@ -96,9 +96,9 @@ function PlanSection({ plan, onGetPro }: { plan: AssistantPlan | null; onGetPro:
     return (
       <View style={{ gap: 14 }}>
         <View style={styles.proCard}>
-          <View style={styles.row}><Ionicons name="diamond" size={20} color={GOLD} /><Text style={styles.proTitle}>Saplaya Pro</Text></View>
+          <View style={styles.row}><Icon name="diamond" size={20} color={GOLD} /><Text style={styles.proTitle}>Saplaya Pro</Text></View>
           <Text style={styles.proLine}>Active{until ? ` until ${until.toLocaleDateString()}` : ''}{daysLeft !== null ? ` · ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left` : ''}</Text>
-          {PRO_BENEFITS.map((benefit) => <View key={benefit} style={styles.row}><Ionicons name="checkmark-circle" size={16} color={GOLD} /><Text style={styles.proLine}>{benefit}</Text></View>)}
+          {PRO_BENEFITS.map((benefit) => <View key={benefit} style={styles.row}><Icon name="checkmark-circle" size={16} color={GOLD} /><Text style={styles.proLine}>{benefit}</Text></View>)}
           {plan.can_buy && (
             <Pressable onPress={onGetPro} accessibilityRole="button" style={styles.goldButton}>
               <Text style={styles.goldButtonText}>Add {plan.days} more days · {formatPrice(plan.price_tzs)}</Text>
@@ -128,8 +128,8 @@ function PlanSection({ plan, onGetPro }: { plan: AssistantPlan | null; onGetPro:
         <Text style={styles.muted}>Limits reset at midnight.</Text>
       </View>
       <View style={[styles.card, { borderColor: GOLD }]}>
-        <View style={styles.row}><Ionicons name="diamond" size={18} color={GOLD} /><Text style={styles.cardTitle}>Saplaya Pro</Text></View>
-        {PRO_BENEFITS.map((benefit) => <View key={benefit} style={styles.row}><Ionicons name="checkmark" size={16} color={colors.green} /><Text style={styles.text}>{benefit}</Text></View>)}
+        <View style={styles.row}><Icon name="diamond" size={18} color={GOLD} /><Text style={styles.cardTitle}>Saplaya Pro</Text></View>
+        {PRO_BENEFITS.map((benefit) => <View key={benefit} style={styles.row}><Icon name="checkmark" size={16} color={colors.green} /><Text style={styles.text}>{benefit}</Text></View>)}
         <Text style={styles.muted}>{formatPrice(plan.price_tzs)} for {plan.days} days. It does not renew by itself.</Text>
         <Pressable onPress={onGetPro} accessibilityRole="button" style={styles.goldButton}><Text style={styles.goldButtonText}>Get Pro</Text></Pressable>
       </View>
@@ -219,11 +219,11 @@ function VoiceSection({ prefs, onChange, language, dark }: { prefs: AssistantPre
             return (
               <View key={voice.identifier || 'auto'} style={styles.between}>
                 <Pressable onPress={() => onChange({ voice: voice.identifier })} accessibilityRole="radio" accessibilityState={{ selected: active }} style={[styles.row, { flex: 1, minWidth: 0, paddingVertical: 6 }]}>
-                  <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={18} color={dark ? GOLD : colors.green} />
+                  <Icon name={active ? 'radio-button-on' : 'radio-button-off'} size={18} color={dark ? GOLD : colors.green} />
                   <Text numberOfLines={1} style={[styles.text, dark && { color: '#E8E2CF' }, { flexShrink: 1 }]}>{voice.name}{voice.language ? ` · ${voice.language}` : ''}</Text>
                 </Pressable>
                 <Pressable onPress={() => preview(voice.identifier)} accessibilityRole="button" accessibilityLabel={`Play ${voice.name}`} style={styles.iconButton}>
-                  <Ionicons name="play-circle-outline" size={22} color={dark ? GOLD : colors.green} />
+                  <Icon name="play-circle-outline" size={22} color={dark ? GOLD : colors.green} />
                 </Pressable>
               </View>
             );

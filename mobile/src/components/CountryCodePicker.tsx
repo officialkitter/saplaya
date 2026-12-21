@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon } from './Icon';
 import { COUNTRY_CODES } from '../lib/country-codes';
 
 export default function CountryCodePicker({
@@ -20,7 +20,7 @@ export default function CountryCodePicker({
     <>
       <Pressable onPress={() => setOpen(true)} style={styles.button}>
         <Text style={styles.text}>{value}</Text>
-        <Ionicons name="chevron-down" size={16} color={accent} />
+        <Icon name="chevron-down" size={16} color={accent} />
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <View style={styles.backdrop}>

@@ -198,7 +198,9 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
         paymentMethod: (['cash_on_delivery', 'stripe', 'snippe'] as const).find((method) => method === relatedOrder?.payment_method) ?? 'pesapal',
         area: text(order.area, 'Delivery location'),
         mode: text(relatedOrder?.mode, 'retail') as 'retail' | 'wholesale',
+        orderId: text(order.order_id) || undefined,
         items: items.map((item) => ({
+          id: typeof item.id === 'string' ? item.id : undefined,
           productId: text(item.product_id),
           qty: number(item.qty),
           unitPrice: number(item.unit_price),

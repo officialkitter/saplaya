@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Icon, type IconName } from './Icon';
 import { View as MotiView } from 'moti/build/components/view';
 import { useOccasion, type OccasionTheme } from '../lib/occasions';
 import { colors } from '../theme';
 
-const LOOK: Record<OccasionTheme, { bar: string; icon: keyof typeof MaterialCommunityIcons.glyphMap }> = {
+const LOOK: Record<OccasionTheme, { bar: string; icon: IconName }> = {
   christmas: { bar: '#1B5E20', icon: 'pine-tree' },
   new_year: { bar: '#13201A', icon: 'party-popper' },
   national: { bar: '#1B5E20', icon: 'star' },
@@ -28,13 +28,13 @@ export default function HolidayGreeting() {
       accessibilityRole="text"
       accessibilityLabel={`${occasion.title}. ${occasion.message}`}
     >
-      <View style={styles.badge}><MaterialCommunityIcons name={look.icon} size={20} color={colors.yellow} /></View>
+      <View style={styles.badge}><Icon name={look.icon} size={20} color={colors.yellow} /></View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.title}>{occasion.title}</Text>
         {occasion.message ? <Text style={styles.message}>{occasion.message}</Text> : null}
       </View>
       <Pressable onPress={() => setClosed(occasion.id)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close greeting" style={styles.close}>
-        <Ionicons name="close" size={18} color="rgba(255,255,255,0.8)" />
+        <Icon name="close" size={18} color="rgba(255,255,255,0.8)" />
       </Pressable>
     </MotiView>
   );

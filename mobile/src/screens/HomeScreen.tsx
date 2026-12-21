@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Icon, type IconName } from '../components/Icon';
 import { View as MotiView } from 'moti/build/components/view';
 import { fetchProducts, fetchPromos, type ProductFilters } from '../lib/api';
 import { getStartupData } from '../lib/startup';
@@ -35,6 +35,35 @@ function categoryGroup(category = ''): 'horticulture' | 'grains' | 'essentials' 
   return 'essentials';
 }
 
+/** A drawing for each category, from the same lucide set as the website. */
+export function categoryIcon(category: string): IconName {
+  const value = category.toLocaleLowerCase();
+  if (/fruit|banana|mango|avocado/.test(value)) return 'cherry';
+  if (/citrus|orange|lemon|lime/.test(value)) return 'citrus';
+  if (/leaf|leafy|herb|spinach|green/.test(value)) return 'leaf-outline';
+  if (/veget|tuber|root|carrot|potato|onion|tomato/.test(value)) return 'carrot';
+  if (/grain|cereal|rice|maize|flour|millet|wheat/.test(value)) return 'barley';
+  if (/pulse|legume|bean|lentil|pea|nut/.test(value)) return 'bean';
+  if (/oil|sauce|condiment|honey/.test(value)) return 'droplet';
+  if (/dairy|milk|cheese|yoghurt/.test(value)) return 'milk';
+  if (/egg|poultry/.test(value)) return 'egg';
+  if (/fish|sea/.test(value)) return 'fish';
+  if (/meat|beef|goat|chicken/.test(value)) return 'drumstick';
+  if (/spice|pepper|chilli|chili/.test(value)) return 'flame';
+  if (/coffee|tea|drink|beverage/.test(value)) return 'coffee';
+  if (/flower/.test(value)) return 'flower';
+  if (/seed|seedling|plant/.test(value)) return 'sprout';
+  if (/snack|bake|bread/.test(value)) return 'cookie';
+  return 'basket-outline';
+}
+
+const SORTS: { id: NonNullable<ProductFilters['sort']>; label: string }[] = [
+  { id: 'default', label: 'Recommended' },
+  { id: 'price_asc', label: 'Lowest price' },
+  { id: 'price_desc', label: 'Highest price' },
+  { id: 'nearby', label: 'Nearest farms' },
+];
+
 export default function HomeScreen({ navigation }: any) {
   const startupData = getStartupData();
   const { mode, count } = useStore();
@@ -58,6 +87,7 @@ export default function HomeScreen({ navigation }: any) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [fresh, setFresh] = useState(false);
+  const [sort, setSort] = useState<NonNullable<ProductFilters['sort']>>('default');
   const [filters, setFilters] = useState<ProductFilters>({});
   const [categories, setCategories] = useState<string[]>([]);
   const [cabinets, setCabinets] = useState<Cabinet[]>([]);
@@ -217,10 +247,10 @@ export default function HomeScreen({ navigation }: any) {
       setLoading(true);
       setError(null);
       setExpandedSections({});
-      setFilters({ query, category, fresh });
+      setFilters({ query, category, fresh, sort });
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, category, fresh]);
+  }, [query, category, fresh, sort]);
 
   const header = (
     <View>
@@ -233,17 +263,17 @@ export default function HomeScreen({ navigation }: any) {
             transition={{ type: 'timing', duration: 900, loop: true, repeatReverse: true }}
             style={[styles.van, { backgroundColor: tierTheme.button }]}
           >
-            <MaterialCommunityIcons name="van-utility" size={24} color={tierTheme.buttonText} />
+            <Icon name="van-utility" size={24} color={tierTheme.buttonText} />
           </MotiView>
           <View style={{ flex: 1 }}>
             <Text style={styles.locSmall}>Delivering to · Tap to change</Text>
             <Text style={styles.locBig} numberOfLines={1}>
-              {place.label} <Ionicons name="chevron-down" size={14} color={tierTheme.icon} />
+              {place.label} <Icon name="chevron-down" size={14} color={tierTheme.icon} />
             </Text>
           </View>
         </Pressable>
         <Pressable style={styles.accountButton} onPress={() => navigateToRoot('Account')} accessibilityRole="button" accessibilityLabel="Open your account">
-          <Ionicons name="person-outline" size={23} color={tierTheme.icon} />
+          <Icon name="person-outline" size={23} color={tierTheme.icon} />
         </Pressable>
         <CurrencySelector />
       </View>
@@ -265,17 +295,36 @@ export default function HomeScreen({ navigation }: any) {
       <Text style={[styles.section, { color: tierTheme.accent }]}>Shop by category</Text>
       <View style={styles.searchPanel}>
         <View style={[styles.searchBar, glassElevated, { borderColor: 'rgba(255,255,255,0.92)', backgroundColor: 'rgba(255,255,255,0.82)' }]}>
-          <Ionicons name="search" size={20} color={tierTheme.icon} />
+          <Icon name="search" size={20} color={tierTheme.icon} />
           <TextInput value={query} onChangeText={setQuery} maxLength={100} placeholder="Search products" accessibilityLabel="Search products" style={styles.searchInput} returnKeyType="search" />
-          {query ? <Pressable onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search"><Ionicons name="close-circle" size={20} color={colors.muted} /></Pressable> : null}
+          {query ? <Pressable onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search"><Icon name="close-circle" size={20} color={colors.muted} /></Pressable> : null}
         </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.tiles}>
+          {['', ...categories].map((value) => {
+            const active = category === value;
+            return (
+              <Pressable key={value || 'all'} onPress={() => setCategory(value)} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={value || 'All categories'} style={styles.tile}>
+                {({ pressed }) => (
+                  <>
+                    <View style={[styles.tileIcon, glassElevated, active && { backgroundColor: tierTheme.button, borderColor: tierTheme.button }, pressed && !active && { backgroundColor: tierTheme.soft }]}>
+                      <Icon name={value ? categoryIcon(value) : 'grid-outline'} size={24} color={active ? tierTheme.buttonText : tierTheme.icon} />
+                    </View>
+                    <Text numberOfLines={1} style={[styles.tileText, active && { color: tierTheme.accent, fontWeight: '900' }]}>{value || 'All'}</Text>
+                  </>
+                )}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filterChips}>
+          <View style={styles.sortLabel}><Icon name="arrow-up-down" size={15} color={colors.muted} /></View>
           <Pressable onPress={() => setFresh((value) => !value)} accessibilityRole="button" accessibilityState={{ selected: fresh }} style={[styles.chip, fresh && { backgroundColor: tierTheme.soft, borderColor: tierTheme.accent }]}>
+            <Icon name="leaf-outline" size={14} color={fresh ? tierTheme.accent : colors.ink} />
             <Text style={[styles.chipText, fresh && { color: tierTheme.accent }]}>Harvested today</Text>
           </Pressable>
-          {['', ...categories].map((value) => (
-            <Pressable key={value || 'all'} onPress={() => setCategory(value)} accessibilityRole="button" accessibilityState={{ selected: category === value }} style={[styles.chip, category === value && { backgroundColor: tierTheme.soft, borderColor: tierTheme.button }]}>
-              <Text style={[styles.chipText, category === value && { color: tierTheme.accent }]}>{value || 'All'}</Text>
+          {SORTS.map((option) => (
+            <Pressable key={option.id} onPress={() => setSort(option.id)} accessibilityRole="button" accessibilityState={{ selected: sort === option.id }} style={[styles.chip, sort === option.id && { backgroundColor: tierTheme.soft, borderColor: tierTheme.button }]}>
+              <Text style={[styles.chipText, sort === option.id && { color: tierTheme.accent }]}>{option.label}</Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -284,13 +333,31 @@ export default function HomeScreen({ navigation }: any) {
           <View style={styles.gridOptions} accessibilityRole="radiogroup" accessibilityLabel="Product grid size">
             {([1, 2] as const).map((value) => (
               <Pressable key={value} onPress={() => setColumns(value)} accessibilityRole="radio" accessibilityState={{ checked: columns === value }} style={[styles.gridOption, columns === value && { backgroundColor: tierTheme.button }]}>
-                <Ionicons name={value === 1 ? 'square-outline' : 'grid-outline'} size={16} color={columns === value ? tierTheme.buttonText : colors.ink} />
+                <Icon name={value === 1 ? 'square-outline' : 'grid-outline'} size={16} color={columns === value ? tierTheme.buttonText : colors.ink} />
                 <Text style={[styles.gridOptionText, columns === value && { color: tierTheme.buttonText }]}>{value === 1 ? 'Large' : 'Compact'}</Text>
               </Pressable>
             ))}
           </View>
         </View>
       </View>
+      {!searching && items.length > 4 && (
+        <View style={styles.picks}>
+          <View style={styles.picksHead}>
+            <Text style={[styles.picksTitle, { color: tierTheme.accent }]}>Top picks today</Text>
+            <Text style={styles.categoryDescription}>{items.filter((item) => item.stock > 0).length} items ready</Text>
+          </View>
+          <FlatList
+            horizontal
+            data={items.filter((item) => item.stock > 0 && item.image_url).slice(0, 8)}
+            keyExtractor={(item) => `pick-${item.id}`}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 14 }}
+            renderItem={({ item, index }) => (
+              <View style={{ width: 168 }}><ProductCard product={item} index={index} onPress={() => navigation.navigate('Product', { product: item })} /></View>
+            )}
+          />
+        </View>
+      )}
       {searching && cabinets.map((cabinet) => {
         const drawers = items.filter((item) => item.variant?.family?.id === cabinet.id);
         const lead = drawers.reduce<Product | null>((best, item) => (!best || item.retail_price < best.retail_price ? item : best), null);
@@ -308,7 +375,7 @@ export default function HomeScreen({ navigation }: any) {
               <Text numberOfLines={1} style={styles.cabinetName}>{cabinet.name}</Text>
               <Text numberOfLines={1} style={styles.cabinetMeta}>{cabinet.drawer_count} {cabinet.drawer_count === 1 ? 'option' : 'options'} · from {formatPrice(cabinet.price_from)} / {cabinet.price_from_unit}</Text>
             </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.green} />
+            <Icon name="chevron-forward" size={20} color={colors.green} />
           </Pressable>
         );
       })}
@@ -351,7 +418,7 @@ export default function HomeScreen({ navigation }: any) {
             <View style={{ margin: 40 }}><LogoLoader size={56} /></View>
           ) : error ? (
             <View style={styles.empty}>
-              <Ionicons name={online ? 'leaf-outline' : 'cloud-offline-outline'} size={40} color={tierTheme.icon} />
+              <Icon name={online ? 'leaf-outline' : 'cloud-offline-outline'} size={40} color={tierTheme.icon} />
               <Text style={styles.emptyTitle}>{online ? 'The market is resting' : 'You are offline'}</Text>
               <Pressable onPress={() => void refreshProducts()} style={[styles.retry, { backgroundColor: tierTheme.button }]} accessibilityRole="button">
                 <Text style={[styles.retryText, { color: tierTheme.buttonText }]}>Try again</Text>
@@ -359,7 +426,7 @@ export default function HomeScreen({ navigation }: any) {
             </View>
           ) : (
             <View style={styles.empty}>
-              <Ionicons name="basket-outline" size={40} color={tierTheme.icon} />
+              <Icon name="basket-outline" size={40} color={tierTheme.icon} />
               <Text style={styles.emptyTitle}>{searching ? 'Nothing found' : 'Fresh stock is on its way'}</Text>
               {searching ? <Text style={styles.emptyText}>Try another word.</Text> : null}
             </View>
@@ -420,8 +487,16 @@ const styles = StyleSheet.create({
   searchPanel: { marginHorizontal: 20, marginTop: 8 },
   searchBar: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, backgroundColor: colors.white },
   searchInput: { flex: 1, paddingVertical: 10, color: colors.ink },
-  filterChips: { paddingTop: 10 },
-  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: colors.line, marginRight: 6 },
+  filterChips: { paddingTop: 10, alignItems: 'center' },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: colors.line, backgroundColor: 'rgba(255,255,255,0.7)', marginRight: 6 },
+  sortLabel: { marginRight: 6 },
+  tiles: { paddingTop: 14, gap: 12 },
+  tile: { width: 70, alignItems: 'center' },
+  tileIcon: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.92)', backgroundColor: 'rgba(255,255,255,0.82)' },
+  tileText: { marginTop: 6, fontSize: 12, fontWeight: '700', color: colors.ink, textAlign: 'center' },
+  picks: { marginTop: 18 },
+  picksHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 4 },
+  picksTitle: { fontSize: 20, fontWeight: '900' },
   chipText: { color: colors.ink, fontWeight: '600' },
   gridControls: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 },
   gridLabel: { color: colors.muted, fontSize: 13, fontWeight: '700' },

@@ -60,7 +60,7 @@ export async function translateMessage(client: Anthropic | null, model: string, 
     if (!out || response.stop_reason !== 'end_turn' || amounts.some((amount) => !out.includes(amount))) return { text, language: 'en', translated: false };
     return { text: out, language, translated: true };
   } catch (error) {
-    console.warn('e-Office message translation failed; sending English:', error instanceof Error ? error.message : error);
+    console.warn('eOffice message translation failed; sending English:', error instanceof Error ? error.message : error);
     return { text, language: 'en', translated: false };
   }
 }

@@ -2,7 +2,7 @@ import { userFacingMessage } from '../lib/user-facing-error';
 import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { Icon, type IconName } from '../components/Icon';
 import * as Haptics from '../lib/feel';
 import { Image } from 'expo-image';
 import { AnimatePresence } from 'moti/build/core';
@@ -176,7 +176,7 @@ export default function AuthenticationScreen({ navigation }: any) {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {navigation.canGoBack() && (
             <Pressable onPress={() => navigation.goBack()} style={styles.close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={8}>
-              <Ionicons name="close" size={22} color={colors.ink} />
+              <Icon name="close" size={22} color={colors.ink} />
             </Pressable>
           )}
 
@@ -215,7 +215,7 @@ export default function AuthenticationScreen({ navigation }: any) {
           </Pressable>
           {Platform.OS === 'ios' && (
             <Pressable style={[styles.apple, busy === 'apple' && styles.dim]} onPress={() => void submitSocial('apple')} disabled={!!busy} accessibilityRole="button">
-              <Ionicons name="logo-apple" size={21} color={colors.white} />
+              <Icon name="logo-apple" size={21} color={colors.white} />
               <Text style={styles.appleText}>Continue with Apple</Text>
             </Pressable>
           )}
@@ -223,7 +223,7 @@ export default function AuthenticationScreen({ navigation }: any) {
           <Pressable onPress={() => setUseEmail((value) => !value)} style={styles.emailToggle} accessibilityRole="button" accessibilityState={{ expanded: useEmail }}>
             <View style={styles.orLine} />
             <Text style={styles.orText}>{useEmail ? 'Hide email' : 'Use email instead'}</Text>
-            <Ionicons name={useEmail ? 'chevron-up' : 'chevron-down'} size={14} color={colors.muted} />
+            <Icon name={useEmail ? 'chevron-up' : 'chevron-down'} size={14} color={colors.muted} />
             <View style={styles.orLine} />
           </Pressable>
 
@@ -240,7 +240,7 @@ export default function AuthenticationScreen({ navigation }: any) {
                 )}
                 <Pressable style={[styles.primary, { backgroundColor: theme.button }, !!busy && styles.dim]} onPress={() => void submit()} disabled={!!busy} accessibilityRole="button">
                   <Text style={[styles.primaryText, { color: theme.buttonText }]}>{busy === 'email' ? 'Please wait…' : creating ? 'Create account' : 'Sign in'}</Text>
-                  {busy !== 'email' && <Ionicons name="arrow-forward" size={18} color={theme.buttonText} />}
+                  {busy !== 'email' && <Icon name="arrow-forward" size={18} color={theme.buttonText} />}
                 </Pressable>
               </MotiView>
             )}
@@ -259,7 +259,7 @@ export default function AuthenticationScreen({ navigation }: any) {
 
           <Pressable style={styles.guest} onPress={() => void guest()} disabled={!!busy} accessibilityRole="button">
             <Text style={[styles.guestText, { color: theme.accent }]}>{busy === 'guest' ? 'Opening the market…' : 'Continue as guest'}</Text>
-            <Ionicons name="arrow-forward" size={16} color={theme.accent} />
+            <Icon name="arrow-forward" size={16} color={theme.accent} />
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -267,13 +267,13 @@ export default function AuthenticationScreen({ navigation }: any) {
   );
 }
 
-function Field({ icon, ...props }: { icon: keyof typeof Ionicons.glyphMap } & React.ComponentProps<typeof TextInput>) {
+function Field({ icon, ...props }: { icon: IconName } & React.ComponentProps<typeof TextInput>) {
   const [visible, setVisible] = useState(false);
   const [focused, setFocused] = useState(false);
   const isPassword = Boolean(props.secureTextEntry);
   return (
     <View style={[styles.field, focused && styles.fieldFocused]}>
-      <Ionicons name={icon} size={19} color={focused ? colors.green : colors.muted} />
+      <Icon name={icon} size={19} color={focused ? colors.green : colors.muted} />
       <TextInput
         {...props}
         secureTextEntry={isPassword && !visible}
@@ -284,7 +284,7 @@ function Field({ icon, ...props }: { icon: keyof typeof Ionicons.glyphMap } & Re
       />
       {isPassword && (
         <Pressable onPress={() => setVisible((value) => !value)} hitSlop={10} accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'}>
-          <Ionicons name={visible ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
+          <Icon name={visible ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.muted} />
         </Pressable>
       )}
     </View>
