@@ -165,44 +165,98 @@ export const longDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDat
  * The report as plain text: it pastes cleanly into WhatsApp, email or a document.
  * `actions` are already written as sentences by the caller.
  */
+export type PeriodKind = 'day' | 'week' | 'month' | 'range';
+export type Period = { kind: PeriodKind; from: string; to: string };
+const addDays = (day: string, count: number) => new Date(Date.parse(`${day}T00:00:00Z`) + count * 86_400_000).toISOString().slice(0, 10);
+/** Monday to Sunday around a day; a calendar month; or the day itself. Never past today. */
+export function periodFor(kind: Exclude<PeriodKind, 'range'>, day: string, today: string): Period {
+  if (kind === 'day') return { kind, from: day, to: day };
+  if (kind === 'week') {
+    const weekday = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const from = addDays(day, -weekday);
+    const to = addDays(from, 6);
+    return { kind, from, to: to > today ? today : to };
+  }
+  const from = `${day.slice(0, 7)}-01`;
+  const next = new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 1)).toISOString().slice(0, 10);
+  const to = addDays(next, -1);
+  return { kind, from, to: to > today ? today : to };
+}
+const shortDay = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+export function periodTitle(period: Period) {
+  const name = { day: 'DAILY REPORT', week: 'WEEKLY REPORT', month: 'MONTHLY REPORT', range: 'REPORT' }[period.kind];
+  if (period.from === period.to) return `${name} · ${longDay(period.from)}`;
+  if (period.kind === 'month') return `${name} · ${new Date(`${period.from}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`;
+  return `${name} · ${shortDay(period.from)} to ${shortDay(period.to)} ${period.to.slice(0, 4)}`;
+}
+
+/**
+ * A report as plain text: it pastes cleanly into WhatsApp, email or a document.
+ * `actions` are already written as sentences by the caller.
+ */
 export function reportText(input: {
   day: string; name: string; title: string | null; department: string | null; mall: string | null;
-  profile: JobProfile; metrics: Partial<Record<MetricKey, number>> | null; actions: { time: string; text: string }[]; notes: WorkNote[]; offline: boolean;
+  profile: JobProfile; metrics: Partial<Record<MetricKey, number>> | null; actions: { time: string; text: string; day?: string }[]; notes: WorkNote[]; offline: boolean;
+  period?: Period; byDay?: { day: string; metrics: Partial<Record<MetricKey, number>> }[]; checklist?: { done: number; total: number } | null;
 }): string {
+  const period = input.period ?? { kind: 'day', from: input.day, to: input.day };
+  const many = period.from !== period.to;
   const lines: string[] = [];
-  lines.push(`DAILY REPORT · ${longDay(input.day)}`);
+  lines.push(periodTitle(period));
   lines.push(`${input.name}${input.title ? `, ${input.title}` : ''}`);
   const where = [input.department, input.mall].filter(Boolean).join(' · ');
   if (where) lines.push(where);
   if (input.profile.areas.length) lines.push(`Role: ${input.profile.areas.map((area) => AREAS[area].label).join(', ')}`);
   lines.push('');
 
+  const show = (key: MetricKey, value: number) => (METRIC_LABELS[key].money ? money(value) : String(value));
   if (input.metrics) {
-    lines.push('TODAY IN NUMBERS');
+    lines.push(many ? 'THE PERIOD IN NUMBERS' : 'TODAY IN NUMBERS');
     for (const key of input.profile.metrics) {
       const value = input.metrics[key];
       if (value === undefined) continue;
-      lines.push(`- ${METRIC_LABELS[key].label}: ${METRIC_LABELS[key].money ? money(value) : value}`);
+      lines.push(`- ${METRIC_LABELS[key].label}: ${show(key, value)}`);
     }
     lines.push('');
   }
+  if (many && input.byDay?.length) {
+    const keys = input.profile.metrics.slice(0, 3);
+    lines.push('DAY BY DAY');
+    for (const row of input.byDay) {
+      const parts = keys.map((key) => `${METRIC_LABELS[key].label.toLowerCase()} ${show(key, row.metrics[key] ?? 0)}`);
+      lines.push(`- ${shortDay(row.day)}: ${parts.join(', ')}`);
+    }
+    lines.push('');
+  }
+  if (input.checklist && input.checklist.total) lines.push(`Checklist: ${input.checklist.done} of ${input.checklist.total} done`, '');
 
   for (const kind of NOTE_KINDS) {
     const notes = input.notes.filter((note) => note.kind === kind.value);
     if (!notes.length) continue;
-    lines.push(kind.heading.toUpperCase());
-    for (const note of notes) lines.push(`- ${note.area ? `[${AREAS[note.area as Area]?.label ?? note.area}] ` : ''}${note.body.replace(/\s*\n\s*/g, ' ')}`);
+    lines.push(many ? kind.heading.replace(' today', '').toUpperCase() : kind.heading.toUpperCase());
+    for (const note of notes) {
+      const tag = note.area ? `[${AREAS[note.area as Area]?.label ?? note.area}] ` : '';
+      lines.push(`- ${many ? `${shortDay(note.day)}: ` : ''}${tag}${note.body.replace(/\s*\n\s*/g, ' ')}`);
+    }
     lines.push('');
   }
 
   if (input.actions.length) {
     lines.push('RECORDED IN THE eOFFICE');
-    for (const action of input.actions.slice(0, 40)) lines.push(`- ${action.time} ${action.text}`);
-    if (input.actions.length > 40) lines.push(`- and ${input.actions.length - 40} more`);
+    if (many) {
+      // Over a week or month, count what was done rather than list every step.
+      const counts = new Map<string, number>();
+      for (const action of input.actions) { const what = action.text.replace(/\b[A-Z0-9]{4,}\b/g, '').replace(/TZS [\d,]+/g, '').replace(/\s+/g, ' ').trim(); counts.set(what, (counts.get(what) ?? 0) + 1); }
+      for (const [what, count] of [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15)) lines.push(`- ${what} (${count})`);
+      lines.push(`- ${input.actions.length} actions in total`);
+    } else {
+      for (const action of input.actions.slice(0, 40)) lines.push(`- ${action.time} ${action.text}`);
+      if (input.actions.length > 40) lines.push(`- and ${input.actions.length - 40} more`);
+    }
     lines.push('');
   }
 
-  if (!input.notes.length && !input.actions.length) lines.push('No notes or office activity were recorded for this day.', '');
+  if (!input.notes.length && !input.actions.length) lines.push(many ? 'No notes or office activity were recorded in this period.' : 'No notes or office activity were recorded for this day.', '');
   if (input.offline) lines.push('(Prepared offline: office numbers may be missing or out of date.)');
   lines.push('Prepared in the Saplaya eOffice.');
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();

@@ -317,39 +317,55 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     return res.json({ removed: true });
   }));
 
-  /** Everything the daily report needs for one person and one day at one mall. */
+  /**
+   * Everything a report needs for one person at one mall over a day, week, month or any range
+   * up to 92 days (?day= for one day, or ?from=&to= inclusive). `by_day` feeds weekly and monthly tables.
+   */
   router.get('/eoffice/daybook', ...route(null, async ({ req, res, m, hubs }) => {
     const hub = hubFrom(hubs, req.query.hub_id);
-    const wanted = day.safeParse(req.query.day);
-    const date = wanted.success ? wanted.data : tanzaniaDay();
-    const from = `${date}T00:00:00+03:00`;
-    const to = new Date(Date.parse(from) + 86_400_000).toISOString();
+    const today = tanzaniaDay();
+    const single = day.safeParse(req.query.day);
+    const fromDay = single.success ? single.data : (day.safeParse(req.query.from).data ?? today);
+    const toDay = single.success ? single.data : (day.safeParse(req.query.to).data ?? fromDay);
+    if (toDay < fromDay) throw new HttpError(400, 'The end date is before the start date.');
+    const span = Math.round((Date.parse(toDay) - Date.parse(fromDay)) / 86_400_000) + 1;
+    if (span > 92) throw new HttpError(400, 'Choose up to three months at a time.');
+    const from = `${fromDay}T00:00:00+03:00`;
+    const to = new Date(Date.parse(`${toDay}T00:00:00+03:00`) + 86_400_000).toISOString();
     const [quotes, due, actions, notes, activities] = await Promise.all([
-      db.from('eoffice_quotes').select('status, source, subtotal, delivery_fee, discount').eq('hub_id', hub.id).gte('created_at', from).lt('created_at', to).limit(2000),
-      db.from('eoffice_quotes').select('status').eq('hub_id', hub.id).eq('delivery_date', date).neq('status', 'cancelled').limit(2000),
-      db.from('audit_trails').select('at, action, entity, detail').eq('actor_id', m.user_id).gte('at', from).lt('at', to).order('at').limit(300),
-      db.from('eoffice_work_notes').select(NOTE_COLUMNS).eq('user_id', m.user_id).eq('day', date).order('created_at').limit(300),
-      db.from('eoffice_activities').select('kind, amount').eq('hub_id', hub.id).gte('created_at', from).lt('created_at', to).limit(2000),
+      db.from('eoffice_quotes').select('status, source, subtotal, delivery_fee, discount, created_at').eq('hub_id', hub.id).gte('created_at', from).lt('created_at', to).limit(20000),
+      db.from('eoffice_quotes').select('status, delivery_date').eq('hub_id', hub.id).gte('delivery_date', fromDay).lte('delivery_date', toDay).neq('status', 'cancelled').limit(20000),
+      db.from('audit_trails').select('at, action, entity, detail').eq('actor_id', m.user_id).gte('at', from).lt('at', to).order('at').limit(span > 1 ? 3000 : 300),
+      db.from('eoffice_work_notes').select(NOTE_COLUMNS).eq('user_id', m.user_id).gte('day', fromDay).lte('day', toDay).order('day').order('created_at').limit(2000),
+      db.from('eoffice_activities').select('kind, amount, created_at').eq('hub_id', hub.id).gte('created_at', from).lt('created_at', to).limit(20000),
     ]);
     for (const result of [quotes, due, actions, notes]) if (result.error) throw new Error(result.error.message);
-    const rows = quotes.data ?? [];
-    const live = rows.filter((row) => row.status !== 'cancelled');
-    const value = (list: typeof rows) => list.reduce((sum, row) => sum + Number(row.subtotal) + Number(row.delivery_fee) - Number(row.discount ?? 0), 0);
-    const money = (kind: string) => (activities.data ?? []).filter((row) => row.kind === kind).reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
+    const localDay = (iso: string) => new Date(Date.parse(iso) + 3 * 3_600_000).toISOString().slice(0, 10);
+    type QuoteRow = { status: string; source: string; subtotal: number; delivery_fee: number; discount: number | null; created_at: string };
+    const measure = (rows: QuoteRow[], dueRows: { status: string }[], money: { kind: string; amount: number | null }[]) => {
+      const live = rows.filter((row) => row.status !== 'cancelled');
+      const value = (list: QuoteRow[]) => list.reduce((sum, row) => sum + Number(row.subtotal) + Number(row.delivery_fee) - Number(row.discount ?? 0), 0);
+      const sum = (kind: string) => money.filter((row) => row.kind === kind).reduce((total, row) => total + Number(row.amount ?? 0), 0);
+      return {
+        orders_new: live.length, orders_value: value(live), orders_cancelled: rows.length - live.length,
+        platform_orders: live.filter((row) => row.source === 'platform').length, store_sales: value(live.filter((row) => row.source === 'pos')),
+        due: dueRows.length, delivered: dueRows.filter((row) => row.status === 'delivered').length,
+        cash_in: sum('cash_in'), cash_out: sum('cash_out'), expenses: sum('expense'),
+      };
+    };
+    const quoteRows = (quotes.data ?? []) as QuoteRow[];
+    const dueRows = due.data ?? [];
+    const moneyRows = activities.data ?? [];
+    const days = Array.from({ length: span }, (_, index) => new Date(Date.parse(fromDay) + index * 86_400_000).toISOString().slice(0, 10));
     return res.json({
-      day: date,
+      day: fromDay, from: fromDay, to: toDay,
       person: { name: m.full_name, role: m.role_label, department: m.department ?? null, job_title: m.job_title ?? null, job_description: m.job_description ?? null },
       mall: { id: hub.id, name: hub.name },
-      metrics: {
-        orders_new: live.length,
-        orders_value: value(live),
-        orders_cancelled: rows.length - live.length,
-        platform_orders: live.filter((row) => row.source === 'platform').length,
-        store_sales: value(live.filter((row) => row.source === 'pos')),
-        due: (due.data ?? []).length,
-        delivered: (due.data ?? []).filter((row) => row.status === 'delivered').length,
-        cash_in: money('cash_in'), cash_out: money('cash_out'), expenses: money('expense'),
-      },
+      metrics: measure(quoteRows, dueRows, moneyRows),
+      by_day: span > 1 ? days.map((date) => ({
+        day: date,
+        metrics: measure(quoteRows.filter((row) => localDay(row.created_at) === date), dueRows.filter((row) => row.delivery_date === date), moneyRows.filter((row) => localDay(row.created_at) === date)),
+      })) : [],
       actions: actions.data ?? [],
       notes: notes.data ?? [],
     });

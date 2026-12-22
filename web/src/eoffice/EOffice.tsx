@@ -14,6 +14,7 @@ import { Ledger } from './Ledger';
 import { analyzeJob, orderTabs } from './job';
 import { Market } from './Market';
 import { MyWork, RoleCard } from './MyWork';
+import { useJobReminders } from './reminders';
 import { Overview } from './Overview';
 import { Pos } from './Pos';
 import { alertText, useOrderAlerts } from './alerts';
@@ -243,6 +244,7 @@ function Office({ me, stale, onReload }: { me: Me; stale: boolean; onReload: () 
   }, [order, tab]);
 
   const alerts = useOrderAlerts(mall?.id ?? null);
+  const reminder = useJobReminders(profile);
   const [bell, setBell] = useState(false);
 
   return (
@@ -307,6 +309,13 @@ function Office({ me, stale, onReload }: { me: Me; stale: boolean; onReload: () 
       <main className="relative mx-auto max-w-3xl px-4 pb-16 pt-5 lg:max-w-6xl lg:px-10 lg:pt-7">
         <div className="mb-3 sm:hidden"><OnlineBadge online={online} pending={outbox.pending} /></div>
         {stale && <div className="mb-3"><Notice tone="sun">Offline: using the office details saved on this device. <button type="button" className="underline" onClick={onReload}>Retry</button></Notice></div>}
+        {reminder.current && (
+          <div className="mb-3"><Notice tone="green">
+            <span className="font-extrabold">{reminder.current.title}. </span>{reminder.current.body}{' '}
+            <button type="button" className="font-extrabold underline" onClick={() => { reminder.dismiss(); go('work'); }}>Open My work</button>{' '}
+            <button type="button" className="underline" onClick={reminder.dismiss}>Later</button>
+          </Notice></div>
+        )}
         {idleWarning && <div className="mb-3"><Notice tone="sun">You will be signed out in about a minute because there has been no activity. Tap anywhere to stay signed in.</Notice></div>}
         {outbox.failed.length > 0 && (
           <div className="mb-3"><Notice tone="red">
