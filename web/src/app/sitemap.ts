@@ -36,6 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/help`, lastModified: publicPageLastModified, priority: 0.8 },
     { url: `${SITE_URL}/privacy`, lastModified: publicPageLastModified, priority: 0.4 },
     { url: `${SITE_URL}/promotions`, lastModified: publicPageLastModified, priority: 0.3 },
+    { url: `${SITE_URL}/account/delete`, lastModified: publicPageLastModified, priority: 0.2 },
     ...[...products.entries()].map(([id, product]) => ({
       url: `${SITE_URL}/products/${encodeURIComponent(id)}`,
       ...(product.lastModified ? { lastModified: product.lastModified } : {}),

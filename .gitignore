@@ -35,3 +35,6 @@ android/local.properties
 *.jks
 
 mobile/node_modules_broken/
+
+# Google Play upload key for EAS submit (secret)
+mobile/play-service-account.json

@@ -14,8 +14,20 @@
       },
       "oauth_client": [
         {
-          "client_id": "1029991154349-qop95nrfdla6l1f6mb5mdkf5fjpibcf0.apps.googleusercontent.com",
-          "client_type": 3
+          "client_id": "1029991154349-0jdj7lglpup51oqssf2b5vrrh720cdl7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.saplaya.app",
+            "certificate_hash": "a55b637ce43a9fd1ccd6828d3867b125dfbbd35d"
+          }
+        },
+        {
+          "client_id": "1029991154349-jamfaqakk4n0q9fkipvorhu7s30srea1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.saplaya.app",
+            "certificate_hash": "5e8f16062ea3cd2c4a0d547876baa6f38cabf625"
+          }
         }
       ],
       "api_key": [
@@ -27,15 +39,8 @@
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "1029991154349-hutebl47h66l12omsqeb4i8iqofj4l9e.apps.googleusercontent.com",
+              "client_id": "1029991154349-hjusg1ks78acqslckcfr1komobsu2nqm.apps.googleusercontent.com",
               "client_type": 3
-            },
-            {
-              "client_id": "1029991154349-348fkl13bnqajt3m0tvfh74v75fbbjfp.apps.googleusercontent.com",
-              "client_type": 2,
-              "ios_info": {
-                "bundle_id": "com.saplaya.com"
-              }
             }
           ]
         }

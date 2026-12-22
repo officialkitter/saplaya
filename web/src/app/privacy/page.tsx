@@ -58,6 +58,12 @@ export default function PrivacyPage() {
               and meet applicable legal obligations. You can request access, correction or deletion by contacting us.
               We may need to verify your identity and retain some records where required or permitted by law.
             </p>
+            <p className="mt-2">
+              You can delete your account yourself in the app (Account, then Delete account) or on
+              the <Link href="/account/delete" className="font-bold text-leaf-deep hover:underline">delete your account</Link> page.
+              Past order and payment records are kept for accounting with your name, contact details, address and exact
+              locations removed.
+            </p>
           </section>
           <section>
             <h2 className="font-display text-xl font-extrabold text-ink">Contact</h2>

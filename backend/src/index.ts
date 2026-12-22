@@ -3104,6 +3104,67 @@ app.post('/devices/push-token', requireUser, async (req: AuthedRequest, res) => 
   return res.json({ registered: true });
 });
 
+/**
+ * Account deletion (Google Play requires it in the app and on the web). Orders and payments are
+ * kept for the books but moved to one placeholder "Deleted account" user with personal details
+ * removed; the account and everything linked to it is then deleted (see close_customer_account).
+ */
+const DELETED_ACCOUNTS_EMAIL = 'deleted-accounts@saplaya.invalid';
+const deleteAccountSchema = z.object({ confirm: z.literal('DELETE'), source: z.enum(['app', 'web']).default('app') });
+const ACCOUNT_DELETE_REFUSALS: Record<string, { status: number; error: string }> = {
+  open_orders: { status: 409, error: 'You have an order on its way. Delete your account after it is delivered or cancelled.' },
+  staff_account: { status: 409, error: 'This is a Saplaya team account. Ask an administrator to close it.' },
+  not_found: { status: 404, error: 'This account no longer exists.' },
+  not_a_customer: { status: 403, error: 'This account cannot be deleted here.' },
+};
+
+async function deletedAccountsUserId(): Promise<string> {
+  const { data, error } = await db.from('platform_settings').select('deleted_account_user_id').eq('id', 'primary').maybeSingle();
+  if (error) throw new Error(error.message);
+  if (data?.deleted_account_user_id) return data.deleted_account_user_id as string;
+  // First deletion: create the placeholder owner of kept orders. It is banned and has no password.
+  const created = await db.auth.admin.createUser({
+    email: DELETED_ACCOUNTS_EMAIL, email_confirm: true, ban_duration: '876000h',
+    app_metadata: { system: 'deleted-accounts' }, user_metadata: { full_name: 'Deleted account' },
+  });
+  let id = created.data.user?.id;
+  if (!id) {
+    // Another request may have created it a moment ago.
+    const { data: list } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    id = list?.users.find((user) => user.email === DELETED_ACCOUNTS_EMAIL)?.id;
+  }
+  if (!id) throw new Error(created.error?.message ?? 'Could not create the deleted-accounts placeholder.');
+  const { error: saveError } = await db.from('platform_settings').update({ deleted_account_user_id: id }).eq('id', 'primary');
+  if (saveError) throw new Error(saveError.message);
+  return id;
+}
+
+app.delete('/me', requireUser, async (req: AuthedRequest, res) => {
+  if (req.isAnonymous) return res.status(403).json({ error: 'Guest sessions have no account to delete.' });
+  const parsed = deleteAccountSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return res.status(400).json({ error: 'Type DELETE to confirm.' });
+  try {
+    await deletedAccountsUserId();
+    const { data: identities } = await db.from('firebase_auth_identities').select('firebase_uid').eq('auth_user_id', req.userId!);
+    const { data, error } = await db.rpc('close_customer_account', { p_user: req.userId, p_source: parsed.data.source });
+    if (error) {
+      const refusal = Object.entries(ACCOUNT_DELETE_REFUSALS).find(([code]) => error.message.includes(code));
+      if (refusal) return res.status(refusal[1].status).json({ error: refusal[1].error, code: refusal[0] });
+      throw new Error(error.message);
+    }
+    // Phone sign-in lives in Firebase too; remove it so the number can start fresh.
+    for (const uid of (identities ?? []).map((row) => row.firebase_uid).filter(Boolean) as string[]) {
+      try { await getFirebaseAdminAuth().deleteUser(uid); } catch (firebaseError) {
+        console.warn('Firebase user was not removed:', firebaseError instanceof Error ? firebaseError.message : 'unknown');
+      }
+    }
+    return res.json({ deleted: true, orders_kept: (data as { orders_kept?: number } | null)?.orders_kept ?? 0 });
+  } catch (deleteError) {
+    console.error('Account deletion failed:', deleteError instanceof Error ? deleteError.message : 'unknown');
+    return res.status(500).json({ error: 'Could not delete the account. Please try again or contact support.' });
+  }
+});
+
 async function notifyCustomerOrderStatus(orderId: string, status: string) {
   const { data: order, error: orderError } = await db.from('orders')
     .select('customer_id')

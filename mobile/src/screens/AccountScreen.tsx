@@ -149,6 +149,11 @@ export default function AccountScreen({ navigation }: any) {
             {isSignedIn ? 'Sign out' : 'Sign in or create an account'}
           </Text>
         </Pressable>
+        {isSignedIn ? (
+          <Pressable onPress={() => navigation.navigate('AccountDetail', { section: 'delete' })} accessibilityRole='button' style={styles.deleteLink}>
+            <Text style={styles.deleteText}>Delete account</Text>
+          </Pressable>
+        ) : null}
         <Text style={styles.version}>Saplaya · You order, We deliver</Text>
       </ScrollView>
     </SafeAreaView>
@@ -177,5 +182,7 @@ const styles = StyleSheet.create({
   authText: { color: colors.white, fontSize: 15, fontWeight: '800' },
   rate: { ...glass, marginTop: 14, padding: 16, borderRadius: radius.lg, flexDirection: 'row', alignItems: 'center', gap: 12 },
   stars: { flexDirection: 'row', gap: 1 },
+  deleteLink: { marginTop: 14, alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 12 },
+  deleteText: { color: '#C62828', fontSize: 13, fontWeight: '700', textDecorationLine: 'underline' },
   version: { marginTop: 18, textAlign: 'center', color: colors.muted, fontSize: 12 },
 });

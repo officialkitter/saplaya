@@ -1,4 +1,4 @@
-import { Alert, Platform } from 'react-native';
+import { Alert, PermissionsAndroid, Platform } from 'react-native';
 import {
   AuthorizationStatus,
   getMessaging,
@@ -11,6 +11,11 @@ import { registerPushToken } from './api';
 
 export async function registerPushNotifications(): Promise<() => void> {
   const currentMessaging = getMessaging();
+  // Android 13+ blocks notifications until the person allows them; Firebase does not ask on Android.
+  if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+    const granted = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+    if (granted !== PermissionsAndroid.RESULTS.GRANTED) return () => undefined;
+  }
   const authorization = await requestPermission(currentMessaging);
   const isAuthorized = authorization === AuthorizationStatus.AUTHORIZED
     || authorization === AuthorizationStatus.PROVISIONAL;

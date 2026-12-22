@@ -44,7 +44,7 @@ export async function fetchPromos(): Promise<Promo[]> {
 }
 
 type AuthenticatedOptions = {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'DELETE';
   body?: unknown;
 };
 
@@ -70,7 +70,7 @@ async function authenticatedRequest<T>(path: string, options: AuthenticatedOptio
     const body = result as { error?: unknown; code?: unknown } | null;
     const code = typeof body?.code === 'string' ? body.code : undefined;
     // Promo and location answers are written for shoppers, so they are shown as they come.
-    const message = (code === 'promo' || code === 'location_required') && typeof body?.error === 'string' && body.error.length <= 200
+    const message = (code === 'promo' || code === 'location_required' || code === 'open_orders' || code === 'staff_account') && typeof body?.error === 'string' && body.error.length <= 200
       ? body.error
       : safeHttpErrorMessage(response.status);
     throw new ApiRequestError(message, response.status, code);
@@ -236,6 +236,11 @@ export async function deletePaymentMethod(id: string) {
   if (response.status === 204) return;
   const result = await response.json() as { error?: string };
   throw new ApiRequestError(safeHttpErrorMessage(response.status), response.status);
+}
+
+/** Permanently deletes the signed-in account (orders stay for the books without personal details). */
+export async function deleteMyAccount() {
+  return authenticatedRequest<{ deleted: boolean; orders_kept: number }>('/me', { method: 'DELETE', body: { confirm: 'DELETE', source: 'app' } });
 }
 
 export async function registerPushToken(token: string, platform: 'android' | 'ios') {

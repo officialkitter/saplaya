@@ -10,7 +10,7 @@ import { View as MotiView } from 'moti/build/components/view';
 import ScreenHeader from '../components/ScreenHeader';
 import BrandMark from '../components/BrandMark';
 import {
-  deletePaymentMethod, fetchLocationCountries, fetchLocationDistricts, fetchLocationRegions,
+  deleteMyAccount, deletePaymentMethod, fetchLocationCountries, fetchLocationDistricts, fetchLocationRegions,
   fetchPaymentMethods, LocationOption, SavedPaymentMethod, savePaymentMethod, submitSupplierApplication,
 } from '../lib/api';
 import { Place, useDeliveryActions, useDeliveryPlace } from '../lib/location';
@@ -51,6 +51,7 @@ export default function AccountDetailScreen({ route, navigation }: any) {
         {section === 'legal' && <Legal />}
         {section === 'about' && <About />}
         {section === 'signout' && <SignOut navigation={navigation} />}
+        {section === 'delete' && <DeleteAccount navigation={navigation} />}
       </MotiView>
     </SafeAreaView>
   );
@@ -735,6 +736,51 @@ function SignOut({ navigation }: { navigation: any }) {
       <Text style={styles.cardTitle}>{busy ? 'Signing out…' : 'Ready to sign out?'}</Text>
       <Text style={styles.intro}>Your orders will remain linked to your account.</Text>
       <ActionButton title="Sign out" onPress={confirm} disabled={busy} />
+    </View>
+  );
+}
+
+function DeleteAccount({ navigation }: { navigation: any }) {
+  const { signOut, isSignedIn } = useAccount();
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready = typed.trim().toUpperCase() === 'DELETE';
+  const run = () => Alert.alert('Delete your account for good?', 'This cannot be undone.', [
+    { text: 'Keep my account', style: 'cancel' },
+    {
+      text: 'Delete',
+      style: 'destructive',
+      onPress: async () => {
+        setBusy(true);
+        try {
+          await deleteMyAccount();
+          await signOut().catch(() => undefined);
+          Alert.alert('Account deleted', 'Your Saplaya account and personal details have been removed.');
+          navigation.popToTop();
+        } catch (error) {
+          Alert.alert('Could not delete the account', userFacingMessage(error, 'Please try again.'));
+        } finally {
+          setBusy(false);
+        }
+      },
+    },
+  ]);
+  if (!isSignedIn) {
+    return (
+      <View style={styles.centerContent}>
+        <Icon name="person-outline" size={56} color={colors.muted} />
+        <Text style={styles.cardTitle}>Sign in first</Text>
+        <Text style={styles.intro}>Sign in to the account you want to delete. Guest checkouts have no account to delete.</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 14 }}>
+      <Text style={styles.intro}>Deleting your account removes your profile, saved addresses, saved payment methods, shopping lists, assistant history and notification settings.</Text>
+      <Text style={styles.intro}>Past orders stay in our records for accounting, but your name, phone, email, address and exact location are removed from them.</Text>
+      <Text style={styles.intro}>If an order is still on its way, wait until it is delivered or cancelled.</Text>
+      <Field label='Type DELETE to confirm' value={typed} onChangeText={setTyped} autoCapitalize='characters' autoCorrect={false} />
+      <ActionButton title={busy ? 'Deleting…' : 'Delete my account'} onPress={run} disabled={!ready || busy} />
     </View>
   );
 }
