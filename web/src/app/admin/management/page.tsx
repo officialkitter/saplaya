@@ -35,6 +35,7 @@ type ManagedMember = {
   phone: string | null;
   age: number | null;
   job_title: string | null;
+  job_description?: string | null;
   bio: string | null;
   avatar_url: string | null;
   operation_scope_mode: 'global' | 'restricted';
@@ -103,6 +104,7 @@ function Management() {
     phone: '',
     age: '',
     job_title: '',
+    job_description: '',
     bio: '',
     operation_scope_mode: 'restricted' as 'global' | 'restricted',
   });
@@ -195,6 +197,7 @@ function Management() {
       phone: selectedMember.phone ?? '',
       age: selectedMember.age?.toString() ?? '',
       job_title: selectedMember.job_title ?? '',
+      job_description: selectedMember.job_description ?? '',
       bio: selectedMember.bio ?? '',
       operation_scope_mode: selectedMember.operation_scope_mode,
     });
@@ -247,6 +250,7 @@ function Management() {
           age,
           phone: draftProfile.phone.trim() || null,
           job_title: draftProfile.job_title.trim() || null,
+          job_description: draftProfile.job_description.trim() || null,
           bio: draftProfile.bio.trim() || null,
           operation_scopes: draftProfile.operation_scope_mode === 'restricted' ? draftScopes : [],
         }),
@@ -401,6 +405,7 @@ function Management() {
                         </Select>
                       </Field>
                     </div>
+                    <Field label="Job description (shapes their eOffice and daily report)"><textarea value={draftProfile.job_description} onChange={(event) => setDraftProfile((current) => ({ ...current, job_description: event.target.value }))} rows={5} maxLength={4000} placeholder={"One duty per line, for example:\nTake customer orders by phone and WhatsApp\nPrepare quotations\nFollow up unpaid orders"} className="w-full rounded-xl border border-line bg-white px-3 py-2 text-ink outline-none focus:border-leaf" /></Field>
                     <Field label="Profile summary"><textarea value={draftProfile.bio} onChange={(event) => setDraftProfile((current) => ({ ...current, bio: event.target.value }))} rows={2} maxLength={1000} className="w-full rounded-xl border border-line bg-white px-3 py-2 text-ink outline-none focus:border-leaf" /></Field>
                     {draftProfile.operation_scope_mode === 'restricted' && (
                       <div className="space-y-3 rounded-2xl bg-milk p-3 sm:p-4">

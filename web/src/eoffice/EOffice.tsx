@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Bell, BookOpen, Building2, CalendarRange, Globe2, ChevronsUpDown, ClipboardList, Eye, EyeOff, Inbox, LayoutDashboard, LogOut, MoreHorizontal, PackageCheck, Settings as SettingsIcon, ShoppingBasket, Store } from 'lucide-react';
+import { Bell, BookOpen, Building2, CalendarRange, Globe2, ChevronsUpDown, ClipboardList, Eye, EyeOff, Inbox, LayoutDashboard, LogOut, MoreHorizontal, NotebookPen, PackageCheck, Settings as SettingsIcon, ShoppingBasket, Store } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { LogoMark } from '@/components/ui/Logo';
 import { cn } from '@/lib/format';
@@ -11,7 +11,9 @@ import { Dispatch } from './Dispatch';
 import s from './eoffice.module.css';
 import { Intake } from './Intake';
 import { Ledger } from './Ledger';
+import { analyzeJob, orderTabs } from './job';
 import { Market } from './Market';
+import { MyWork, RoleCard } from './MyWork';
 import { Overview } from './Overview';
 import { Pos } from './Pos';
 import { alertText, useOrderAlerts } from './alerts';
@@ -20,7 +22,7 @@ import { Settings } from './Settings';
 import { Quotes } from './Quotes';
 import { Btn, Field, inputClass, Notice, Sheet, ease } from './ui';
 
-type Tab = 'overview' | 'week' | 'store' | 'intake' | 'quotes' | 'market' | 'dispatch' | 'ledger' | 'settings';
+type Tab = 'overview' | 'week' | 'store' | 'intake' | 'quotes' | 'market' | 'dispatch' | 'ledger' | 'work' | 'settings';
 const TABS: { id: Tab; label: string; icon: typeof Inbox; perms: Perm[] }[] = [
   { id: 'overview', label: 'Today', icon: LayoutDashboard, perms: [] },
   { id: 'week', label: 'Week', icon: CalendarRange, perms: [] },
@@ -30,6 +32,7 @@ const TABS: { id: Tab; label: string; icon: typeof Inbox; perms: Perm[] }[] = [
   { id: 'market', label: 'Market', icon: ShoppingBasket, perms: ['eoffice.procure'] },
   { id: 'dispatch', label: 'Dispatch', icon: PackageCheck, perms: ['eoffice.dispatch', 'eoffice.procure'] },
   { id: 'ledger', label: 'Ledger', icon: BookOpen, perms: ['eoffice.ledger'] },
+  { id: 'work', label: 'My work', icon: NotebookPen, perms: [] },
   { id: 'settings', label: 'Settings', icon: SettingsIcon, perms: [] },
 ];
 const MALL_KEY = 'saplaya.eoffice.mall';
@@ -180,7 +183,9 @@ function Office({ me, stale, onReload }: { me: Me; stale: boolean; onReload: () 
   const online = useOnline();
   const outbox = useOutbox();
   const malls = useMemo(() => me.malls ?? me.hubs, [me.malls, me.hubs]);
-  const tabs = useMemo(() => TABS.filter((tab) => !tab.perms.length || tab.perms.some((perm) => me.perms.includes(perm))), [me.perms]);
+  // The office is arranged around the person's job: their own sections come first.
+  const profile = useMemo(() => analyzeJob({ title: me.job_title, description: me.job_description, department: me.department, role: me.role, perms: me.perms }), [me.job_title, me.job_description, me.department, me.role, me.perms]);
+  const tabs = useMemo(() => orderTabs(TABS.filter((tab) => !tab.perms.length || tab.perms.some((perm) => me.perms.includes(perm))), profile), [me.perms, profile]);
   const [tab, setTab] = useState<Tab>('overview');
   const [direction, setDirection] = useState(1);
   const [dispatchBatch, setDispatchBatch] = useState<string | null>(null);
@@ -323,7 +328,13 @@ function Office({ me, stale, onReload }: { me: Me; stale: boolean; onReload: () 
             animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
             transition={{ duration: 0.35, ease }}
           >
-            {tab === 'overview' && <Overview me={me} hub={mall} go={go} />}
+            {tab === 'overview' && (
+              <div className="space-y-5">
+                <button type="button" onClick={() => go('work')} className="block w-full text-left" aria-label="Open My work"><RoleCard me={me} profile={profile} compact /></button>
+                <Overview me={me} hub={mall} go={go} />
+              </div>
+            )}
+            {tab === 'work' && <MyWork me={me} hub={mall} profile={profile} />}
             {tab === 'week' && <Week me={me} hub={mall} />}
             {tab === 'store' && <Pos me={me} hub={mall} />}
             {tab === 'intake' && <Intake me={me} hub={mall} />}

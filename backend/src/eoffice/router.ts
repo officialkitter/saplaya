@@ -24,7 +24,7 @@ export type EofficeMember = {
   id: string; user_id: string; full_name: string; role_label: string; permissions: string[];
   operation_scope_mode: 'global' | 'restricted';
   operation_scopes: { country_code?: string | null; region_code?: string | null; region_name?: string | null; district_code?: string | null; district_name?: string | null }[];
-  email?: string; department?: string; job_title?: string | null;
+  email?: string; department?: string; job_title?: string | null; job_description?: string | null;
 };
 type Handler = (req: Request, res: Response, next: NextFunction) => unknown;
 type Hub = {
@@ -254,7 +254,7 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
     const { data: settings } = await db.from('eoffice_member_settings').select('primary_mall_id, idle_minutes').eq('user_id', m.user_id).maybeSingle();
     const saved = malls.find((mall) => mall.id === settings?.primary_mall_id);
     return res.json({
-      name: m.full_name, role: m.role_label, email: m.email ?? null, department: m.department ?? null, job_title: m.job_title ?? null,
+      name: m.full_name, role: m.role_label, email: m.email ?? null, department: m.department ?? null, job_title: m.job_title ?? null, job_description: m.job_description ?? null,
       perms: EOFFICE_PERMS.filter((perm) => has(m, perm)),
       // `hubs` kept for phones that cached the older shape.
       malls, hubs: malls,
@@ -268,6 +268,90 @@ export function createEofficeRouter({ db, requireTeam, services, member, notifyO
       },
       today: tanzaniaDay(),
       intake_ready: services.intakeReady,
+    });
+  }));
+
+  // ---------- Work notes and the daily report ----------
+  const noteInput = z.object({
+    hub_id: uuid.nullable().default(null),
+    day: day.optional(),
+    kind: z.enum(['done', 'progress', 'issue', 'plan', 'note']),
+    area: z.string().trim().max(40).nullable().default(null),
+    body: z.string().trim().min(2, 'Write a little more.').max(2000),
+    offline_id: z.string().trim().min(6).max(80).optional(),
+  });
+  const NOTE_COLUMNS = 'id, user_id, author_name, hub_id, day, kind, area, body, offline_id, created_at';
+
+  router.get('/eoffice/notes', ...route(null, async ({ req, res, m, hubs }) => {
+    const wanted = day.safeParse(req.query.day);
+    const date = wanted.success ? wanted.data : tanzaniaDay();
+    const team = req.query.scope === 'team';
+    if (team && !has(m, 'eoffice.manage')) throw new HttpError(403, 'Only managers can read the team notes.');
+    let query = db.from('eoffice_work_notes').select(NOTE_COLUMNS).eq('day', date).order('created_at').limit(500);
+    if (team) query = query.eq('hub_id', hubFrom(hubs, req.query.hub_id).id);
+    else query = query.eq('user_id', m.user_id);
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return res.json({ day: date, notes: data ?? [] });
+  }));
+
+  router.post('/eoffice/notes', ...route(null, async ({ req, res, m, hubs }) => {
+    const input = noteInput.parse(req.body);
+    if (input.hub_id) hubFrom(hubs, input.hub_id);
+    const date = input.day ?? tanzaniaDay();
+    if (date > tanzaniaDay()) throw new HttpError(400, 'Notes cannot be written for a future day.');
+    const { data, error } = await db.from('eoffice_work_notes').insert({
+      user_id: m.user_id, author_name: m.full_name || 'Team member', hub_id: input.hub_id, day: date,
+      kind: input.kind, area: input.area, body: input.body, offline_id: input.offline_id ?? null,
+    }).select(NOTE_COLUMNS).single();
+    if (error?.code === '23505') return res.json({ note: null, repeated: true });
+    if (error || !data) throw new Error(error?.message ?? 'Not saved.');
+    return res.status(201).json({ note: data });
+  }));
+
+  router.delete('/eoffice/notes/:id', ...route(null, async ({ req, res, m }) => {
+    const id = uuid.parse(req.params.id);
+    const { data, error } = await db.from('eoffice_work_notes').delete().eq('id', id).eq('user_id', m.user_id).select('id');
+    if (error) throw new Error(error.message);
+    if (!data?.length) throw new HttpError(404, 'That note was not found among yours.');
+    return res.json({ removed: true });
+  }));
+
+  /** Everything the daily report needs for one person and one day at one mall. */
+  router.get('/eoffice/daybook', ...route(null, async ({ req, res, m, hubs }) => {
+    const hub = hubFrom(hubs, req.query.hub_id);
+    const wanted = day.safeParse(req.query.day);
+    const date = wanted.success ? wanted.data : tanzaniaDay();
+    const from = `${date}T00:00:00+03:00`;
+    const to = new Date(Date.parse(from) + 86_400_000).toISOString();
+    const [quotes, due, actions, notes, activities] = await Promise.all([
+      db.from('eoffice_quotes').select('status, source, subtotal, delivery_fee, discount').eq('hub_id', hub.id).gte('created_at', from).lt('created_at', to).limit(2000),
+      db.from('eoffice_quotes').select('status').eq('hub_id', hub.id).eq('delivery_date', date).neq('status', 'cancelled').limit(2000),
+      db.from('audit_trails').select('at, action, entity, detail').eq('actor_id', m.user_id).gte('at', from).lt('at', to).order('at').limit(300),
+      db.from('eoffice_work_notes').select(NOTE_COLUMNS).eq('user_id', m.user_id).eq('day', date).order('created_at').limit(300),
+      db.from('eoffice_activities').select('kind, amount').eq('hub_id', hub.id).gte('created_at', from).lt('created_at', to).limit(2000),
+    ]);
+    for (const result of [quotes, due, actions, notes]) if (result.error) throw new Error(result.error.message);
+    const rows = quotes.data ?? [];
+    const live = rows.filter((row) => row.status !== 'cancelled');
+    const value = (list: typeof rows) => list.reduce((sum, row) => sum + Number(row.subtotal) + Number(row.delivery_fee) - Number(row.discount ?? 0), 0);
+    const money = (kind: string) => (activities.data ?? []).filter((row) => row.kind === kind).reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
+    return res.json({
+      day: date,
+      person: { name: m.full_name, role: m.role_label, department: m.department ?? null, job_title: m.job_title ?? null, job_description: m.job_description ?? null },
+      mall: { id: hub.id, name: hub.name },
+      metrics: {
+        orders_new: live.length,
+        orders_value: value(live),
+        orders_cancelled: rows.length - live.length,
+        platform_orders: live.filter((row) => row.source === 'platform').length,
+        store_sales: value(live.filter((row) => row.source === 'pos')),
+        due: (due.data ?? []).length,
+        delivered: (due.data ?? []).filter((row) => row.status === 'delivered').length,
+        cash_in: money('cash_in'), cash_out: money('cash_out'), expenses: money('expense'),
+      },
+      actions: actions.data ?? [],
+      notes: notes.data ?? [],
     });
   }));
 

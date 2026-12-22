@@ -410,7 +410,7 @@ type Member = {
   full_name: string; email: string; role: Role; status: string;
   role_label: string; department_id: string; department: string; department_theme: string;
   role_scope: 'platform' | 'farm'; permissions: Perm[];
-  phone: string | null; age: number | null; job_title: string | null; bio: string | null;
+  phone: string | null; age: number | null; job_title: string | null; job_description: string | null; bio: string | null;
   avatar_url: string | null; operation_scope_mode: 'global' | 'restricted';
   operation_scopes: OperationScope[];
 };
@@ -684,7 +684,7 @@ function requirePerm(perm?: Perm) {
           .eq('role_key', data.role)
           .maybeSingle(),
         db.from('team_member_profiles')
-          .select('phone, age, job_title, bio, avatar_url, operation_scope_mode')
+          .select('phone, age, job_title, job_description, bio, avatar_url, operation_scope_mode')
           .eq('team_member_id', data.id)
           .maybeSingle(),
         db.from('team_member_operation_scopes')
@@ -732,6 +732,7 @@ function requirePerm(perm?: Perm) {
         phone: profile?.phone ?? null,
         age: profile?.age ?? null,
         job_title: profile?.job_title ?? null,
+        job_description: profile?.job_description ?? null,
         bio: profile?.bio ?? null,
         avatar_url: profile?.avatar_url ?? null,
         operation_scope_mode: profile?.operation_scope_mode === 'restricted' ? 'restricted' : 'global',
@@ -5981,7 +5982,7 @@ app.get('/admin/management/members', requirePerm('management.manage'), async (re
   const [{ data: members, error: memberError }, { data: roles, error: roleError }, { data: profiles, error: profileError }, { data: scopes, error: scopeError }] = await Promise.all([
     db.from('team_members').select('id, supplier_id, full_name, email, role, status').is('supplier_id', null).order('full_name'),
     db.from('team_roles').select('role_key, name, scope, permissions'),
-    db.from('team_member_profiles').select('team_member_id, phone, age, job_title, bio, avatar_url, operation_scope_mode'),
+    db.from('team_member_profiles').select('team_member_id, phone, age, job_title, job_description, bio, avatar_url, operation_scope_mode'),
     db.from('team_member_operation_scopes').select('id, team_member_id, country_code, country_name, region_code, region_name, district_code, district_name'),
   ]);
   if (memberError || roleError || profileError || scopeError) {
@@ -6009,6 +6010,7 @@ app.get('/admin/management/members', requirePerm('management.manage'), async (re
       phone: profile?.phone ?? null,
       age: profile?.age ?? null,
       job_title: profile?.job_title ?? null,
+      job_description: profile?.job_description ?? null,
       bio: profile?.bio ?? null,
       avatar_url: profile?.avatar_url
         ? db.storage.from('team-avatars').getPublicUrl(profile.avatar_url).data.publicUrl
@@ -6025,6 +6027,7 @@ app.put('/admin/management/members/:id', requirePerm('management.manage'), async
     phone: z.string().trim().max(40).nullable(),
     age: z.number().int().min(16).max(120).nullable(),
     job_title: z.string().trim().max(100).nullable(),
+    job_description: z.string().trim().max(4000).nullable().optional(),
     bio: z.string().trim().max(1000).nullable(),
     operation_scope_mode: z.enum(['global', 'restricted']),
     operation_scopes: z.array(operationScopeSchema).max(100),
@@ -6088,6 +6091,15 @@ app.put('/admin/management/members/:id', requirePerm('management.manage'), async
   if (error) {
     console.error('Could not save team management profile:', error.message);
     return res.status(400).json({ error: 'Could not save this team profile and its operation areas.' });
+  }
+  if (parsed.data.job_description !== undefined) {
+    // Kept outside the profile function so that function stays unchanged; the row exists after it.
+    const { error: describeError } = await db.from('team_member_profiles')
+      .update({ job_description: parsed.data.job_description || null }).eq('team_member_id', memberId.data);
+    if (describeError) {
+      console.error('Could not save the job description:', describeError.message);
+      return res.status(400).json({ error: 'The profile was saved, but the job description was not. Try again.' });
+    }
   }
   return res.json({ ok: true });
 });

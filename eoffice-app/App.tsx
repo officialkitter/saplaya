@@ -3,7 +3,7 @@ import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Image, Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
@@ -91,7 +91,12 @@ function Office() {
 
   const onMessage = useCallback((event: WebViewMessageEvent) => {
     try {
-      const message = JSON.parse(event.nativeEvent.data) as { type?: string; title?: unknown; body?: unknown; tab?: unknown };
+      const message = JSON.parse(event.nativeEvent.data) as { type?: string; title?: unknown; body?: unknown; tab?: unknown; text?: unknown };
+      // Daily reports and other text: the phone's own share sheet (WhatsApp groups, email, Drive...).
+      if (message.type === 'share' && typeof message.text === 'string' && message.text.trim()) {
+        Share.share({ message: message.text.slice(0, 20000), title: typeof message.title === 'string' ? message.title.slice(0, 120) : 'Saplaya' }).catch(() => {});
+        return;
+      }
       if (message.type === 'notify' && typeof message.title === 'string' && typeof message.body === 'string') {
         notify(message.title, message.body, typeof message.tab === 'string' ? message.tab : 'quotes').catch(() => {});
       }
@@ -140,7 +145,7 @@ function Office() {
           source={{ uri: startUrl }}
           onMessage={onMessage}
           style={styles.web}
-          applicationNameForUserAgent="SaplayaEOfficeApp/1.2"
+          applicationNameForUserAgent="SaplayaEOfficeApp/1.3"
           originWhitelist={['https://*', 'about:*', 'blob:*', 'data:*', 'tel:*', 'sms:*', 'mailto:*', 'whatsapp:*', 'intent:*']}
           onShouldStartLoadWithRequest={onRequest}
           onNavigationStateChange={(state: WebViewNavigation) => setCanGoBack(state.canGoBack)}

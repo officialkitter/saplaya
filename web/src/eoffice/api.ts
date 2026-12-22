@@ -19,7 +19,7 @@ export type Hub = {
 };
 export type Mall = Hub;
 export type Me = {
-  name: string; role: string; email?: string | null; department?: string | null; job_title?: string | null;
+  name: string; role: string; email?: string | null; department?: string | null; job_title?: string | null; job_description?: string | null;
   perms: Perm[]; hubs: Hub[]; malls?: Mall[]; all_malls?: Mall[];
   primary_mall_id?: string | null; primary_source?: 'saved' | 'assigned'; idle_minutes?: number;
   scope?: { mode: 'global' | 'restricted'; areas: string[] };
