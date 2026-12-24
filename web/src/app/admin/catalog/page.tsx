@@ -61,7 +61,7 @@ const blankForm: Form = {
   price_approved: false,
   retail_price: '',
   wholesale_price: '',
-  wholesale_min_qty: '10',
+  wholesale_min_qty: '100',
   bulk_price: '',
   mega_bulk_price: '',
 };

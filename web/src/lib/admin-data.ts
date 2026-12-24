@@ -161,7 +161,7 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
       unit: text(product.unit, 'kg'),
       retailPrice: number(product.retail_price),
       wholesalePrice: number(product.wholesale_price),
-      wholesaleMinQty: number(product.wholesale_min_qty, 10),
+      wholesaleMinQty: number(product.wholesale_min_qty, 100),
       bulkPrice: numberOrNull(product.bulk_price),
       megaBulkPrice: numberOrNull(product.mega_bulk_price),
       stock: number(product.stock),
@@ -301,7 +301,7 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
       midFee: number(settings.mid_fee, 2000),
       farFee: number(settings.far_fee, 4000),
       commissionPct: number(settings.commission_pct, 8),
-      wholesaleMinDefault: number(settings.wholesale_min_default, 10),
+      wholesaleMinDefault: number(settings.wholesale_min_default, 100),
       tierPricePercentages: {
         wholesale: number((settings.tier_price_percentages as Row | null)?.wholesale, 70),
         bulk: number((settings.tier_price_percentages as Row | null)?.bulk, 65),

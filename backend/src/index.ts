@@ -4148,7 +4148,7 @@ app.get('/admin/products', requirePerm('products.view'), async (req: AuthedReque
 const productSchema = z.object({
   name: z.string().min(2), category: z.string().optional(), unit: z.string().default('kg'),
   retail_price: z.number().int().min(2), wholesale_price: z.number().int().positive(),
-  wholesale_min_qty: z.number().int().positive().default(10), stock: z.number().min(0).default(0),
+  wholesale_min_qty: z.number().int().positive().default(100), stock: z.number().min(0).default(0),
   low_stock_at: z.number().min(0).default(10),
   image_url: z.string().url().nullable().optional(), active: z.boolean().default(true),
 });
