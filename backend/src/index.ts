@@ -61,7 +61,7 @@ import { createPhotoRouter } from './photo-routes.js';
 import { photoFit, photoFrame, type PhotoBox, type PhotoFit, type PhotoFitChoice, type PhotoFrame } from './photos.js';
 import { createListsRouter } from './lists.js';
 import { createPlansRouter, usePlanPricing, type NotifyFn } from './plans.js';
-import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door } from './doors.js';
+import { doorRewrite, membershipsForDoor, wrongDoorMessage, type Door, type SellerChannel } from './doors.js';
 import { createNotificationsRouter, createNotifier, firebasePushSender, runProductWatch } from './notify.js';
 import { clientIp, createPublicFormsRouter, createRateLimiter } from './public-forms.js';
 import { flagPaidWithoutOrder, startPaymentSafetyNet } from './payment-safety.js';
@@ -407,6 +407,8 @@ const DRIVER_STATUSES = ['en_route', 'delivered'];
 
 type Member = {
   id: string; user_id: string; supplier_id: string | null;
+  /** Farm to door ('farm') or Market to door ('market') for seller accounts; null for Saplaya staff. */
+  supplier_channel: SellerChannel | null;
   full_name: string; email: string; role: Role; status: string;
   role_label: string; department_id: string; department: string; department_theme: string;
   role_scope: 'platform' | 'farm'; permissions: Perm[];
@@ -671,7 +673,17 @@ function requirePerm(perm?: Perm) {
         }
       }
       if (req.door && memberships?.length) {
-        memberships = membershipsForDoor(memberships, req.door);
+        const sellerIds = [...new Set(memberships.map((membership) => membership.supplier_id).filter((id): id is string => !!id))];
+        const channels = new Map<string, SellerChannel>();
+        if (sellerIds.length && req.door !== 'admin') {
+          const { data: sellers, error: sellerError } = await db.from('suppliers').select('id, channel').in('id', sellerIds);
+          if (sellerError) {
+            console.error('Could not load seller channels:', sellerError.message);
+            return res.status(503).json({ error: 'Could not load your team access.' });
+          }
+          for (const seller of sellers ?? []) channels.set(seller.id, seller.channel === 'market' ? 'market' : 'farm');
+        }
+        memberships = membershipsForDoor(memberships, req.door, (id) => channels.get(id));
         if (!memberships.length) return res.status(403).json({ error: wrongDoorMessage(req.door), code: 'wrong_door' });
       }
       if (!memberships || memberships.length === 0) return res.status(403).json({ error: 'No active team account' });
@@ -691,7 +703,7 @@ function requirePerm(perm?: Perm) {
           .select('country_code, country_name, region_code, region_name, district_code, district_name')
           .eq('team_member_id', data.id),
         data.supplier_id
-          ? db.from('suppliers').select('status').eq('id', data.supplier_id).maybeSingle()
+          ? db.from('suppliers').select('status, channel').eq('id', data.supplier_id).maybeSingle()
           : Promise.resolve({ data: null, error: null }),
       ]);
       const { data: role, error: roleError } = roleResult;
@@ -718,10 +730,11 @@ function requirePerm(perm?: Perm) {
         return res.status(503).json({ error: 'Could not validate your farm account.' });
       }
       if (data.supplier_id && supplierResult.data?.status !== 'active') {
-        return res.status(403).json({ error: 'This farm account is not active' });
+        return res.status(403).json({ error: data.supplier_id && supplierResult.data?.channel === 'market' ? 'This vendor account is not active' : 'This farm account is not active' });
       }
       let m: Member = {
         ...data,
+        supplier_channel: data.supplier_id ? (supplierResult.data?.channel === 'market' ? 'market' : 'farm') : null,
         role: role.role_key,
         role_label: role.name,
         department_id: role.department_id,
@@ -1229,7 +1242,7 @@ const searchTranslator = process.env.GOOGLE_TRANSLATE_API_KEY?.trim()
   : null;
 
 /** Every live listing shoppers can buy (approved options from active farms), nearest farm first when located. */
-async function loadStorefrontSelection(location: { lat: number; lng: number } | null) {
+async function loadStorefrontSelection(location: { lat: number; lng: number } | null, channel: SellerChannel | null = null) {
   const queryBatchSize = 500;
   const products: Array<Record<string, unknown> & {
     id: string; name: string; stock: number; supplier_id: string; catalog_product_id: string | null;
@@ -1255,7 +1268,7 @@ async function loadStorefrontSelection(location: { lat: number; lng: number } | 
 
   const supplierIds = [...new Set(products.map((product) => product.supplier_id))];
   const catalogIds = [...new Set(products.map((product) => product.catalog_product_id).filter((id): id is string => !!id))];
-  const suppliers: { id: string; latitude: number | null; longitude: number | null; status: string }[] = [];
+  const suppliers: { id: string; latitude: number | null; longitude: number | null; status: string; channel?: string; name?: string; market_name?: string | null; stall_number?: string | null }[] = [];
   const approvedCatalogIds = new Set<string>();
   const catalogById = new Map<string, CatalogVariantRow>();
   const lookupBatchSize = 100;
@@ -1264,7 +1277,7 @@ async function loadStorefrontSelection(location: { lat: number; lng: number } | 
     const catalogBatch = catalogIds.slice(offset, offset + lookupBatchSize);
     const [{ data: supplierData, error: supplierError }, { data: catalogData, error: catalogError }] = await Promise.all([
       supplierBatch.length
-        ? db.from('suppliers').select('id, latitude, longitude, status').in('id', supplierBatch)
+        ? db.from('suppliers').select('id, latitude, longitude, status, channel, name, market_name, stall_number').in('id', supplierBatch)
         : Promise.resolve({ data: [], error: null }),
       catalogBatch.length
         ? db.from('catalog_products').select(VARIANT_COLUMNS).in('id', catalogBatch)
@@ -1281,8 +1294,11 @@ async function loadStorefrontSelection(location: { lat: number; lng: number } | 
     }
   }
   const families = await activeFamilies();
-  const selectedProducts = selectStorefrontProducts(products, suppliers, approvedCatalogIds, location);
-  return { selectedProducts, catalogById, families };
+  // Farm to door shows farm listings, Market to door shows market vendors; no channel shows both.
+  const sellers = channel ? suppliers.filter((supplier) => (supplier.channel === 'market' ? 'market' : 'farm') === channel) : suppliers;
+  const selectedProducts = selectStorefrontProducts(products, sellers, approvedCatalogIds, location);
+  const sellerById = new Map(suppliers.map((supplier) => [supplier.id, supplier]));
+  return { selectedProducts, catalogById, families, sellerById };
 }
 
 app.get('/products', async (req, res) => {
@@ -1293,6 +1309,7 @@ app.get('/products', async (req, res) => {
     maxPrice: z.coerce.number().finite().nonnegative().optional(),
     fresh: z.enum(['true', 'false']).optional(),
     sort: z.enum(['default', 'price_asc', 'price_desc', 'nearby']).optional(),
+    channel: z.enum(['farm', 'market', 'all']).optional(),
   });
   const parsedFilters = filtersSchema.safeParse(req.query);
   if (!parsedFilters.success) return res.status(400).json({ error: 'Invalid product search filters.' });
@@ -1318,9 +1335,10 @@ app.get('/products', async (req, res) => {
   if (filters.sort === 'nearby' && !hasCustomerLocation) {
     return res.status(400).json({ error: 'A location is required to sort by nearby farms.' });
   }
-  const selection = await loadStorefrontSelection(hasCustomerLocation ? { lat: latitude, lng: longitude } : null);
+  const channel = filters.channel === 'farm' || filters.channel === 'market' ? filters.channel : null;
+  const selection = await loadStorefrontSelection(hasCustomerLocation ? { lat: latitude, lng: longitude } : null, channel);
   if ('error' in selection) return res.status(500).json({ error: selection.error });
-  const { selectedProducts, catalogById, families } = selection;
+  const { selectedProducts, catalogById, families, sellerById } = selection;
   const categories = [...new Set(selectedProducts.map(({ product }) => product.category)
     .filter((category): category is string => typeof category === 'string' && category.trim().length > 0))]
     .sort((a, b) => a.localeCompare(b));
@@ -1376,7 +1394,10 @@ app.get('/products', async (req, res) => {
   };
   const rates = await loadPackageRates();
   const items = results.slice(page * size, (page + 1) * size)
-    .map(({ product, distance }) => storefrontItem(product, distance, variantOf(product), rates));
+    .map(({ product, distance }) => ({
+      ...storefrontItem(product, distance, variantOf(product), rates),
+      seller: publicSeller(sellerById.get(product.supplier_id)),
+    }));
   // Sidebar facts for the Market page: counts per category and the retail price range, across
   // every listed product (not only this page), so the filters describe the whole catalog.
   // A product family is one product to shoppers, however many options it has.
@@ -1412,6 +1433,13 @@ app.get('/products', async (req, res) => {
     families: cabinets.map(({ drawers: _drawers, ...cabinet }) => cabinet),
   });
 });
+
+/** What shoppers see about who sells a listing: the channel, and for market vendors their stall. */
+function publicSeller(supplier: { channel?: string; name?: string; market_name?: string | null; stall_number?: string | null } | undefined) {
+  if (!supplier) return null;
+  if (supplier.channel !== 'market') return { channel: 'farm' as const, name: null, market: null, stall: null };
+  return { channel: 'market' as const, name: supplier.name ?? null, market: supplier.market_name ?? null, stall: supplier.stall_number ?? null };
+}
 
 /** The signed-in shopper behind an optional bearer token, or null. Never rejects the request. */
 async function optionalUserId(req: Request): Promise<string | null> {
@@ -3554,6 +3582,59 @@ app.post('/apply', async (req: Request, res: Response) => {
 });
 
 // ======================================================================
+// Public: "Sell at the market" form for Market to door vendors
+// ======================================================================
+const vendorApplySchema = z.object({
+  business_name: z.string().trim().min(2).max(120),
+  contact_name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(200),
+  phone: z.string().trim().min(5).max(40),
+  market_name: z.string().trim().min(2).max(120),
+  stall_number: z.string().trim().max(40).optional().default(''),
+  hub_id: z.string().uuid().nullable().optional().default(null),
+  country_code: z.string().regex(/^[A-Z]{2}$/),
+  country_name: z.string().trim().min(2).max(100),
+  region_code: z.string().trim().min(1).max(100),
+  region_name: z.string().trim().min(1).max(100),
+  district_code: z.string().trim().min(1).max(100).nullable().default(null),
+  district_name: z.string().trim().min(1).max(100).nullable().default(null),
+  goods: z.string().trim().min(2).max(300),
+}).refine((value) => (value.district_code === null) === (value.district_name === null), {
+  message: 'Provide both district code and name, or leave both empty.',
+});
+
+app.post('/vendors/apply', async (req: Request, res: Response) => {
+  const parsed = vendorApplySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const value = parsed.data;
+  const { data, error } = await db.from('supplier_applications').insert({
+    customer_id: null,
+    channel: 'market',
+    farm_name: value.business_name,
+    contact_name: value.contact_name,
+    email: value.email,
+    phone: value.phone,
+    market_name: value.market_name,
+    stall_number: value.stall_number || null,
+    hub_id: value.hub_id,
+    location: [value.stall_number ? `Stall ${value.stall_number}` : null, value.market_name, value.district_name, value.region_name].filter(Boolean).join(', '),
+    region: value.region_name,
+    country_code: value.country_code,
+    country_name: value.country_name,
+    region_code: value.region_code,
+    region_name: value.region_name,
+    district_code: value.district_code,
+    district_name: value.district_name,
+    products: value.goods,
+  }).select('id').single();
+  if (error) {
+    console.error('Could not save vendor application:', error.message);
+    return res.status(500).json({ error: 'Could not submit your application. Please try again.' });
+  }
+  return res.status(201).json({ ok: true, id: data.id });
+});
+
+// ======================================================================
 // Admin: who am I
 // ======================================================================
 app.get('/admin/me', requirePerm(), (req: AuthedRequest, res: Response) => {
@@ -4747,6 +4828,140 @@ app.post('/admin/restock', requirePerm('stock.adjust'), async (req: AuthedReques
 });
 
 // ======================================================================
+// Market to door: monitoring vendors, and every seller's own dashboard
+// ======================================================================
+type SellerSummaryRow = Record<string, unknown> & { id: string };
+
+async function sellerSummaries(channel: SellerChannel | null, supplierId: string | null): Promise<SellerSummaryRow[]> {
+  const { data, error } = await db.rpc('seller_activity_summary', { p_channel: channel, p_supplier: supplierId });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as SellerSummaryRow[];
+}
+
+/** Recent things a seller did or received: order updates, listing changes and best sellers. */
+async function sellerActivity(supplierId: string) {
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const [ordersResult, listingsResult, linesResult] = await Promise.all([
+    db.from('supplier_orders').select('id, order_id, status, updated_at').eq('supplier_id', supplierId)
+      .order('updated_at', { ascending: false, nullsFirst: false }).limit(15),
+    db.from('products').select('id, name, unit, retail_price, stock, active, low_stock_at, updated_at, created_at').eq('supplier_id', supplierId)
+      .order('updated_at', { ascending: false, nullsFirst: false }).limit(15),
+    db.from('order_items').select('product_id, qty, unit_price, orders!inner(created_at, status)').eq('supplier_id', supplierId)
+      .gte('orders.created_at', since).neq('orders.status', 'cancelled').limit(2000),
+  ]);
+  const failure = ordersResult.error ?? listingsResult.error ?? linesResult.error;
+  if (failure) throw new Error(failure.message);
+  const orderIds = (ordersResult.data ?? []).map((row) => row.order_id);
+  const { data: orderRows, error: orderError } = orderIds.length
+    ? await db.from('orders').select('id, created_at, subtotal, status').in('id', orderIds)
+    : { data: [], error: null };
+  if (orderError) throw new Error(orderError.message);
+  const orderById = new Map((orderRows ?? []).map((row) => [row.id, row]));
+  const totals = new Map<string, { qty: number; value: number }>();
+  for (const line of linesResult.data ?? []) {
+    const current = totals.get(line.product_id) ?? { qty: 0, value: 0 };
+    current.qty += Number(line.qty) || 0;
+    current.value += Math.round((Number(line.qty) || 0) * (Number(line.unit_price) || 0));
+    totals.set(line.product_id, current);
+  }
+  const topIds = [...totals.entries()].sort((a, b) => b[1].value - a[1].value).slice(0, 5).map(([id]) => id);
+  const { data: topRows, error: topError } = topIds.length
+    ? await db.from('products').select('id, name, unit').in('id', topIds)
+    : { data: [], error: null };
+  if (topError) throw new Error(topError.message);
+  const nameById = new Map((topRows ?? []).map((row) => [row.id, row]));
+  return {
+    orders: (ordersResult.data ?? []).map((row) => ({
+      id: row.id,
+      order_id: row.order_id,
+      reference: String(row.order_id).slice(0, 8).toUpperCase(),
+      status: row.status,
+      updated_at: row.updated_at,
+      placed_at: orderById.get(row.order_id)?.created_at ?? null,
+    })),
+    listings: (listingsResult.data ?? []).map((row) => ({
+      id: row.id, name: row.name, unit: row.unit, retail_price: row.retail_price, stock: Number(row.stock),
+      active: row.active, low: row.low_stock_at !== null && Number(row.stock) <= Number(row.low_stock_at),
+      changed_at: row.updated_at ?? row.created_at,
+    })),
+    top_products: topIds.map((id) => ({
+      id, name: nameById.get(id)?.name ?? 'Product', unit: nameById.get(id)?.unit ?? null,
+      qty: totals.get(id)!.qty, value: totals.get(id)!.value,
+    })),
+  };
+}
+
+/** Staff list of every market vendor with live figures, plus vendor applications waiting. */
+app.get('/admin/vendors', requirePerm('suppliers.view_all'), async (req: AuthedRequest, res: Response) => {
+  if (req.member!.supplier_id) return res.status(403).json({ error: 'Only Saplaya staff can monitor vendors.' });
+  try {
+    const allowed = await scopedSupplierIds(req.member!);
+    const rows = (await sellerSummaries('market', null)).filter((row) => !allowed || allowed.includes(row.id));
+    const { data: applications, error } = await db.from('supplier_applications')
+      .select('id, farm_name, contact_name, phone, email, market_name, stall_number, region_name, district_name, products, status, created_at')
+      .eq('channel', 'market').in('status', ['new', 'pending', 'reviewing']).order('created_at', { ascending: false }).limit(100);
+    if (error) throw new Error(error.message);
+    return res.json({ vendors: rows, applications: applications ?? [] });
+  } catch (error) {
+    console.error('Could not load vendors:', error instanceof Error ? error.message : error);
+    return res.status(503).json({ error: 'Could not load vendors right now.' });
+  }
+});
+
+app.get('/admin/vendors/:id/activity', requirePerm('suppliers.view_all'), async (req: AuthedRequest, res: Response) => {
+  if (req.member!.supplier_id) return res.status(403).json({ error: 'Only Saplaya staff can monitor vendors.' });
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: 'Unknown vendor.' });
+  try {
+    if (!await memberCanAccessSupplier(req.member!, id.data)) return res.status(404).json({ error: 'Vendor not found.' });
+    const [summary] = await sellerSummaries(null, id.data);
+    if (!summary) return res.status(404).json({ error: 'Vendor not found.' });
+    return res.json({ summary, ...(await sellerActivity(id.data)) });
+  } catch (error) {
+    console.error('Could not load vendor activity:', error instanceof Error ? error.message : error);
+    return res.status(503).json({ error: 'Could not load this vendor right now.' });
+  }
+});
+
+/** Staff update a vendor's stall details or suspend and reactivate them. */
+app.patch('/admin/vendors/:id', requirePerm('suppliers.manage'), async (req: AuthedRequest, res: Response) => {
+  if (req.member!.supplier_id) return res.status(403).json({ error: 'Only Saplaya staff can manage vendors.' });
+  const id = z.string().uuid().safeParse(req.params.id);
+  const body = z.object({
+    status: z.enum(['active', 'suspended']).optional(),
+    market_name: z.string().trim().min(2).max(120).optional(),
+    stall_number: z.string().trim().max(40).nullable().optional(),
+  }).strict().safeParse(req.body);
+  if (!id.success || !body.success) return res.status(400).json({ error: 'Check the vendor details and try again.' });
+  if (!Object.keys(body.data).length) return res.status(400).json({ error: 'Nothing to change.' });
+  if (!await memberCanAccessSupplier(req.member!, id.data).catch(() => false)) return res.status(404).json({ error: 'Vendor not found.' });
+  const patch: Record<string, unknown> = { ...body.data };
+  if (patch.stall_number === '') patch.stall_number = null;
+  const { data, error } = await db.from('suppliers').update(patch).eq('id', id.data).eq('channel', 'market')
+    .is('merged_into_supplier_id', null).select('id, status, market_name, stall_number').maybeSingle();
+  if (error) return res.status(500).json({ error: publicErrorMessage(error) });
+  if (!data) return res.status(404).json({ error: 'Vendor not found.' });
+  await db.from('audit_logs').insert({
+    action: 'vendor.updated', actor_id: req.userId, target_type: 'supplier', target_id: id.data, details: body.data,
+  }).then(({ error: auditError }) => { if (auditError) console.error('Could not record vendor change:', auditError.message); });
+  return res.json(data);
+});
+
+/** A seller's own dashboard: sales, orders, stock and recent activity for their farm or stall. */
+app.get('/admin/seller/summary', requirePerm('dashboard.view'), async (req: AuthedRequest, res: Response) => {
+  const supplierId = req.member!.supplier_id;
+  if (!supplierId) return res.status(400).json({ error: 'This dashboard is for farms and market vendors.' });
+  try {
+    const [summary] = await sellerSummaries(null, supplierId);
+    if (!summary) return res.status(404).json({ error: 'Seller not found.' });
+    return res.json({ summary, ...(await sellerActivity(supplierId)) });
+  } catch (error) {
+    console.error('Could not load seller summary:', error instanceof Error ? error.message : error);
+    return res.status(503).json({ error: 'Could not load your figures right now.' });
+  }
+});
+
+// ======================================================================
 // Admin: suppliers and applications (platform roles only)
 // ======================================================================
 app.get('/admin/suppliers', requirePerm('suppliers.view_all'), async (req: AuthedRequest, res: Response) => {
@@ -5052,6 +5267,10 @@ app.post('/admin/applications/:id/:decision', requirePerm('suppliers.manage'), a
     district_code: a.district_code,
     district_name: a.district_name,
     contact_name: a.contact_name, contact_email: a.email, contact_phone: a.phone,
+    channel: a.channel === 'market' ? 'market' : 'farm',
+    market_name: a.channel === 'market' ? a.market_name ?? null : null,
+    stall_number: a.channel === 'market' ? a.stall_number ?? null : null,
+    hub_id: a.channel === 'market' ? a.hub_id ?? null : null,
   }).select().single();
   if (se?.code === '23505') {
     return res.status(409).json({ error: 'A farm with this name and region already exists. Review the existing farm instead.' });

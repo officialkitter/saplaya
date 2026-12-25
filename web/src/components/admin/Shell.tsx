@@ -4,8 +4,10 @@ import { userFacingMessage } from '@/lib/user-facing-error';
 import { motion } from 'framer-motion';
 import {
   ClipboardList, LayoutDashboard, LogOut, Menu, Package, Settings as SettingsIcon, UserRound,
-  Tractor, Users, Warehouse, X, Tags, BriefcaseBusiness, HandCoins, MessagesSquare, Image as ImageIcon, Award, TicketPercent,
+  Tractor, Users, Warehouse, X, Tags, BriefcaseBusiness, HandCoins, MessagesSquare, Image as ImageIcon, TicketPercent,
+  type LucideIcon,
 } from 'lucide-react';
+import { navIcon, type NavIconComponent } from '@/components/ui/NavIcon';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -19,20 +21,24 @@ import { useBoot, useDB, useMe, useScope, useToast } from '@/lib/store';
 import { loadAdminData } from '@/lib/admin-data';
 import type { Perm } from '@/lib/types';
 
-interface NavItem { href: string; label: string; icon: typeof Package; perm: Perm; exact?: boolean }
+interface NavItem { href: string; label: string; icon: LucideIcon | NavIconComponent; perm: Perm; exact?: boolean }
 
-function navFor(farm: boolean): NavItem[] {
+const HighlightsIcon = navIcon('highlights');
+const VendorIcon = navIcon('vendor');
+
+function navFor(farm: boolean, vendor = false): NavItem[] {
   return [
     { href: '/admin', label: 'Home', icon: LayoutDashboard, perm: 'dashboard.view', exact: true },
     { href: '/admin/orders', label: 'Orders', icon: ClipboardList, perm: 'orders.view' },
     { href: '/admin/claims', label: 'Claims', icon: HandCoins, perm: 'claims.view' },
-    { href: '/admin/products', label: farm ? 'My products' : 'Products', icon: Package, perm: 'products.view' },
+    { href: '/admin/products', label: vendor ? 'My stall’s goods' : farm ? 'My products' : 'Products', icon: Package, perm: 'products.view' },
     { href: '/admin/catalog', label: 'Shared catalog', icon: Tags, perm: 'catalog.manage' },
     { href: '/admin/photos', label: 'Product photos', icon: ImageIcon, perm: 'catalog.manage' },
-    { href: '/admin/highlights', label: 'Highlights', icon: Award, perm: 'catalog.manage' },
+    { href: '/admin/highlights', label: 'Highlights', icon: HighlightsIcon, perm: 'catalog.manage' },
     { href: '/admin/feedback', label: 'Reviews and questions', icon: MessagesSquare, perm: 'catalog.manage' },
     { href: '/admin/inventory', label: 'Stock history', icon: Warehouse, perm: 'inventory.view' },
     { href: '/admin/suppliers', label: 'Farms', icon: Tractor, perm: 'suppliers.view_all' },
+    ...(farm ? [] : [{ href: '/admin/vendors', label: 'Market vendors', icon: VendorIcon, perm: 'suppliers.view_all' as Perm }]),
     { href: '/admin/team', label: 'Team and roles', icon: Users, perm: 'team.view' },
     { href: '/admin/management', label: 'Management', icon: BriefcaseBusiness, perm: 'management.view' },
     { href: '/admin/pricing', label: 'Pricing and promos', icon: TicketPercent, perm: 'settings.manage' },
@@ -69,7 +75,7 @@ function SidebarBody({ onNavigate, animatedPill = true }: { onNavigate?: () => v
 
   const info = roleInfo(me.role, me.roleLabel, me.roleScope);
   const farm = farmId ? suppliers.find((s) => s.id === farmId) : null;
-  const items = navFor(isFarmRole(me.role, me.roleScope)).filter((i) => can(me.role, i.perm, me.permissions));
+  const items = navFor(isFarmRole(me.role, me.roleScope), me.supplierChannel === 'market').filter((i) => can(me.role, i.perm, me.permissions));
   const newOrders = orders.filter((o) => o.status === 'pending').length;
   const newApps = applications.filter((a) => a.status === 'new').length;
 
@@ -94,7 +100,7 @@ function SidebarBody({ onNavigate, animatedPill = true }: { onNavigate?: () => v
       <div className="px-5 pb-4 pt-6">
         <Link href="/admin" onClick={onNavigate} aria-label="Saplaya home"><Logo /></Link>
         <p className="mt-4 rounded-2xl px-3.5 py-2 text-sm font-bold text-white" style={{ backgroundColor: me.departmentTheme ?? '#2E7D32' }}>
-          {farm ? farm.name : 'Saplaya team'}
+          {farm ? farm.name : 'Saplaya team'}{farm && me.supplierChannel === 'market' ? ' · Market vendor' : ''}
         </p>
       </div>
 

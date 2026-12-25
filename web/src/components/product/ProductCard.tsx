@@ -14,6 +14,7 @@ import { basketTarget, cardDescription } from '@/lib/product-card';
 import { optionLabel, productGrade } from '@/lib/product-variants';
 import { optionSwatches } from '@/lib/option-swatch';
 import type { StorefrontProduct } from '@/lib/storefront';
+import { sellerLine } from '@/lib/storefront-contract';
 import { useDismiss } from '@/lib/use-dismiss';
 import { volumePrice, volumeTheme, volumeTier } from '@/lib/volume';
 
@@ -432,6 +433,7 @@ export function ProductCard({ product: lead, fresh = false, onCategory, onAdded,
         {switchable
           ? <OptionChips options={options} current={product} onPick={pick} name={product.name} className="mt-1 pb-0.5" />
           : optionLabel(product) ? <p className="line-clamp-1 text-xs font-bold text-ink-soft">{optionLabel(product)}</p> : null}
+        {sellerLine(product.seller) && <p className="line-clamp-1 text-xs font-semibold text-ink-mute">{sellerLine(product.seller)}</p>}
         <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 font-display text-base font-extrabold" style={{ color: theme.accent }}>
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.span key={`${product.id}-${price}`} initial={reduce ? false : { y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -10, opacity: 0 }} transition={{ duration: 0.22 }}>

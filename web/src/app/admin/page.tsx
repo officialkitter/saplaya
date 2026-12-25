@@ -11,6 +11,7 @@ import {
 import { Guarded, Panel } from '@/components/admin/Guard';
 import { DepartmentDashboards } from '@/components/admin/DepartmentDashboards';
 import { RestockModal } from '@/components/admin/RestockModal';
+import { SellerPulse } from '@/components/admin/SellerPulse';
 import { Button, LinkButton } from '@/components/ui/Button';
 import { CountUp, StatusPill } from '@/components/ui/Bits';
 import { SmartImage } from '@/components/ui/SmartImage';
@@ -87,6 +88,8 @@ function Dashboard() {
           <SmartImage src={photoUrl('farm', 700)} alt="A green field" className="hidden h-36 w-56 rounded-3xl ring-4 ring-white/30 md:block" />
         </div>
       </motion.section>
+
+      {!platform && <SellerPulse />}
 
       {/* One strip, not four cards */}
       <section className="glass-surface grid grid-cols-2 divide-line rounded-[1.75rem] lg:grid-cols-4 lg:divide-x">

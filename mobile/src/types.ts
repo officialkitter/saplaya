@@ -1,4 +1,5 @@
-// NOTE: no supplier fields here on purpose. The customer app never sees suppliers.
+// NOTE: farms stay hidden from shoppers. Market vendors (Market to door) are named on their goods,
+// like "Sold by" on a marketplace, through the seller field only.
 export type Mode = 'retail' | 'wholesale' | 'bulk' | 'mega_bulk';
 
 export type Product = {
@@ -27,7 +28,16 @@ export type Product = {
   package_prices?: Partial<Record<'classic' | 'premium', { retail: number; wholesale: number }>>;
   /** Shop price before the running offer, when an offer applies to this product. */
   price_before_offer?: number | null;
+  /** Farm to door or Market to door; for market vendors, the stall that sells it. */
+  seller?: { channel: 'farm' | 'market'; name: string | null; market: string | null; stall: string | null } | null;
 };
+
+/** "Sold by Mama Neema, Kariakoo, Stall 14" for market vendors; null for farms. */
+export function sellerLine(seller: Product['seller']) {
+  if (!seller || seller.channel !== 'market' || !seller.name) return null;
+  const where = [seller.market, seller.stall ? `Stall ${seller.stall}` : null].filter(Boolean).join(', ');
+  return `Sold by ${seller.name}${where ? `, ${where}` : ''}`;
+}
 
 export type ProductVariant = {
   family: { id: string; name: string; local_name: string | null } | null;

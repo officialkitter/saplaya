@@ -175,7 +175,9 @@ export function SiteFooter({ variant = 'site' }: { variant?: 'site' | 'app' }) {
       title: 'Partners',
       links: [
         siteLink('For farmers', '/for-farmers'),
+        siteLink('For market vendors', '/for-vendors'),
         { label: 'Farmer portal', href: '/farmers/login' },
+        { label: 'Vendor portal', href: '/vendors/login' },
         { label: 'Employee login', href: '/staff/login' },
         { label: 'eOffice', href: '/e-office' },
       ],

@@ -32,6 +32,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/`, lastModified: publicPageLastModified, priority: 1.0 },
     { url: `${SITE_URL}/how-it-works`, lastModified: publicPageLastModified, priority: 0.8 },
     { url: `${SITE_URL}/for-farmers`, lastModified: publicPageLastModified, priority: 0.8 },
+    { url: `${SITE_URL}/for-vendors`, lastModified: publicPageLastModified, priority: 0.8 },
     { url: `${SITE_URL}/faq`, lastModified: publicPageLastModified, priority: 0.8 },
     { url: `${SITE_URL}/help`, lastModified: publicPageLastModified, priority: 0.8 },
     { url: `${SITE_URL}/privacy`, lastModified: publicPageLastModified, priority: 0.4 },

@@ -25,6 +25,12 @@ const COPY: Record<TeamDoor, { headline: string; aside: string; welcome: string;
     welcome: 'Sign in to manage your farm’s orders, stock and prices.',
     footer: 'Not selling on Saplaya yet?',
   },
+  vendor: {
+    headline: 'Your market stall, open to every shopper in town.',
+    aside: 'Saplaya Vendor portal',
+    welcome: 'Sign in to manage your stall’s orders, stock, prices and sales.',
+    footer: 'Not selling on Saplaya yet?',
+  },
   admin: {
     headline: 'Run Saplaya: orders, catalog, drivers and team.',
     aside: 'Saplaya employee login',
@@ -187,7 +193,9 @@ export function TeamLoginForm({ door }: { door: TeamDoor }) {
             {copy.footer}{' '}
             {door === 'farm'
               ? <Link href="/for-farmers" className="font-bold text-leaf underline underline-offset-4">Apply to sell on Saplaya</Link>
-              : <Link href={DOOR_LOGIN.farm} className="font-bold text-leaf underline underline-offset-4">Go to the Farmer portal</Link>}
+              : door === 'vendor'
+                ? <Link href="/for-vendors" className="font-bold text-leaf underline underline-offset-4">Apply to sell your stall’s goods</Link>
+                : <Link href={DOOR_LOGIN.farm} className="font-bold text-leaf underline underline-offset-4">Go to the Farmer portal</Link>}
           </p>}
         </div>
       </main>

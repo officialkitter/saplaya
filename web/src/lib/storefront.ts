@@ -20,7 +20,7 @@ const CACHE_KEY = 'saplaya.products.cache';
 const memoryCache = new Map<string, StorefrontPageData>();
 function cacheKey(limit: number, filters: StorefrontFilters, location?: { lat: number; lng: number } | null) {
   const place = location ? `${location.lat.toFixed(2)},${location.lng.toFixed(2)}` : '';
-  return JSON.stringify([limit, filters.query?.trim() ?? '', filters.category ?? '', filters.minPrice ?? '', filters.maxPrice ?? '', Boolean(filters.fresh), filters.sort ?? '', place]);
+  return JSON.stringify([limit, filters.query?.trim() ?? '', filters.category ?? '', filters.minPrice ?? '', filters.maxPrice ?? '', Boolean(filters.fresh), filters.sort ?? '', filters.channel ?? '', place]);
 }
 function cachedPage(key: string): StorefrontPageData | null {
   const held = memoryCache.get(key);
@@ -57,6 +57,7 @@ async function fetchStorefrontProducts(limit: number, page: number, filters: Sto
   if (filters.maxPrice) query.set('maxPrice', filters.maxPrice);
   if (filters.fresh) query.set('fresh', 'true');
   if (filters.sort && filters.sort !== 'default') query.set('sort', filters.sort);
+  if (filters.channel) query.set('channel', filters.channel);
   if (location) {
     query.set('lat', String(location.lat));
     query.set('lng', String(location.lng));

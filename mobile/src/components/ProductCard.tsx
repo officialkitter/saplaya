@@ -4,7 +4,7 @@ import { View as MotiView } from 'moti/build/components/view';
 import { Icon } from './Icon';
 import * as Haptics from '../lib/feel';
 import { useReducedMotion } from 'react-native-reanimated';
-import { Product } from '../types';
+import { Product, sellerLine } from '../types';
 import { useStore } from '../store/StoreContext';
 import { colors, radius, volumeTheme } from '../theme';
 import { useCurrency } from '../lib/currency';
@@ -195,6 +195,7 @@ export default function ProductCard({ product: lead, options, index, wide, onPre
           >
             <Text numberOfLines={2} style={styles.name}>{product.name}</Text>
             {option ? <Text numberOfLines={1} style={styles.option}>{option}</Text> : null}
+            {sellerLine(product.seller) ? <Text numberOfLines={1} style={styles.seller}>{sellerLine(product.seller)}</Text> : null}
             <Text style={[styles.price, { color: tierTheme.accent }]}>
               {price === null ? 'Price at checkout' : formatPrice(price)}
               <Text style={styles.unit}> / {product.unit}</Text>
@@ -228,6 +229,7 @@ export default function ProductCard({ product: lead, options, index, wide, onPre
 const shadow = { shadowColor: '#000', shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4 };
 
 const styles = StyleSheet.create({
+  seller: { fontSize: 11.5, fontWeight: '600', color: colors.muted, marginTop: 1 },
   wrap: { flex: 1, padding: 6 },
   card: {
     aspectRatio: 4 / 5,

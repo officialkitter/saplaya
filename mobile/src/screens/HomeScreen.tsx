@@ -11,6 +11,8 @@ import { fetchProducts, fetchPromos, type ProductFilters } from '../lib/api';
 import { getStartupData } from '../lib/startup';
 import { useDeliveryPlace } from '../lib/location';
 import { ModeBackdrop, ModeToggle } from '../components/ModeToggle';
+import { ChannelSwitch, type ChannelChoice } from '../components/ChannelSwitch';
+import { NavIcon } from '../components/NavIcon';
 import AssistantLauncher from '../components/AssistantLauncher';
 import PromoSlider from '../components/PromoSlider';
 import HolidayGreeting from '../components/HolidayGreeting';
@@ -89,6 +91,7 @@ export default function HomeScreen({ navigation }: any) {
   const [category, setCategory] = useState('');
   const [fresh, setFresh] = useState(false);
   const [sort, setSort] = useState<NonNullable<ProductFilters['sort']>>('default');
+  const [channel, setChannel] = useState<ChannelChoice>('all');
   const [filters, setFilters] = useState<ProductFilters>({});
   const [categories, setCategories] = useState<string[]>([]);
   const [cabinets, setCabinets] = useState<Cabinet[]>([]);
@@ -251,10 +254,10 @@ export default function HomeScreen({ navigation }: any) {
       setLoading(true);
       setError(null);
       setExpandedSections({});
-      setFilters({ query, category, fresh, sort });
+      setFilters({ query, category, fresh, sort, channel: channel === 'all' ? undefined : channel });
     }, 300);
     return () => clearTimeout(timer);
-  }, [query, category, fresh, sort]);
+  }, [query, category, fresh, sort, channel]);
 
   const header = (
     <View>
@@ -277,7 +280,7 @@ export default function HomeScreen({ navigation }: any) {
           </View>
         </Pressable>
         <Pressable style={styles.accountButton} onPress={() => navigateToRoot('Account')} accessibilityRole="button" accessibilityLabel="Open your account">
-          <Icon name="person-outline" size={23} color={tierTheme.icon} />
+          <NavIcon name="account" size={25} color={tierTheme.icon} />
         </Pressable>
         <CurrencySelector />
       </View>
@@ -292,6 +295,9 @@ export default function HomeScreen({ navigation }: any) {
       <HolidayGreeting />
       <PromoSlider promos={promos} />
       {promoError && <Text style={styles.marketNote}>Promotions could not be refreshed. Pull down to try again.</Text>}
+
+      <Text style={styles.q}>Where would you like to shop from?</Text>
+      <ChannelSwitch value={channel} onChange={setChannel} accent={tierTheme.button === '#FFD54F' ? tierTheme.accent : tierTheme.button} />
 
       <Text style={styles.q}>How are you shopping today?</Text>
       <ModeToggle />

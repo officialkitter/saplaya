@@ -161,6 +161,8 @@ export interface Movement {
 export interface TeamMember {
   id: string;
   supplierId: string | null;
+  /** 'farm' for Farm to door sellers, 'market' for Market to door vendors; null for staff. */
+  supplierChannel?: 'farm' | 'market' | null;
   name: string;
   email: string;
   role: Role;

@@ -17,6 +17,7 @@ function readJsonLd(html) {
 for (const [path, heading, content] of [
   ['/how-it-works', 'How it works', 'Confirm your basket'],
   ['/for-farmers', 'For farmers', 'Apply to sell on Saplaya'],
+  ['/for-vendors', 'For market vendors', 'Sell your stall’s goods on Saplaya'],
   ['/faq', 'Questions', 'How fast is delivery?'],
   ['/help', 'Help', 'info@saplaya.org'],
 ]) {
@@ -44,7 +45,7 @@ for (const [path, heading, content] of [
 
 test('public routes have unique concise metadata, canonical URLs and complete social tags', async () => {
   const titles = new Set();
-  for (const path of ['/', '/how-it-works', '/for-farmers', '/faq', '/help', '/privacy', '/promotions', '/account/delete']) {
+  for (const path of ['/', '/how-it-works', '/for-farmers', '/for-vendors', '/faq', '/help', '/privacy', '/promotions', '/account/delete']) {
     const { response, html } = await readPage(path);
     assert.equal(response.status, 200);
     assert.equal((html.match(/<h1(?:\s|>)/gi) ?? []).length, 1, `${path} must have exactly one h1.`);

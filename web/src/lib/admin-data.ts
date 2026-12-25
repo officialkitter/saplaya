@@ -5,6 +5,7 @@ import type { Perm, Role, TeamMember } from '@/lib/types';
 type MemberResponse = {
   id: string;
   supplier_id: string | null;
+  supplier_channel?: 'farm' | 'market' | null;
   full_name: string;
   email: string;
   role: Role;
@@ -98,6 +99,7 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
   const currentMember: TeamMember = {
     id: member.id,
     supplierId: member.supplier_id,
+    supplierChannel: member.supplier_channel === 'market' ? 'market' : member.supplier_id ? 'farm' : null,
     name: member.full_name,
     email: member.email,
     role: member.role,

@@ -3,9 +3,11 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { HelpCircle, Home, Info, ListChecks, Mail, MoreHorizontal, Package, Shield, Award, Store, type LucideIcon } from 'lucide-react';
+import { HelpCircle, Info, Mail, Shield, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Logo } from '@/components/ui/Logo';
+import { NavIcon } from '@/components/ui/NavIcon';
+import type { NavIconName } from '@/lib/nav-icon-paths';
 import { SiteFooter } from '@/components/landing/SiteFooter';
 import { AccountControl, BasketButton, CurrencySelect, LocationPin, NotificationBell } from '@/components/nav/NavActions';
 import { TopInfoBar } from '@/components/nav/TopInfoBar';
@@ -15,14 +17,14 @@ import { MARKET_LABEL, siteHref } from '@/lib/market-brand';
 import { MarketBaseProvider, useMarketPath, useMarketRelativePath } from '@/lib/market-base';
 import { useDismiss } from '@/lib/use-dismiss';
 
-type Tab = { path: string; label: string; icon: LucideIcon };
+type Tab = { path: string; label: string; icon: NavIconName };
 
 export const MARKET_TABS: Tab[] = [
-  { path: '/', label: 'Home', icon: Home },
-  { path: '/highlights', label: 'Highlights', icon: Award },
-  { path: '/market', label: MARKET_LABEL.en, icon: Store },
-  { path: '/list', label: 'My List', icon: ListChecks },
-  { path: '/orders', label: 'Orders', icon: Package },
+  { path: '/', label: 'Home', icon: 'home' },
+  { path: '/highlights', label: 'Highlights', icon: 'highlights' },
+  { path: '/market', label: MARKET_LABEL.en, icon: 'market' },
+  { path: '/list', label: 'My List', icon: 'list' },
+  { path: '/orders', label: 'Orders', icon: 'orders' },
 ];
 
 const MORE_LINKS: { path: string; label: string; icon: LucideIcon; site?: boolean }[] = [
@@ -57,7 +59,7 @@ function MoreMenu({ placement }: { placement: 'top' | 'bottom' }) {
             : 'flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-[11px] font-bold text-ink-soft',
         )}
       >
-        <MoreHorizontal size={placement === 'top' ? 18 : 22} aria-hidden /> More
+        <NavIcon name="more" size={placement === 'top' ? 20 : 24} /> More
       </button>
       <AnimatePresence>
         {open && (
@@ -114,12 +116,12 @@ function ShellChrome({ children }: { children: ReactNode }) {
             <Link href={marketPath('/')} className="hidden rounded-full bg-sun px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-ink sm:inline">{MARKET_LABEL.en}</Link>
           </div>
           <nav aria-label={MARKET_LABEL.en} className="hidden items-center gap-1 xl:flex">
-            {MARKET_TABS.map(({ path, label, icon: Icon }) => {
+            {MARKET_TABS.map(({ path, label, icon }) => {
               const active = isActive(relative, path);
               return (
                 <Link key={path} href={marketPath(path)} aria-current={active ? 'page' : undefined} className={cn('relative inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[15px] font-bold transition 2xl:px-3.5', active ? 'text-leaf-deep' : 'text-ink-soft hover:bg-leaf-soft hover:text-leaf-deep')}>
                   {active && <motion.span layoutId="market-tab" className="absolute inset-0 rounded-full bg-leaf-soft" transition={{ type: 'spring', stiffness: 400, damping: 34 }} aria-hidden />}
-                  <Icon size={18} aria-hidden className="relative" />
+                  <NavIcon name={icon} size={20} strokeWidth={active ? 2.1 : 1.75} className="relative" />
                   <span className="relative">{label}</span>
                 </Link>
               );
@@ -150,13 +152,13 @@ function ShellChrome({ children }: { children: ReactNode }) {
 
       <nav data-bottom-bar aria-label={`${MARKET_LABEL.en} tabs`} className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md xl:hidden">
         <ul className="mx-auto grid max-w-xl grid-cols-6">
-          {MARKET_TABS.map(({ path, label, icon: Icon }) => {
+          {MARKET_TABS.map(({ path, label, icon }) => {
             const active = isActive(relative, path);
             return (
               <li key={path}>
                 <Link href={marketPath(path)} aria-current={active ? 'page' : undefined} className={cn('relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-bold', active ? 'text-leaf-deep' : 'text-ink-soft')}>
                   {active && <motion.span layoutId="market-bottom-tab" className="absolute inset-x-3 top-0 h-1 rounded-b-full bg-leaf" aria-hidden />}
-                  <Icon size={22} aria-hidden />
+                  <NavIcon name={icon} size={24} strokeWidth={active ? 2.1 : 1.75} />
                   {label}
                 </Link>
               </li>

@@ -32,3 +32,23 @@ test('each door only sees its own kind of membership', () => {
   assert.match(wrongDoorMessage('admin'), /Farmer portal/);
   assert.match(wrongDoorMessage('farm'), /Employee login/);
 });
+
+test('vendor door only admits market sellers, farm door only farms', () => {
+  const memberships = [
+    { id: 'staff', supplier_id: null },
+    { id: 'farm', supplier_id: 'f1' },
+    { id: 'stall', supplier_id: 'v1' },
+  ];
+  const channelOf = (id: string) => (id === 'v1' ? 'market' as const : 'farm' as const);
+  assert.deepEqual(membershipsForDoor(memberships, 'vendor', channelOf).map((m) => m.id), ['stall']);
+  assert.deepEqual(membershipsForDoor(memberships, 'farm', channelOf).map((m) => m.id), ['farm']);
+  assert.deepEqual(membershipsForDoor(memberships, 'admin', channelOf).map((m) => m.id), ['staff']);
+  assert.match(wrongDoorMessage('vendor'), /Vendor portal/);
+});
+
+test('/api/vendor maps onto the admin handlers', () => {
+  const req = { url: '/api/vendor/me' } as DoorRequest;
+  doorRewrite(req, {} as never, () => {});
+  assert.equal(req.door, 'vendor');
+  assert.equal(req.url, '/admin/me');
+});

@@ -15,6 +15,8 @@ export type ProductFilters = {
   maxPrice?: string;
   fresh?: boolean;
   sort?: 'default' | 'price_asc' | 'price_desc' | 'nearby';
+  /** Farm to door or Market to door; both when unset. */
+  channel?: 'farm' | 'market';
 };
 
 export async function fetchProducts(page: number, location?: { lat: number; lng: number }, filters: ProductFilters = {}): Promise<{ items: Product[]; hasMore: boolean; categories?: string[]; families?: Cabinet[] }> {
@@ -25,6 +27,7 @@ export async function fetchProducts(page: number, location?: { lat: number; lng:
   if (filters.maxPrice) query.set('maxPrice', filters.maxPrice);
   if (filters.fresh) query.set('fresh', 'true');
   if (filters.sort && filters.sort !== 'default') query.set('sort', filters.sort);
+  if (filters.channel) query.set('channel', filters.channel);
   if (location) {
     query.set('lat', String(location.lat));
     query.set('lng', String(location.lng));

@@ -17,6 +17,7 @@ import { useGlobalMarket } from '@/lib/global-market';
 import { MARKET_LABEL, siteHref } from '@/lib/market-brand';
 import { harvestedWithinDay } from '@/lib/product-card';
 import { groupProductFamilies, productGrade } from '@/lib/product-variants';
+import { ChannelSwitch, channelFromSearch, type ChannelChoice } from '@/components/web-app/ChannelSwitch';
 import { isStorefrontProduct, useStorefrontProducts, withoutProtectedPrices, type StorefrontFilters, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront';
 import { ReviewsTicker } from './ReviewsTicker';
 import { ProductSkeletons } from '@/components/product/ProductSkeletons';
@@ -61,6 +62,7 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
   const [sort, setSort] = useState<Sort>('default');
   const [maxPrice, setMaxPrice] = useState<number | null>(null);
   const [extras, setExtras] = useState<Set<Extra>>(new Set());
+  const [channel, setChannel] = useState<ChannelChoice>('all');
   const [filters, setFilters] = useState<StorefrontFilters>({ query: initialQuery, category: initialCategory, fresh: false, sort: 'default' });
   const [now, setNow] = useState(0);
   const [focus, setFocus] = useState<StorefrontProduct | null>(null);
@@ -70,6 +72,8 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
   // Links such as the promo banner change ?category= without remounting the page.
   useEffect(() => { setCategory(initialCategory); }, [initialCategory]);
   useEffect(() => { setQuery(initialQuery); }, [initialQuery]);
+  // ?from=farm or ?from=market opens Farm to door or Market to door.
+  useEffect(() => { setChannel(channelFromSearch(window.location.search)); }, []);
 
   useEffect(() => {
     setNow(Date.now());
@@ -84,9 +88,10 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
       fresh: extras.has('fresh'),
       sort: sort === 'nearby' && !market.location ? 'default' : sort,
       maxPrice: maxPrice === null ? undefined : String(maxPrice),
+      channel: channel === 'all' ? undefined : channel,
     }), 300);
     return () => window.clearTimeout(timer);
-  }, [query, category, extras, sort, maxPrice, market.location]);
+  }, [query, category, extras, sort, maxPrice, market.location, channel]);
 
   // Deep link from elsewhere: /market?product=<id> shows that product first.
   useEffect(() => {
@@ -104,11 +109,11 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
   // Keep the URL shareable without a navigation.
   useEffect(() => {
     const url = new URL(window.location.href);
-    for (const [key, value] of [['q', filters.query], ['category', filters.category]] as const) {
+    for (const [key, value] of [['q', filters.query], ['category', filters.category], ['from', filters.channel]] as const) {
       if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
     }
     window.history.replaceState(window.history.state, '', url);
-  }, [filters.query, filters.category]);
+  }, [filters.query, filters.category, filters.channel]);
 
   const visible = useMemo(() => products.filter((product) =>
     (!extras.has('graded') || productGrade(product) !== null)
@@ -215,10 +220,11 @@ export function MarketBrowser({ initialData, initialError, initialQuery, initial
       <div className="mx-auto max-w-[1400px] px-4 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-3 pt-8">
           <div>
-            <h2 className="font-display text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Fresh Produce Market</h2>
+            <h2 className="font-display text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">{channel === 'market' ? 'Market to door' : channel === 'farm' ? 'Farm to door' : 'Fresh Produce Market'}</h2>
           </div>
           <div className="w-full sm:w-80"><ModeSlide value={preferredMode} onChange={setPreferredMode} /></div>
         </div>
+        <div className="mt-4 max-w-2xl"><ChannelSwitch value={channel} onChange={setChannel} /></div>
 
         <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-[290px_minmax(0,1fr)] lg:gap-8">
           <label className="relative block">

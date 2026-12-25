@@ -63,7 +63,19 @@ export type StorefrontProduct = {
   package_prices?: Record<'classic' | 'premium', { retail: number; wholesale: number }>;
   /** Online price before a running offer (struck through on cards); null without an offer. */
   price_before_offer?: number | null;
+  /** Who sells it: a farm (Farm to door) or a market vendor's stall (Market to door). */
+  seller?: StorefrontSeller | null;
 };
+
+export type SellerChannel = 'farm' | 'market';
+export type StorefrontSeller = { channel: SellerChannel; name: string | null; market: string | null; stall: string | null };
+
+/** "Sold by Mama Neema, Kariakoo, Stall 14" for market vendors; nothing for farms. */
+export function sellerLine(seller: StorefrontSeller | null | undefined) {
+  if (!seller || seller.channel !== 'market' || !seller.name) return null;
+  const where = [seller.market, seller.stall ? `Stall ${seller.stall}` : null].filter(Boolean).join(', ');
+  return `Sold by ${seller.name}${where ? `, ${where}` : ''}`;
+}
 
 export type StorefrontPageData = {
   items: StorefrontProduct[];
@@ -105,6 +117,8 @@ export type StorefrontFilters = {
   maxPrice?: string;
   fresh?: boolean;
   sort?: 'default' | 'price_asc' | 'price_desc' | 'nearby';
+  /** Farm to door or Market to door; both when unset. */
+  channel?: SellerChannel;
 };
 
 export function isStorefrontProduct(value: unknown): value is StorefrontProduct {
