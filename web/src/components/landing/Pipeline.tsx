@@ -4,8 +4,8 @@ import { motion } from 'framer-motion';
 import { ClipboardList, DoorOpen, ShoppingBag, Truck } from 'lucide-react';
 
 const STEPS = [
-  { icon: ClipboardList, color: '#FFB300', title: 'Confirm your basket', text: 'The available stock, selected farm locations, item prices and delivery charges are checked before checkout.' },
-  { icon: ShoppingBag, color: '#0288D1', title: 'The farm prepares it', text: 'Your selected farm receives the order details needed to prepare the items.' },
+  { icon: ClipboardList, color: '#FFB300', title: 'Confirm your basket', text: 'Stock, prices and delivery charges from the farms and market vendors in your basket are checked before checkout.' },
+  { icon: ShoppingBag, color: '#0288D1', title: 'The seller packs it', text: 'Each farm or market vendor in your order gets the details and packs its part.' },
   { icon: Truck, color: '#7B1FA2', title: 'Choose delivery speed', text: 'Review the delivery timeframe and any extra charge before confirming your order.' },
   { icon: DoorOpen, color: '#2E7D32', title: 'Track your order', text: 'Follow order status updates from your customer account.' },
 ];
@@ -16,10 +16,10 @@ export function Pipeline() {
     <section id="how" className="bg-white/70 py-12 sm:py-16">
       <div className="mx-auto max-w-7xl px-5">
         <h2 className="max-w-2xl font-display text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
-          From nearby farm stock to your delivery address.
+          From the farm or the market, to your door.
         </h2>
         <p className="mt-4 max-w-xl text-lg text-ink-soft">
-          Nearby farms are prioritized when they have enough stock. If needed, the search widens to farther suppliers and refreshes the distance-based quote.
+          Nearby sellers come first when they have enough stock. If needed, the search widens to farther farms and vendors and refreshes the distance-based quote.
         </p>
 
         <motion.ol

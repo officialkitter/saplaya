@@ -20,7 +20,7 @@ const sections = [
   { key: 'supplier', title: 'Become a supplier', subtitle: 'Register your farm with Saplaya', icon: 'storefront-outline' as const },
   { key: 'help', title: 'Help center', subtitle: 'FAQs and customer support', icon: 'help-circle-outline' as const },
   { key: 'legal', title: 'Terms & privacy', subtitle: 'How Saplaya protects your information', icon: 'shield-checkmark-outline' as const },
-  { key: 'about', title: 'About Saplaya', subtitle: 'Our farm-to-home promise', icon: 'information-circle-outline' as const },
+  { key: 'about', title: 'About Saplaya', subtitle: 'Farm to door and Market to door', icon: 'information-circle-outline' as const },
 ];
 
 export default function AccountScreen({ navigation }: any) {

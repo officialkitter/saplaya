@@ -702,9 +702,17 @@ function About() {
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.aboutMark}><BrandMark size={72} /></View>
       <Text style={[styles.aboutTitle, { color: theme.accent }]}>Saplaya</Text>
-      <Text style={styles.intro}>Fresh food from local farms, delivered with care.</Text>
-      <InfoCard icon="storefront-outline" title="One easy shop" body="Shop seasonal produce from multiple local farms in one simple basket." />
-      <InfoCard icon="people-outline" title="Supporting growers" body="We help independent farms reach nearby households and businesses." />
+      <Text style={styles.intro}>You order, We deliver. Fresh food from Tanzanian farms and markets, brought to your door.</Text>
+      <Text style={styles.aboutHeading}>Two ways to shop</Text>
+      <InfoCard icon="leaf-outline" title="Farm to door" body="We connect farmers to the market. Produce comes straight from the farms that grow it, picked fresh and delivered to you." />
+      <InfoCard icon="storefront-outline" title="Market to door" body="We connect you to the market. Vendors from markets near you sell their stall’s goods on Saplaya, and we bring them home so you skip the trip." />
+      <Text style={styles.aboutHeading}>How it works</Text>
+      <InfoCard icon="basket-outline" title="1. Fill your basket" body="Pick Farm to door, Market to door or everything. Buy a little for your kitchen, or 100 units and more at wholesale prices." />
+      <InfoCard icon="card-outline" title="2. Check out your way" body="Order as a guest or with an account. Pay by mobile money, card or cash on delivery." />
+      <InfoCard icon="cube-outline" title="3. We pack it" body="Each farm or vendor packs its part of your order and hands it over for delivery." />
+      <InfoCard icon="bicycle-outline" title="4. We deliver" body="A rider brings everything to your door. Follow your order from the Track order tab." />
+      <Text style={styles.aboutHeading}>Who we work with</Text>
+      <InfoCard icon="people-outline" title="Farmers and vendors" body="Independent farms and market vendors sell through Saplaya. We bring them more customers and take care of delivery." />
     </ScrollView>
   );
 }
@@ -931,5 +939,6 @@ const styles = StyleSheet.create({
   legalSectionBody: { marginTop: 6, color: colors.muted, fontSize: 13, lineHeight: 20 },
   legalFootnote: { paddingHorizontal: 4, paddingTop: 5, color: colors.muted, fontSize: 11, lineHeight: 17 },
   aboutMark: { width: 72, height: 72, borderRadius: 24, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  aboutHeading: { color: colors.ink, fontSize: 18, fontWeight: '800', marginTop: 18, marginBottom: 2 },
   aboutTitle: { color: colors.green, fontSize: 30, fontWeight: '900', marginTop: 12, marginBottom: 4 },
 });

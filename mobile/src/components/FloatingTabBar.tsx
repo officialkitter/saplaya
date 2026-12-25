@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import * as Haptics from '../lib/feel';
-import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { Easing, interpolate, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/StoreContext';
 import { colors, volumeTheme } from '../theme';
@@ -22,6 +22,26 @@ const TABS: { key: TabKey; label: string; icon: NavIconName }[] = [
   { key: 'Tracking', label: 'Track order', icon: 'track' },
 ];
 
+/**
+ * The Highlights tag hangs free on its cord and sways gently, pivoting where the cord ends.
+ * A livelier swing when the tab is opened; still for people who ask for less motion.
+ */
+function Swing({ focused, children }: { focused: boolean; children: React.ReactNode }) {
+  const reduce = useReducedMotion();
+  const angle = useSharedValue(0);
+  useEffect(() => {
+    if (reduce) { angle.value = 0; return; }
+    const reach = focused ? 9 : 6;
+    const ease = Easing.inOut(Easing.sin);
+    angle.value = withSequence(
+      withTiming(focused ? 16 : 0, { duration: focused ? 220 : 0 }),
+      withRepeat(withSequence(withTiming(-reach, { duration: 1300, easing: ease }), withTiming(reach, { duration: 1300, easing: ease })), -1, false),
+    );
+  }, [focused, reduce, angle]);
+  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${angle.value}deg` }] }));
+  return <Animated.View style={[{ transformOrigin: [13, 1.5, 0] }, style]}>{children}</Animated.View>;
+}
+
 function Tab({ tab, focused, onPress, accent }: { tab: typeof TABS[number]; focused: boolean; onPress: () => void; accent: string }) {
   const on = useSharedValue(focused ? 1 : 0);
   useEffect(() => { on.value = withSpring(focused ? 1 : 0, { damping: 18, stiffness: 220 }); }, [focused, on]);
@@ -32,7 +52,9 @@ function Tab({ tab, focused, onPress, accent }: { tab: typeof TABS[number]; focu
     <Pressable onPress={onPress} style={styles.tab} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={tab.label} hitSlop={4}>
       <Animated.View style={[styles.line, { backgroundColor: accent }, line]} />
       <Animated.View style={icon}>
-        <NavIcon name={tab.icon} size={26} color={tint} strokeWidth={focused ? 2.1 : 1.75} />
+        {tab.icon === 'highlights'
+          ? <Swing focused={focused}><NavIcon name={tab.icon} size={26} color={tint} strokeWidth={focused ? 2.1 : 1.75} /></Swing>
+          : <NavIcon name={tab.icon} size={26} color={tint} strokeWidth={focused ? 2.1 : 1.75} />}
       </Animated.View>
       <Text style={[styles.label, { color: tint }, focused && styles.labelOn]} numberOfLines={1}>{tab.label}</Text>
     </Pressable>

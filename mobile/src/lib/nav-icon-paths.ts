@@ -39,10 +39,14 @@ export const NAV_ICONS: Record<NavIconName, NavIconShape> = {
     ],
   },
   // A price tag holding a star: today's picks and offers. Drawn fresh, not a medal or ribbon.
+  // A price tag hanging free on a loose cord threaded through its hole; the app swings it gently.
   highlights: {
-    paths: ['M3.5 4.5v6.6c0 .5.2 1 .6 1.4l7.9 7.9a2 2 0 0 0 2.8 0l5.6-5.6a2 2 0 0 0 0-2.8L12.5 4.1a2 2 0 0 0-1.4-.6H4.5a1 1 0 0 0-1 1Z'],
-    fills: [star(12.6, 12.4, 3.5, 1.45)],
-    circles: [[7.4, 7.4, 1.1]],
+    paths: [
+      'M12 6.4l5.6 4.3v8.9a1.6 1.6 0 0 1-1.6 1.6H8a1.6 1.6 0 0 1-1.6-1.6v-8.9Z',
+      'M12 9.9c-1.4-2.3-.4-4.1.5-5.5.7-1.1.3-2.1-.6-2.8',
+    ],
+    fills: [star(12, 16.6, 2.8, 1.15)],
+    circles: [[12, 11.1, 1.2]],
   },
   track: {
     paths: ['M2.5 6.5a1 1 0 0 1 1-1h9.5a1 1 0 0 1 1 1v10H2.5Z', 'M14 9.5h3.6l3.9 3.9v3.1H14', 'M9 16.5h6'],
