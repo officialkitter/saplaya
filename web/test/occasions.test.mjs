@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { builtInOccasion, currentOccasion } from '../src/lib/occasions.ts';
 
-test('Christmas season runs through 26 December', () => {
+test('Christmas season runs until the New Year begins', () => {
   assert.equal(builtInOccasion('2026-12-19')?.theme, 'christmas');
   assert.equal(builtInOccasion('2026-12-26')?.theme, 'christmas');
-  assert.equal(builtInOccasion('2026-12-27'), null);
+  assert.equal(builtInOccasion('2026-12-30')?.theme, 'christmas');
+  assert.equal(builtInOccasion('2026-12-31')?.theme, 'new_year');
   assert.equal(builtInOccasion('2026-11-30'), null);
 });
 
@@ -33,8 +34,8 @@ test('a day staff announced comes first, and bad data is ignored', () => {
 
 test('every holiday greets warmly, and the line takes turns by day', () => {
   const first = builtInOccasion('2026-12-19');
-  assert.equal(first?.title, 'Welcome home for Christmas');
-  assert.ok(first && first.message.length > 20 && !/merry christmas/i.test(first.title));
+  assert.equal(first?.title, 'Merry Christmas from all of us at Saplaya');
+  assert.ok(first && first.message.length > 20);
   const lines = new Set(['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'].map((day) => builtInOccasion(day)?.message));
   assert.equal(lines.size, 4);
   for (const day of ['2027-01-01', '2027-01-12', '2027-04-07', '2027-04-26', '2027-05-01', '2027-07-07', '2027-08-08', '2027-10-14', '2027-12-09']) {

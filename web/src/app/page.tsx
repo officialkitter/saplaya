@@ -2,6 +2,7 @@ import dynamic from 'next/dynamic';
 import type { Metadata } from 'next';
 import { Nav } from '@/components/landing/Nav';
 import { Hero } from '@/components/landing/Hero';
+import { ChristmasShowcase } from '@/components/seasonal/ChristmasShowcase';
 import { serializeJsonLd } from '@/lib/json-ld';
 import { MARKETPLACE_DESCRIPTION, publicMetadata, SITE_URL } from '@/lib/seo';
 import { fetchStorefrontPage } from '@/lib/storefront-server';
@@ -57,6 +58,7 @@ export default async function Home() {
       }) }} />
       <Nav />
       <main>
+        <div className="mx-auto max-w-7xl px-5 pt-6 empty:hidden"><ChristmasShowcase where="site" /></div>
         <Hero initialData={initialData} initialError={initialError} />
         <Pipeline />
         <FreshToday initialData={initialData} initialError={initialError} />

@@ -14,6 +14,7 @@ import { usePlans } from '@/lib/plans';
 import { CADENCE_LABEL } from '@/lib/plans-model';
 import { storefrontRequest } from '@/lib/storefront-auth';
 import { ProductSkeletons } from '@/components/product/ProductSkeletons';
+import { ChristmasShowcase } from '@/components/seasonal/ChristmasShowcase';
 
 type LastOrder = { id: string; created_at: string; status: string; order_items: { qty: number; products: { name: string } | null }[] };
 
@@ -60,6 +61,8 @@ export function MarketHome() {
     <div className="mx-auto max-w-[1400px] px-4 pb-16 pt-6 sm:px-6">
       <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">{hello}{firstName ? `, ${firstName}` : ''}.</h1>
       <p className="mt-1 text-ink-soft">{market.placeName ? `Delivering around ${market.placeName}.` : 'Set your location with the pin to see nearby farms first.'}</p>
+
+      <ChristmasShowcase className="mt-6" />
 
       <div className="mt-6 grid gap-4 md:grid-cols-3">
         <section className="rounded-3xl border border-line bg-white p-5 shadow-soft">

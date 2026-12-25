@@ -1,0 +1,48 @@
+/* Christmas storefront: deep evergreen into berry red, with gold and soft snow. */
+.banner {
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(255, 213, 79, 0.18), transparent 45%),
+    radial-gradient(90% 120% at 100% 100%, rgba(198, 40, 40, 0.55), transparent 60%),
+    linear-gradient(115deg, #0E3B14 0%, #1B5E20 42%, #6E1616 100%);
+}
+
+/* A still, light dusting of snow; drifts slowly where motion is welcome. */
+.snow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image:
+    radial-gradient(circle at 12% 22%, #fff 0 1.6px, transparent 2.2px),
+    radial-gradient(circle at 34% 68%, #fff 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 52% 14%, #fff 0 1.4px, transparent 2px),
+    radial-gradient(circle at 71% 82%, #fff 0 1.8px, transparent 2.4px),
+    radial-gradient(circle at 86% 40%, #fff 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 22% 90%, #fff 0 1px, transparent 1.6px),
+    radial-gradient(circle at 63% 46%, #fff 0 1px, transparent 1.6px);
+  background-size: 240px 200px;
+  animation: drift 26s linear infinite;
+}
+@keyframes drift { to { background-position: 0 200px; } }
+
+.ornament {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  transform-origin: top center;
+  animation: swing 5s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes swing { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+
+/* The greeting card: warm paper with a gold double border. */
+.card {
+  background: linear-gradient(180deg, #FFFBF2, #FBF1DD);
+  border: 1px solid #E2C77A;
+  box-shadow: inset 0 0 0 6px #FFFBF2, inset 0 0 0 7px #E2C77A, 0 10px 30px -18px rgba(110, 22, 22, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snow, .ornament { animation: none; }
+}

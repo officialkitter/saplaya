@@ -51,11 +51,11 @@ const FIXED: Fixed[] = [
     'Celebrating Tanzania’s freedom and everyone who makes it home.',
     'Wishing you a proud and joyful Independence Day.',
   ] },
-  { id: 'christmas', title: 'Welcome home for Christmas', theme: 'christmas', from: [12, 1], to: [12, 26], rank: 1, lines: [
-    'May your home be warm, your table full and your heart at peace this Christmas.',
+  { id: 'christmas', title: 'Merry Christmas from all of us at Saplaya', theme: 'christmas', from: [12, 1], to: [12, 30], rank: 1, lines: [
+    'Wishing you and your family a Merry Christmas full of joy, peace and good food.',
+    'Merry Christmas! May your home be warm, your table full and your heart at peace.',
     'Christmas is better shared. Gather your loved ones, and we will bring the food.',
-    'From our farms to your family: joy, peace and plenty this festive season.',
-    'Wishing you a season of love, laughter and good food around the table.',
+    'From our farmers, vendors and riders to your family: a very Merry Christmas.',
   ] },
 ];
 

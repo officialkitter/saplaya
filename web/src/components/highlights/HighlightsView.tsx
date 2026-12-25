@@ -15,6 +15,7 @@ import { labeledName, quantityLabel } from '@/lib/product-variants';
 import { getCustomerClient } from '@/lib/storefront-auth';
 import type { StorefrontProduct } from '@/lib/storefront-contract';
 import { AutoSlider } from './AutoSlider';
+import { ChristmasShowcase } from '@/components/seasonal/ChristmasShowcase';
 import { BudgetPlanner } from './BudgetPlanner';
 import styles from './highlights.module.css';
 
@@ -232,6 +233,7 @@ export function HighlightsView({ initialData }: { initialData: HighlightsData | 
   return (
     <div className="mx-auto max-w-7xl space-y-12 px-4 pb-16 sm:px-6">
       <PromoStage slides={deck} />
+      <ChristmasShowcase />
       {order.map((id, index) => { const value = section(id); return value ? <ProductRow key={id} section={value} drawers={data.drawers} interval={4200 + index * 600} /> : null; })}
       {data.combos.length > 0 && (
         <section id="combos" className="scroll-mt-28">

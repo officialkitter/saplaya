@@ -146,7 +146,7 @@ export function useStorefrontProducts(
       active = false;
       generation.current += 1;
     };
-  }, [limit, location?.lat, location?.lng, requestVersion, filters.query, filters.category, filters.minPrice, filters.maxPrice, filters.fresh, filters.sort]);
+  }, [limit, location?.lat, location?.lng, requestVersion, filters.query, filters.category, filters.minPrice, filters.maxPrice, filters.fresh, filters.sort, filters.channel]);
 
   const loadMore = useCallback(async () => {
     if (loading || !hasMore) return;
@@ -164,7 +164,7 @@ export function useStorefrontProducts(
     } finally {
       if (requestGeneration === generation.current) setLoading(false);
     }
-  }, [loading, hasMore, limit, page, location?.lat, location?.lng, filters.query, filters.category, filters.minPrice, filters.maxPrice, filters.fresh, filters.sort]);
+  }, [loading, hasMore, limit, page, location?.lat, location?.lng, filters.query, filters.category, filters.minPrice, filters.maxPrice, filters.fresh, filters.sort, filters.channel]);
 
   return { products, loading, error, retry, hasMore, categories, loadMore, facts };
 }
