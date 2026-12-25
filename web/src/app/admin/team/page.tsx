@@ -32,6 +32,7 @@ function slug(value: string) {
 
 function Team() {
   const { me, farmId, suppliers, team } = useScope();
+  const seat = me?.supplierChannel === 'market' ? 'stall' : 'farm';
   const inviteMember = useDB((s) => s.inviteMember);
   const updateMember = useDB((s) => s.updateMember);
   const reinviteMember = useDB((s) => s.reinviteMember);
@@ -81,10 +82,10 @@ function Team() {
     if (platform.length) out.push({ title: 'Saplaya team', members: platform });
     suppliers.forEach((s) => {
       const m = team.filter((t) => t.supplierId === s.id);
-      if (m.length) out.push({ title: farmId ? 'Your farm team' : s.name, members: m });
+      if (m.length) out.push({ title: farmId ? `Your ${seat} team` : s.name, members: m });
     });
     return out;
-  }, [team, suppliers, farmId]);
+  }, [team, suppliers, farmId, seat]);
 
   if (!me) return null;
   const canInvite = can(me.role, 'team.manage', me.permissions);
@@ -276,7 +277,7 @@ function Team() {
     <>
       <PageHeader
         title="Team and roles"
-        subtitle={farmId ? 'Add packers to your farm. Each person only does what their role allows.' : 'Everyone who works with Saplaya, and exactly what each role is allowed to do.'}
+        subtitle={farmId ? `Add packers to your ${seat}. Each person only does what their role allows.` : 'Everyone who works with Saplaya, and exactly what each role is allowed to do.'}
         actions={canInvite ? <Button icon={<UserPlus size={20} />} onClick={openInvite}>Invite someone</Button> : undefined}
       />
 

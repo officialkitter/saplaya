@@ -33,6 +33,15 @@ export type Product = {
 };
 
 /** "Sold by Mama Neema, Kariakoo, Stall 14" for market vendors; null for farms. */
+/** Made or packed goods (cooking oil, flour, sugar, salt…) are not grown, so they have no harvest. */
+const MADE_GOODS = /oil|cooking|essential|pantry|flour|sugar|salt|sauce|condiment|snack|drink|beverage|match|soap/;
+
+/** Harvest wording fits only produce that grows, sold by a farm; never a market vendor's goods. */
+export function isGrown(product: Pick<Product, 'category' | 'name' | 'seller'>) {
+  if (product.seller?.channel === 'market') return false;
+  return !MADE_GOODS.test(`${product.category ?? ''} ${product.name ?? ''}`.toLocaleLowerCase());
+}
+
 export function sellerLine(seller: Product['seller']) {
   if (!seller || seller.channel !== 'market' || !seller.name) return null;
   const where = [seller.market, seller.stall ? `Stall ${seller.stall}` : null].filter(Boolean).join(', ');

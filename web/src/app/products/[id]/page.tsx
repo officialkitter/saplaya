@@ -24,7 +24,8 @@ import {
   sizeAllowed,
   sizeOptions, labeledName, dimensionsOf, choiceLabel, drawerValue } from '@/lib/product-variants';
 import { publicMetadata, SITE_URL } from '@/lib/seo';
-import { catalogFacts, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront-contract';
+import { catalogFacts, sellerLine, type StorefrontPageData, type StorefrontProduct } from '@/lib/storefront-contract';
+import { isGrown } from '@/lib/product-card';
 import {
   fetchStorefrontFamily,
   fetchStorefrontPage,
@@ -79,13 +80,19 @@ function harvestLabel(value: string) {
 }
 
 /** Description built only from facts in the listing, so nothing is claimed that the farm did not record. */
+/** Who the shopper is buying from, in words: a named market vendor, or Saplaya partner farms. */
+function soldFrom(product: StorefrontProduct) {
+  if (product.seller?.channel === 'market') return product.seller.name ? `${product.seller.name}${product.seller.market ? ` at ${product.seller.market}` : ''}` : 'a market vendor on Saplaya';
+  return 'Saplaya partner farms';
+}
+
 function describe(product: StorefrontProduct) {
-  const harvested = harvestLabel(product.harvested_at);
+  const harvested = isGrown(product) ? harvestLabel(product.harvested_at) : null;
   const grade = gradeLabel(product.name);
   const smallest = sizeOptions(product.unit).find((size) => sizeAllowed(size.qty, product.retail_price));
   const premium = PACKAGES.premium.features.map((key) => PACKAGE_FEATURES.find((feature) => feature.key === key)?.label.toLocaleLowerCase()).filter(Boolean);
   return [
-    `${labeledName(product)} is sold by the ${product.unit} from Saplaya partner farms${harvested ? ` and was harvested on ${harvested}` : ''}. ${product.stock.toLocaleString('en')} ${product.unit} is available right now.`,
+    `${labeledName(product)} is sold by the ${product.unit} from ${soldFrom(product)}${harvested ? ` and was harvested on ${harvested}` : ''}. ${product.stock.toLocaleString('en')} ${product.unit} is available right now.`,
     `Buy ${smallest ? `from ${smallest.label}` : 'small amounts'} for your kitchen, or buy in volume: wholesale pricing starts at ${Math.max(1, product.wholesale_min_qty)} ${product.unit}. Each order line starts from ${tzs(MIN_LINE_TOTAL_TZS)}.`,
     `Choose how it is packed. Essential is our standard packing at the normal price, Classic adds hand-sorting, a second quality check and a sturdy crate, and Premium includes everything: ${premium.join(', ')}.`,
     ...(grade ? [`This listing is Grade ${grade}. When other grades of the same produce are in stock you can switch between them above.`] : []),
@@ -93,11 +100,12 @@ function describe(product: StorefrontProduct) {
 }
 
 function overviewRows(product: StorefrontProduct, grades: StorefrontProduct[]) {
-  const harvested = harvestLabel(product.harvested_at);
+  const harvested = isGrown(product) ? harvestLabel(product.harvested_at) : null;
   const smallest = packChoices(product).find((size) => sizeAllowed(size.qty, product.retail_price));
   const gradeList = grades.map((item) => gradeLabel(item.name)).filter(Boolean);
   return [
     { label: 'Category', value: product.category || 'Fresh produce' },
+    ...(product.seller?.channel === 'market' ? [{ label: 'Sold by', value: (sellerLine(product.seller) ?? 'Sold by a market vendor').replace(/^Sold by /, '') }] : []),
     { label: 'Grade', value: product.variant?.grade ?? (gradeList.length ? gradeList.join(', ') : 'Standard') },
     ...(product.variant?.family ? [{ label: 'Family', value: [product.variant.family.name].filter(Boolean).join(' / ') }] : []),
     // Each option once, under its own heading: "A" under Grade, "Mtwara" under Origin.

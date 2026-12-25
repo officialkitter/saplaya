@@ -62,6 +62,8 @@ export type DeliveryRates = { baseFee: number; perKm: number; perKg: number; min
 export interface Supplier {
   id: string;
   name: string;
+  /** Farm to door (a farm) or Market to door (a market vendor). */
+  channel?: 'farm' | 'market';
   region: string;
   contactName: string;
   contactEmail: string;
@@ -204,6 +206,8 @@ export interface Application {
   farmSize: string;
   status: 'new' | 'approved' | 'rejected';
   at: number;
+  /** Which kind of seller applied: a farm or a market vendor. */
+  channel: 'farm' | 'market';
 }
 
 export interface Settings {

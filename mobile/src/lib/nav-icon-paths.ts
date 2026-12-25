@@ -5,7 +5,7 @@
  */
 export type NavIconName =
   | 'home' | 'market' | 'highlights' | 'track' | 'orders' | 'list' | 'account' | 'cart'
-  | 'farm' | 'vendor' | 'more';
+  | 'farm' | 'vendor' | 'more' | 'pantry';
 
 export type NavIconShape = {
   /** Stroked outlines. */
@@ -47,6 +47,14 @@ export const NAV_ICONS: Record<NavIconName, NavIconShape> = {
     ],
     fills: [star(12, 16.6, 2.8, 1.15)],
     circles: [[12, 11.1, 1.2]],
+  },
+  // Cooking oil and pantry goods: a bottle with a drop on its label.
+  pantry: {
+    paths: [
+      'M10 2.6h4V5h-4Z',
+      'M10.2 5v1.4c0 .7-.3 1.2-.9 1.7C8 9.1 7.2 10.5 7.2 12v7.4a2 2 0 0 0 2 2h5.6a2 2 0 0 0 2-2V12c0-1.5-.8-2.9-2.1-3.9-.6-.5-.9-1-.9-1.7V5',
+    ],
+    fills: ['M12 12.3c1.3 1.6 2 2.7 2 3.6a2 2 0 0 1-4 0c0-.9.7-2 2-3.6Z'],
   },
   track: {
     paths: ['M2.5 6.5a1 1 0 0 1 1-1h9.5a1 1 0 0 1 1 1v10H2.5Z', 'M14 9.5h3.6l3.9 3.9v3.1H14', 'M9 16.5h6'],

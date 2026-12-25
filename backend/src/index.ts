@@ -687,9 +687,14 @@ function requirePerm(perm?: Perm) {
         if (!memberships.length) return res.status(403).json({ error: wrongDoorMessage(req.door), code: 'wrong_door' });
       }
       if (!memberships || memberships.length === 0) return res.status(403).json({ error: 'No active team account' });
+      // Without a chosen role, a staff role wins over a seller role, so someone who is both staff
+      // and a seller always lands in the same place instead of whichever row comes back first.
+      const fallback = memberships.find((membership) => membership.status === 'active' && !membership.supplier_id)
+        ?? memberships.find((membership) => membership.status === 'active')
+        ?? memberships[0];
       const data = requestedMemberId
-        ? memberships.find((membership) => membership.id === requestedMemberId) ?? memberships.find((membership) => membership.status === 'active') ?? memberships[0]
-        : memberships.find((membership) => membership.status === 'active') ?? memberships[0];
+        ? memberships.find((membership) => membership.id === requestedMemberId) ?? fallback
+        : fallback;
       const [roleResult, profileResult, scopesResult, supplierResult] = await Promise.all([
         db.from('team_roles')
           .select('role_key, name, department_id, scope, permissions')
@@ -3662,11 +3667,22 @@ app.get('/admin/memberships', requirePerm(), async (req: AuthedRequest, res: Res
     .select('role_key, name, scope')
     .in('role_key', roleKeys);
   const roleByKey = new Map((roles ?? []).map((role) => [role.role_key, role]));
-  return res.json((memberships ?? []).map((membership) => ({
-    ...membership,
-    role_label: roleByKey.get(membership.role)?.name ?? membership.role,
-    role_scope: roleByKey.get(membership.role)?.scope ?? 'platform',
-  })));
+  // Which seller each role belongs to, so the portals can pick the matching role.
+  const sellerIds = [...new Set((memberships ?? []).map((membership) => membership.supplier_id).filter((id): id is string => !!id))];
+  const { data: sellers } = sellerIds.length
+    ? await db.from('suppliers').select('id, name, channel').in('id', sellerIds)
+    : { data: [] as { id: string; name: string; channel: string }[] };
+  const sellerById = new Map((sellers ?? []).map((seller) => [seller.id, seller]));
+  return res.json((memberships ?? []).map((membership) => {
+    const seller = membership.supplier_id ? sellerById.get(membership.supplier_id) : undefined;
+    return {
+      ...membership,
+      role_label: roleByKey.get(membership.role)?.name ?? membership.role,
+      role_scope: roleByKey.get(membership.role)?.scope ?? 'platform',
+      supplier_name: seller?.name ?? null,
+      supplier_channel: membership.supplier_id ? (seller?.channel === 'market' ? 'market' : 'farm') : null,
+    };
+  }));
 });
 
 app.patch('/admin/me', requirePerm(), async (req: AuthedRequest, res: Response) => {

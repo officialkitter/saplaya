@@ -43,6 +43,7 @@ function Farms() {
   const { formatPrice } = useGlobalMarket();
   const { me, suppliers, products, orders } = useScope();
   const applications = useDB((s) => s.applications);
+  const farmApplications = useMemo(() => applications.filter((application) => application.channel !== 'market'), [applications]);
   const decide = useDB((s) => s.decideApplication);
   const deleteDeclinedApplication = useDB((s) => s.deleteDeclinedApplication);
   const setSupplierStatus = useDB((s) => s.setSupplierStatus);
@@ -122,15 +123,16 @@ function Farms() {
       ),
     [suppliers, products, orders]
   );
-  const farms = useMemo(() => visibleFarms(suppliers), [suppliers]);
+  // Farms only: market vendors are looked after on the Market vendors page.
+  const farms = useMemo(() => visibleFarms(suppliers).filter((supplier) => supplier.channel !== 'market'), [suppliers]);
   const duplicateGroups = useMemo(() => duplicateFarmGroups(suppliers), [suppliers]);
 
   if (!me) return null;
   const canManage = can(me.role, 'suppliers.manage', me.permissions);
   const canManageRecords = !me.supplierId && ['platform_owner', 'administrator', 'platform_admin'].includes(me.role);
   const canDeleteApplication = canManage && !me.supplierId && can(me.role, 'settings.manage', me.permissions);
-  const newApps = applications.filter((a) => a.status === 'new').length;
-  const sorted = [...applications].sort((a, b) => (a.status === 'new' ? -1 : 1) - (b.status === 'new' ? -1 : 1) || b.at - a.at);
+  const newApps = farmApplications.filter((a) => a.status === 'new').length;
+  const sorted = [...farmApplications].sort((a, b) => (a.status === 'new' ? -1 : 1) - (b.status === 'new' ? -1 : 1) || b.at - a.at);
 
   async function saveFarm() {
     const err: Record<string, string> = {};

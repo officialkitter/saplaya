@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { AlertTriangle, ArrowRight, ClipboardList, Sprout, TrendingDown, TrendingUp } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardList, Sprout, Store, TrendingDown, TrendingUp } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
@@ -49,7 +49,8 @@ function Dashboard() {
   const done = orders.filter((o) => o.status !== 'cancelled').length;
   const avg = done ? total14 / done : 0;
   const pending = orders.filter((o) => o.status === 'pending').length;
-  const newApps = applications.filter((a) => a.status === 'new').length;
+  const newApps = applications.filter((a) => a.status === 'new' && a.channel !== 'market').length;
+  const newVendorApps = applications.filter((a) => a.status === 'new' && a.channel === 'market').length;
   const photoByProduct = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const hours = useMemo(() => ordersByHour(orders), [orders]);
   const peakHour = useMemo(() => hours.reduce((a, b) => (b.count > a.count ? b : a), hours[0]), [hours]);
@@ -65,6 +66,7 @@ function Dashboard() {
   if (pending > 0) todo.push(`${pending} new order${pending === 1 ? '' : 's'} waiting to be packed`);
   if (low.length > 0) todo.push(`${low.length} product${low.length === 1 ? ' is' : 's are'} running low`);
   if (platform && newApps > 0) todo.push(`${newApps} farm application${newApps === 1 ? '' : 's'} to review`);
+  if (platform && newVendorApps > 0) todo.push(`${newVendorApps} market vendor application${newVendorApps === 1 ? '' : 's'} to review`);
 
   const restockProducts = products.filter((p) => p.active);
 
@@ -81,6 +83,7 @@ function Dashboard() {
             <div className="mt-5 flex flex-wrap gap-2">
               {pending > 0 && <LinkButton href="/admin/orders#pending" variant="sun" icon={<ClipboardList size={20} />}>Open new orders</LinkButton>}
               {platform && newApps > 0 && <LinkButton href="/admin/suppliers#applications" variant="sun" icon={<Sprout size={20} />}>Review farms</LinkButton>}
+              {platform && newVendorApps > 0 && <LinkButton href="/admin/vendors" variant="sun" icon={<Store size={20} />}>Review vendors</LinkButton>}
               {canRestock && low.length > 0 && <Button variant="soft" onClick={() => setRestockFor(low[0].id)} icon={<AlertTriangle size={20} />}>Add stock</Button>}
               {todo.length === 0 && <LinkButton href="/admin/orders" variant="sun">See all orders</LinkButton>}
             </div>

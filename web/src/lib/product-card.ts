@@ -21,14 +21,26 @@ export function productGroup(category: string): ProductGroup {
   return 'essentials';
 }
 
+/** Made or packed goods (cooking oil, flour, sugar, salt…) are not grown, so they have no harvest. */
+const MADE_GOODS = /oil|cooking|essential|pantry|flour|sugar|salt|sauce|condiment|snack|drink|beverage|match|soap/;
+
+/**
+ * Whether harvest wording fits a listing: only produce that grows, and only from farms.
+ * Market vendors buy and resell, so their goods are never described as harvested.
+ */
+export function isGrown(product: { category?: string | null; name?: string | null; seller?: { channel?: string } | null }) {
+  if (product.seller?.channel === 'market') return false;
+  return !MADE_GOODS.test(`${product.category ?? ''} ${product.name ?? ''}`.toLocaleLowerCase());
+}
+
 export function isHorticulture(category: string) {
   return HORTICULTURE.test(category.toLocaleLowerCase());
 }
 
-export function harvestedWithinDay(product: Pick<StorefrontProduct, 'harvested_at' | 'category'>, now: number) {
+export function harvestedWithinDay(product: Pick<StorefrontProduct, 'harvested_at' | 'category'> & Partial<Pick<StorefrontProduct, 'name' | 'seller'>>, now: number) {
   const harvested = Date.parse(product.harvested_at);
   const age = now - harvested;
-  return isHorticulture(product.category) && now > 0 && Number.isFinite(harvested) && age >= 0 && age < 24 * 60 * 60 * 1000;
+  return isHorticulture(product.category) && isGrown(product) && now > 0 && Number.isFinite(harvested) && age >= 0 && age < 24 * 60 * 60 * 1000;
 }
 
 /** The smallest amount worth TZS 500: whole units, or quarter kilos and litres. */

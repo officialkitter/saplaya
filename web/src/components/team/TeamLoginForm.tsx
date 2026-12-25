@@ -8,11 +8,28 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Fields';
 import { Logo, LogoMark } from '@/components/ui/Logo';
-import { getSupabase } from '@/lib/supabase';
+import { fetchAdmin, getSupabase } from '@/lib/supabase';
 import { useBoot, useDB, useMe } from '@/lib/store';
 import { loadAdminData } from '@/lib/admin-data';
-import type { Role } from '@/lib/types';
-import { DOOR_LOGIN, memberMatchesDoor, rememberDoor, wrongDoorMessage, type TeamDoor } from '@/lib/team-door';
+import type { Role, TeamMember } from '@/lib/types';
+import { DOOR_LOGIN, memberMatchesDoor, membershipForDoor, rememberDoor, wrongDoorMessage, type DoorMembership, type TeamDoor } from '@/lib/team-door';
+
+/**
+ * Loads the team account for this door. When the account holds several roles and the current one
+ * belongs behind another door, it switches to the role that fits this one instead of refusing.
+ */
+async function memberForDoor(door: TeamDoor): Promise<TeamMember | null> {
+  const current = () => useDB.getState().team.find((teamMember) => teamMember.id === useDB.getState().sessionId) ?? null;
+  useDB.setState(await loadAdminData());
+  const member = current();
+  if (!member || memberMatchesDoor(member, door)) return member;
+  const memberships = await fetchAdmin<DoorMembership[]>('/admin/memberships').catch(() => [] as DoorMembership[]);
+  const fit = membershipForDoor(memberships, door);
+  if (!fit) return member;
+  try { window.localStorage.setItem('saplaya.team.member', fit.id); } catch { /* storage unavailable */ }
+  useDB.setState(await loadAdminData());
+  return current();
+}
 
 const home = (role: Role) => (role === 'driver' ? '/admin/orders' : '/admin');
 
@@ -57,9 +74,18 @@ export function TeamLoginForm({ door }: { door: TeamDoor }) {
     if (memberMatchesDoor(me, door)) {
       rememberDoor(door);
       router.replace(home(me.role));
-    } else {
-      setError(wrongDoorMessage(door));
+      return;
     }
+    // Already signed in with another of this account's roles: switch to the one for this door.
+    let live = true;
+    void memberForDoor(door).then((member) => {
+      if (!live) return;
+      if (member && memberMatchesDoor(member, door)) {
+        rememberDoor(door);
+        router.replace(home(member.role));
+      } else setError(wrongDoorMessage(door));
+    }).catch(() => { if (live) setError(wrongDoorMessage(door)); });
+    return () => { live = false; };
   }, [ready, me, router, door]);
 
   useEffect(() => {
@@ -80,9 +106,7 @@ export function TeamLoginForm({ door }: { door: TeamDoor }) {
       });
       if (authError) throw authError;
       authenticated = true;
-      const data = await loadAdminData();
-      useDB.setState(data);
-      const member = useDB.getState().team.find((teamMember) => teamMember.id === useDB.getState().sessionId);
+      const member = await memberForDoor(door);
       if (!member) throw new Error('This account does not have access to the Saplaya team portal.');
       if (!memberMatchesDoor(member, door)) throw new WrongDoorError(wrongDoorMessage(door));
       rememberDoor(door);

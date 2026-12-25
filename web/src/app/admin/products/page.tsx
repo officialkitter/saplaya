@@ -63,6 +63,9 @@ type StockableCatalogResponse = { items: StockableCatalogItem[]; listings: Stock
 function Products() {
   const { formatPrice } = useGlobalMarket();
   const { me, farmId, suppliers, products } = useScope();
+  // A market vendor runs a stall and resells goods; a farm grows and harvests.
+  const vendor = me?.supplierChannel === 'market';
+  const seat = vendor ? 'stall' : 'farm';
   const addProduct = useDB((s) => s.addProduct);
   const updateProduct = useDB((s) => s.updateProduct);
   const stockCatalogProduct = useDB((s) => s.stockCatalogProduct);
@@ -176,13 +179,13 @@ function Products() {
     try {
       const result = await stockCatalogProduct(item.id, stockTargetFarmId, quantity);
       if (result.already_stocked) {
-        push(`${item.name} already has stock at this farm. No changes were made.`);
+        push(`${item.name} already has stock at this ${farmId ? seat : 'seller'}. No changes were made.`);
       } else {
         push(`${item.name} was added with ${formatNum(quantity)} ${item.unit} of stock.`);
       }
       await loadStockCatalog();
     } catch (error) {
-      push(userFacingMessage(error, 'Could not add this product to the farm.'), 'bad');
+      push(userFacingMessage(error, farmId ? `Could not add this product to your ${seat}.` : 'Could not add this product to the seller.'), 'bad');
     } finally {
       setStockCatalogBusyId(null);
     }
@@ -303,7 +306,9 @@ function Products() {
     <>
       <PageHeader
         title={farmId ? 'My products' : 'All products'}
-        subtitle={canEdit ? 'Manage your harvest and stock. Shared product prices are set by Saplaya; submit price requests for review.' : farmId ? 'See what is in stock and add more when a harvest arrives. Shared prices are approved centrally.' : 'Every farm’s listings and stock. Shared customer prices are centrally approved.'}
+        subtitle={vendor
+          ? (canEdit ? 'Manage your stall’s goods and stock. Shared product prices are set by Saplaya; submit price requests for review.' : 'See what is in stock and add more when new goods arrive at your stall. Shared prices are approved centrally.')
+          : canEdit ? (farmId ? 'Manage your harvest and stock. Shared product prices are set by Saplaya; submit price requests for review.' : 'Every farm’s and market vendor’s listings and stock. Shared product prices are set by Saplaya.') : farmId ? 'See what is in stock and add more when a harvest arrives. Shared prices are approved centrally.' : 'Every farm’s and market vendor’s listings and stock. Shared customer prices are centrally approved.'}
         actions={canEdit ? <Button icon={<Plus size={20} />} onClick={() => openForm('new')}>Add product</Button> : undefined}
       />
 
@@ -327,7 +332,7 @@ function Products() {
           <div className="mb-4 flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="font-display text-xl font-extrabold">Browse approved products</h2>
-              <p className="mt-1 text-[15px] text-ink-mute">Choose an approved shared product to add it to this farm. Existing listings are reused instead of duplicated.</p>
+              <p className="mt-1 text-[15px] text-ink-mute">Choose an approved shared product to add it to {farmId ? `your ${seat}` : 'this seller'}. Existing listings are reused instead of duplicated.</p>
             </div>
             <Field label="Opening stock quantity">
               <Input type="number" min="0.01" max="10000" step="any" value={stockQuantity} onChange={(event) => setStockQuantity(event.target.value)} />
@@ -616,7 +621,7 @@ function Products() {
       <Modal open={removingProduct !== null} onClose={() => { if (!productActionBusy) setRemovingProduct(null); }} title="Remove product">
         <div className="space-y-4">
           <p className="text-sm text-ink-soft">
-            {removingProduct?.name} at {removingProduct ? farmName.get(removingProduct.supplierId) ?? 'this farm' : 'this farm'} will be removed from the shop. If orders or inventory movements reference it, the record will be archived instead of permanently deleted.
+            {removingProduct?.name} at {removingProduct ? farmName.get(removingProduct.supplierId) ?? `this ${seat}` : `this ${seat}`} will be removed from the shop. If orders or inventory movements reference it, the record will be archived instead of permanently deleted.
           </p>
           <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-end">
             <Button variant="ghost" disabled={productActionBusy} onClick={() => setRemovingProduct(null)}>Cancel</Button>

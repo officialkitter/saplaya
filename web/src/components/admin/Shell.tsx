@@ -16,7 +16,7 @@ import { cn, initials } from '@/lib/format';
 import { useGlobalMarket } from '@/lib/global-market';
 import { can, isFarmRole, roleInfo } from '@/lib/roles';
 import { fetchAdmin, getSupabase } from '@/lib/supabase';
-import { teamLoginHref } from '@/lib/team-door';
+import { bootMessage, lastDoor, teamLoginHref } from '@/lib/team-door';
 import { useBoot, useDB, useMe, useScope, useToast } from '@/lib/store';
 import { loadAdminData } from '@/lib/admin-data';
 import type { Perm } from '@/lib/types';
@@ -54,11 +54,11 @@ function SidebarBody({ onNavigate, animatedPill = true }: { onNavigate?: () => v
   const applications = useDB((s) => s.applications);
   const push = useToast((s) => s.push);
   const { currency, setCurrency, currencies, ratesLoading, ratesUnavailable } = useGlobalMarket();
-  const [memberships, setMemberships] = useState<Array<{ id: string; role_label: string; role_scope: 'platform' | 'farm' }>>([]);
+  const [memberships, setMemberships] = useState<Array<{ id: string; role_label: string; role_scope: 'platform' | 'farm'; supplier_name?: string | null; supplier_channel?: 'farm' | 'market' | null }>>([]);
   useEffect(() => {
     if (!me) return;
     let active = true;
-    void fetchAdmin<Array<{ id: string; role_label: string; role_scope: 'platform' | 'farm' }>>('/admin/memberships')
+    void fetchAdmin<Array<{ id: string; role_label: string; role_scope: 'platform' | 'farm'; supplier_name?: string | null; supplier_channel?: 'farm' | 'market' | null }>>('/admin/memberships')
       .then((result) => { if (active) setMemberships(result); })
       .catch(() => { if (active) setMemberships([]); });
     return () => { active = false; };
@@ -77,11 +77,13 @@ function SidebarBody({ onNavigate, animatedPill = true }: { onNavigate?: () => v
   const farm = farmId ? suppliers.find((s) => s.id === farmId) : null;
   const items = navFor(isFarmRole(me.role, me.roleScope), me.supplierChannel === 'market').filter((i) => can(me.role, i.perm, me.permissions));
   const newOrders = orders.filter((o) => o.status === 'pending').length;
-  const newApps = applications.filter((a) => a.status === 'new').length;
+  const newApps = applications.filter((a) => a.status === 'new' && a.channel !== 'market').length;
+  const newVendorApps = applications.filter((a) => a.status === 'new' && a.channel === 'market').length;
 
   const badgeFor = (href: string) => {
     if (href === '/admin/orders') return me.role === 'driver' ? 0 : newOrders;
     if (href === '/admin/suppliers') return newApps;
+    if (href === '/admin/vendors') return newVendorApps;
     return 0;
   };
 
@@ -181,7 +183,7 @@ function SidebarBody({ onNavigate, animatedPill = true }: { onNavigate?: () => v
             >
               {memberships.map((membership) => (
                 <option key={membership.id} value={membership.id}>
-                  {membership.role_label}{membership.role_scope === 'farm' ? ' · Farm' : ' · Saplaya'}
+                  {membership.supplier_channel === 'market' ? membership.role_label.replace(/^Farm\b/, 'Stall') : membership.role_label}{membership.supplier_channel === 'market' ? ` · ${membership.supplier_name ?? 'Market vendor'}` : membership.role_scope === 'farm' ? ` · ${membership.supplier_name ?? 'Farm'}` : ' · Saplaya'}
                 </option>
               ))}
             </select>
@@ -199,13 +201,16 @@ function SidebarBody({ onNavigate, animatedPill = true }: { onNavigate?: () => v
 }
 
 function BootScreen({ error, retry }: { error: string | null; retry: () => void }) {
+  // Read after mount so the server and browser render the same first frame.
+  const [message, setMessage] = useState(bootMessage(null));
+  useEffect(() => { setMessage(bootMessage(lastDoor())); }, []);
   return (
     <div className="grid min-h-screen place-items-center bg-milk px-5">
       <div className="flex max-w-md flex-col items-center gap-4 text-center">
         <motion.div animate={{ scale: [1, 1.15, 1] }} transition={{ duration: 1.1, repeat: Infinity }}>
           <LogoMark size={64} />
         </motion.div>
-        <p role={error ? 'alert' : 'status'} className="font-semibold text-ink-soft">{error ?? 'Getting your farm ready'}</p>
+        <p role={error ? 'alert' : 'status'} className="font-semibold text-ink-soft">{error ?? message}</p>
         {error && (
           <button type="button" onClick={retry} className="rounded-xl bg-leaf px-5 py-3 font-bold text-white">
             Try again

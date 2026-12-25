@@ -70,6 +70,11 @@ function timestamp(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : Date.now();
 }
 
+/** Seller roles are named for farms ("Farm owner"); a market vendor's team sees "Stall owner". */
+function stallLabel(label: string) {
+  return label.replace(/^Farm\b/, 'Stall');
+}
+
 export type AdminDataSection = 'suppliers' | 'products' | 'orders' | 'movements' | 'team' | 'applications' | 'settings';
 
 export async function loadAdminData(sections?: readonly AdminDataSection[]): Promise<Partial<DB>> {
@@ -103,7 +108,7 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
     name: member.full_name,
     email: member.email,
     role: member.role,
-    roleLabel: member.role_label,
+    roleLabel: member.supplier_channel === 'market' ? stallLabel(member.role_label) : member.role_label,
     roleScope: member.role_scope,
     permissions: member.permissions,
     departmentId: member.department_id,
@@ -135,6 +140,7 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
     mapped.suppliers = raw.suppliers.map((supplier) => ({
       id: text(supplier.id),
       name: text(supplier.name),
+      channel: supplier.channel === 'market' ? 'market' as const : 'farm' as const,
       region: text(supplier.region),
       contactName: text(supplier.contact_name),
       contactEmail: text(supplier.contact_email),
@@ -245,7 +251,9 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
       name: text(person.full_name),
       email: text(person.email),
       role: text(person.role) as Role,
-      roleLabel: text(person.role_label, text(person.role)),
+      roleLabel: member.supplier_channel === 'market' && person.supplier_id === member.supplier_id
+        ? stallLabel(text(person.role_label, text(person.role)))
+        : text(person.role_label, text(person.role)),
       roleScope: text(person.role_scope, person.supplier_id ? 'farm' : 'platform') as 'platform' | 'farm',
       permissions: Array.isArray(person.permissions) ? person.permissions as Perm[] : [],
       departmentId: text(person.department_id),
@@ -292,6 +300,7 @@ export async function loadAdminData(sections?: readonly AdminDataSection[]): Pro
           ? 'rejected'
           : 'new',
       at: timestamp(application.created_at),
+      channel: application.channel === 'market' ? 'market' as const : 'farm' as const,
     }));
   }
 

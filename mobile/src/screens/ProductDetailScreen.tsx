@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../store/StoreContext';
 import { useFly } from '../store/FlyContext';
 import { colors, radius, TAB_BAR_CLEARANCE, volumeTheme } from '../theme';
-import { PackageId, Product } from '../types';
+import { PackageId, Product, isGrown, sellerLine } from '../types';
 import { useCurrency } from '../lib/currency';
 import CelebrationModal from '../components/CelebrationModal';
 import { unlockedVolumeTier } from '../lib/volume';
@@ -164,8 +164,12 @@ export default function ProductDetailScreen({ route, navigation }: any) {
       >
         <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
         <View style={[styles.badge, { backgroundColor: tierTheme.soft }]}>
-          <Icon name="barley" size={18} color={tierTheme.icon} />
-          <Text numberOfLines={1} style={[styles.badgeText, { color: tierTheme.accent }]}>Open-field farm · {harvestedText(product.harvested_at)}</Text>
+          <Icon name={product.seller?.channel === 'market' ? 'storefront-outline' : isGrown(product) ? 'barley' : 'package-variant-closed'} size={18} color={tierTheme.icon} />
+          <Text numberOfLines={1} style={[styles.badgeText, { color: tierTheme.accent }]}>
+            {product.seller?.channel === 'market'
+              ? sellerLine(product.seller) ?? 'Sold by a market vendor'
+              : isGrown(product) ? `Open-field farm · ${harvestedText(product.harvested_at)}` : 'In stock · ready to deliver'}
+          </Text>
         </View>
 
         <Text numberOfLines={2} style={styles.name}>{product.name}</Text>

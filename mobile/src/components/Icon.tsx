@@ -11,6 +11,12 @@ import {
   Wheat, Activity, Heart, X, Zap, LayoutGrid, CirclePlay, Atom, Award, Van, Package2, FileText, CircleUser, Share2, Carrot, Cherry, Milk, Droplet, Flower2, Bean, Egg, Fish, Drumstick, Coffee, ArrowUpDown, Citrus, Sprout, Cookie, TicketPercent,
   type LucideIcon,
 } from 'lucide-react-native';
+import { NavIcon } from './NavIcon';
+
+/** The Saplaya oil bottle, for cooking oil and pantry goods. */
+const OilBottle = (({ size, color, strokeWidth }: { size?: number; color?: string; strokeWidth?: number }) => (
+  <NavIcon name="pantry" size={size} color={color ?? '#13201A'} strokeWidth={strokeWidth ? Math.min(strokeWidth, 2) : 1.9} />
+)) as unknown as LucideIcon;
 
 /**
  * One icon set for the app, the same lucide drawings the website uses.
@@ -26,6 +32,7 @@ const MAP = {
   coffee: Coffee,
   cookie: Cookie,
   droplet: Droplet,
+  'oil-bottle': OilBottle,
   drumstick: Drumstick,
   egg: Egg,
   fish: Fish,

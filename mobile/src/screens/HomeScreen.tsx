@@ -47,7 +47,8 @@ export function categoryIcon(category: string): IconName {
   if (/veget|tuber|root|carrot|potato|onion|tomato/.test(value)) return 'carrot';
   if (/grain|cereal|rice|maize|flour|millet|wheat/.test(value)) return 'barley';
   if (/pulse|legume|bean|lentil|pea|nut/.test(value)) return 'bean';
-  if (/oil|sauce|condiment|honey/.test(value)) return 'droplet';
+  if (/oil|cooking|essential|pantry/.test(value)) return 'oil-bottle';
+  if (/sauce|condiment|honey/.test(value)) return 'droplet';
   if (/dairy|milk|cheese|yoghurt/.test(value)) return 'milk';
   if (/egg|poultry/.test(value)) return 'egg';
   if (/fish|sea/.test(value)) return 'fish';
