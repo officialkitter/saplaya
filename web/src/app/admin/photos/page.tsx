@@ -73,6 +73,7 @@ function ProductPhotos() {
   const [ai, setAi] = useState(false);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Status | 'all' | 'review'>('all');
+  const [query, setQuery] = useState('');
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [finding, setFinding] = useState<AuditItem | null>(null);
   const [cleaning, setCleaning] = useState<{ done: number; failed: number; remaining: number } | null>(null);
@@ -93,8 +94,13 @@ function ProductPhotos() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const counts = useMemo(() => Object.fromEntries(ORDER.map((status) => [status, items.filter((item) => item.status === status).length])) as Record<Status, number>, [items]);
-  const shown = items
+  // Every word must appear in the name, family, colour or variety: "red apple", "bean", "spinach baby".
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matchesQuery = (item: AuditItem) => !words.length
+    || words.every((word) => [item.name, item.family, item.color, item.variety].filter(Boolean).join(' ').toLowerCase().includes(word));
+  const matched = useMemo(() => items.filter(matchesQuery), [items, query]); // eslint-disable-line react-hooks/exhaustive-deps
+  const counts = useMemo(() => Object.fromEntries(ORDER.map((status) => [status, matched.filter((item) => item.status === status).length])) as Record<Status, number>, [matched]);
+  const shown = matched
     .filter((item) => filter === 'all' || (filter === 'review' ? Boolean(item.proposal) : item.status === filter))
     .sort((a, b) => Number(Boolean(b.proposal)) - Number(Boolean(a.proposal)) || ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.name.localeCompare(b.name));
   const awaiting = items.filter((item) => item.proposal).length;
@@ -218,8 +224,25 @@ function ProductPhotos() {
         </p>
       </Panel>
 
+      <div className="relative mb-3 max-w-xl">
+        <Search size={18} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-mute" />
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search product photos, e.g. tomato, red apple, beans"
+          aria-label="Search product photos"
+          className="min-h-12 w-full rounded-2xl border border-line bg-white pl-11 pr-11 text-[15px] text-ink outline-none focus:border-leaf focus:ring-2 focus:ring-leaf/20"
+        />
+        {query && (
+          <button type="button" onClick={() => setQuery('')} aria-label="Clear search" className="absolute right-2 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-xl text-ink-mute hover:bg-milk hover:text-ink">
+            <X size={16} aria-hidden />
+          </button>
+        )}
+      </div>
+
       <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Filter photos">
-        <button type="button" className={filterClass(filter === 'all')} onClick={() => setFilter('all')}>All {items.length}</button>
+        <button type="button" className={filterClass(filter === 'all')} onClick={() => setFilter('all')}>All {matched.length}</button>
         {awaiting > 0 && <button type="button" className={filterClass(filter === 'review')} onClick={() => setFilter('review')}>Awaiting approval {awaiting}</button>}
         {ORDER.map((status) => (
           <button key={status} type="button" className={filterClass(filter === status)} onClick={() => setFilter(status)} title={STATUS[status].hint}>
@@ -232,6 +255,11 @@ function ProductPhotos() {
         <p className="py-10 text-center text-ink-soft">Checking photos…</p>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {!shown.length && (
+            <p className="col-span-full rounded-2xl border border-line bg-white px-4 py-8 text-center text-ink-soft">
+              {words.length ? <>No product photo matches “{query.trim()}”. <button type="button" onClick={() => setQuery('')} className="font-bold text-leaf-deep underline">Clear the search</button></> : 'Nothing in this group.'}
+            </p>
+          )}
           {shown.map((item) => (
             <div key={item.id} className="glass-surface flex flex-col overflow-hidden rounded-2xl">
               <div className="relative aspect-square bg-white">
