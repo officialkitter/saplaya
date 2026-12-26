@@ -10,6 +10,14 @@ test('Christmas season runs until the New Year begins', () => {
   assert.equal(builtInOccasion('2026-11-30'), null);
 });
 
+test('Boxing Day keeps the festive look with its own greeting', () => {
+  const day = builtInOccasion('2026-12-26');
+  assert.equal(day?.title, 'Happy Boxing Day from Saplaya');
+  assert.equal(day?.theme, 'christmas');
+  assert.equal(day?.id, 'boxing-day-2026');
+  assert.equal(builtInOccasion('2026-12-27')?.title, 'Merry Christmas from all of us at Saplaya');
+});
+
 test('a holiday inside the season wins over the season', () => {
   assert.equal(builtInOccasion('2026-12-09')?.title, 'Happy Independence Day, Tanzania');
 });

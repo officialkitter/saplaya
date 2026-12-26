@@ -43,16 +43,18 @@ function Holly() {
 }
 
 /** The Christmas banner: evergreen into berry red, hanging baubles and a greeting card note. */
-function ChristmasBanner({ message, onClose }: { message: string; onClose: () => void }) {
+function ChristmasBanner({ message, onClose, boxing }: { message: string; onClose: () => void; boxing: boolean }) {
+  const lead = boxing ? 'Happy' : 'Wishing you a';
+  const day = boxing ? 'Boxing Day' : 'Merry Christmas';
   return (
     <MotiView from={{ opacity: 0, translateY: -8 }} animate={{ opacity: 1, translateY: 0 }} transition={{ type: 'timing', duration: 600 }} style={styles.xmasWrap}>
       <LinearGradient colors={['#0E3B14', '#1B5E20', '#6E1616']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.xmas}>
         <Bauble left="62%" drop={18} color="#C62828" size={24} />
         <Bauble left="72%" drop={40} color="#FFD54F" size={20} />
         <Bauble left="82%" drop={10} color="#2E7D32" size={22} />
-        <View accessible accessibilityRole="text" accessibilityLabel={`Wishing you a Merry Christmas. ${message}`}>
-          <Text style={styles.xmasEyebrow}>SEASON’S GREETINGS FROM SAPLAYA</Text>
-          <Text style={styles.xmasTitle}>Wishing you a{'\n'}<Text style={{ color: colors.yellow }}>Merry Christmas</Text></Text>
+        <View accessible accessibilityRole="text" accessibilityLabel={`${lead} ${day}. ${message}`}>
+          <Text style={styles.xmasEyebrow}>{boxing ? 'BOXING DAY, 26 DECEMBER' : 'SEASON’S GREETINGS FROM SAPLAYA'}</Text>
+          <Text style={styles.xmasTitle}>{lead}{'\n'}<Text style={{ color: colors.yellow }}>{day}</Text></Text>
           {message ? <Text style={styles.xmasMessage}>{message}</Text> : null}
         </View>
         <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close greeting" style={styles.xmasClose}>
@@ -62,7 +64,7 @@ function ChristmasBanner({ message, onClose }: { message: string; onClose: () =>
       <View style={styles.note}>
         <Holly />
         <View style={{ flex: 1 }}>
-          <Text style={styles.noteTitle}>Merry Christmas and a happy new year</Text>
+          <Text style={styles.noteTitle}>{boxing ? 'Happy Boxing Day and a happy new year ahead' : 'Merry Christmas and a happy new year'}</Text>
           <Text style={styles.noteBody}>Thank you for letting us bring fresh food to your home this year. With love, the Saplaya family.</Text>
         </View>
       </View>
@@ -75,7 +77,7 @@ export default function HolidayGreeting() {
   const occasion = useOccasion();
   const [closed, setClosed] = useState<string | null>(null);
   if (!occasion || closed === occasion.id) return null;
-  if (occasion.theme === 'christmas') return <ChristmasBanner message={occasion.message} onClose={() => setClosed(occasion.id)} />;
+  if (occasion.theme === 'christmas') return <ChristmasBanner message={occasion.message} boxing={occasion.id.startsWith('boxing-day')} onClose={() => setClosed(occasion.id)} />;
   const look = LOOK[occasion.theme];
   return (
     <MotiView

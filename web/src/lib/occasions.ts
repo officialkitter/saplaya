@@ -51,6 +51,11 @@ const FIXED: Fixed[] = [
     'Celebrating Tanzania’s freedom and everyone who makes it home.',
     'Wishing you a proud and joyful Independence Day.',
   ] },
+  // Inside the Christmas season, so it keeps the festive look (theme 'christmas') with its own words.
+  { id: 'boxing-day', title: 'Happy Boxing Day from Saplaya', theme: 'christmas', from: [12, 26], to: [12, 26], rank: 2, lines: [
+    'Rest, share the leftovers and let us restock the kitchen. Happy Boxing Day.',
+    'A day for family, giving and good food. Happy Boxing Day from all of us.',
+  ] },
   { id: 'christmas', title: 'Merry Christmas from all of us at Saplaya', theme: 'christmas', from: [12, 1], to: [12, 30], rank: 1, lines: [
     'Wishing you and your family a Merry Christmas full of joy, peace and good food.',
     'Merry Christmas! May your home be warm, your table full and your heart at peace.',

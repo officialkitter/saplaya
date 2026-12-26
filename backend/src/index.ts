@@ -11,7 +11,8 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { claimImages, claimTurn, createProRouter, PRO_REF, proUntil, settleProPayment } from './pro.js';
 import { finishPlan, geminiJson, MEAL_PLAN_SCHEMA, mealPlanInput, mealPlanPrompt, planCandidates } from './meal-plan.js';
-import { bestByGroup, budgetBasics, buildCombo, comboItems, groupKey, rankByOrders, resolvePicks, topUp, type HighlightListing, type OrderedLine } from './highlights.js';
+import { bestByGroup, budgetBasics, buildCombo, comboItems, groupKey, matchPick, rankByOrders, resolvePicks, topUp, type ComboItem, type HighlightListing, type OrderedLine } from './highlights.js';
+import { pickOptions, suggestMeals, suggestPicks } from './highlight-generator.js';
 import { DEFAULT_PACKAGE_PERCENTAGES, MAX_PACKAGE_PERCENT, PACKAGE_IDS, packageOverridesFrom, withPackageOverrides, deriveOrderMode, haversineKm, packagePercentagesFrom, packageUnitPrice, priceForQuantity, publicTierPrices, searchStorefrontProducts, selectStorefrontProducts, type OrderMode, type PackagePercentages } from './storefront.js';
 import { customerOrders } from './customer-orders.js';
 import { orderDeliveryDetails } from './order-delivery.js';
@@ -1699,6 +1700,76 @@ app.patch('/admin/highlights/combos/:id', requirePerm('catalog.manage'), async (
   if (error) return res.status(500).json({ error: 'Could not save the combo.' });
   if (!data) return res.status(404).json({ error: 'Combo not found.' });
   res.json(data);
+});
+
+app.delete('/admin/highlights/combos/:id', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const id = z.string().uuid().safeParse(req.params.id);
+  if (!id.success) return res.status(400).json({ error: 'Combo not found.' });
+  const { data, error } = await db.from('highlight_combos').delete().eq('id', id.data).select('id').maybeSingle();
+  if (error) return res.status(500).json({ error: 'Could not delete the combo.' });
+  if (!data) return res.status(404).json({ error: 'Combo not found.' });
+  res.json({ ok: true });
+});
+
+/** Today's listings as Highlights sees them, without a shopper location. */
+async function adminHighlightListings() {
+  const selection = await loadStorefrontSelection(null);
+  if ('error' in selection) throw new Error(selection.error);
+  return highlightListings(selection);
+}
+
+/** A combo as shoppers would see it right now, with the items that would be left out. */
+function comboPreview(items: ComboItem[], listings: HighlightListing[], item: (listing: HighlightListing) => { image_url?: string | null }) {
+  const built = buildCombo(items, listings);
+  const missing = items.filter((entry) => !matchPick(entry.match, listings)).map((entry) => entry.match);
+  return {
+    shown: Boolean(built),
+    total: built?.total ?? 0,
+    missing,
+    main_missing: items.length > 0 && !matchPick(items[0].match, listings),
+    lines: (built?.lines ?? []).map((line) => ({ name: line.listing.name, qty: line.qty, unit: line.listing.unit, total: line.total, image_url: item(line.listing).image_url ?? null })),
+  };
+}
+
+/** Everything staff can feature, with photo, price and stock, for the pickers. */
+app.get('/admin/highlights/options', requirePerm('catalog.manage'), async (_req: AuthedRequest, res: Response) => {
+  try {
+    const { listings, item } = await adminHighlightListings();
+    const byId = new Map(listings.map((listing) => [listing.id, listing]));
+    res.json(pickOptions(listings).map(({ listingId, ...option }) => ({ ...option, image_url: byId.has(listingId) ? item(byId.get(listingId)!).image_url ?? null : null })));
+  } catch (error) {
+    console.error('Highlight options failed:', error instanceof Error ? error.message : error);
+    res.status(500).json({ error: 'Could not load products.' });
+  }
+});
+
+/** Live price and contents of combos being edited. */
+app.post('/admin/highlights/preview', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const parsed = z.object({ combos: z.array(z.array(z.object({ match: highlightMatch, qty: z.number().positive().max(1000) })).max(20)).max(40) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Could not read the combos.' });
+  try {
+    const { listings, item } = await adminHighlightListings();
+    res.json({ combos: parsed.data.combos.map((items) => comboPreview(items, listings, item)) });
+  } catch (error) {
+    console.error('Highlight preview failed:', error instanceof Error ? error.message : error);
+    res.status(500).json({ error: 'Could not price the combos.' });
+  }
+});
+
+/** Ready meal combos for a household size, and starting lists for the two pick sections. */
+app.get('/admin/highlights/suggestions', requirePerm('catalog.manage'), async (req: AuthedRequest, res: Response) => {
+  const people = z.coerce.number().int().min(1).max(50).catch(4).parse(req.query.people ?? 4);
+  try {
+    const { listings, item } = await adminHighlightListings();
+    res.json({
+      people,
+      meals: suggestMeals(people, listings).map((meal) => ({ ...meal, preview: comboPreview(meal.items, listings, item) })),
+      picks: suggestPicks(listings),
+    });
+  } catch (error) {
+    console.error('Highlight suggestions failed:', error instanceof Error ? error.message : error);
+    res.status(500).json({ error: 'Could not make suggestions.' });
+  }
 });
 
 /** One storefront listing as shoppers see it (no farm or confidential price fields). */

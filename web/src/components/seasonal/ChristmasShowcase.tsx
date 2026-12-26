@@ -97,10 +97,10 @@ function ShopCard({ title, items, href, cta, loading }: { title: string; items: 
 export function ChristmasShowcase({ where = 'market', className = '' }: { where?: Where; className?: string }) {
   const occasion = useOccasion();
   if (occasion?.theme !== 'christmas') return null;
-  return <Showcase where={where} className={className} message={occasion.message} />;
+  return <Showcase where={where} className={className} message={occasion.message} boxing={occasion.id.startsWith('boxing-day')} />;
 }
 
-function Showcase({ where, className, message }: { where: Where; className: string; message: string }) {
+function Showcase({ where, className, message, boxing }: { where: Where; className: string; message: string; boxing: boolean }) {
   const shop = useShopLink(where);
   const market = useGlobalMarket();
   // Small requests, cached and shared between pages.
@@ -120,15 +120,15 @@ function Showcase({ where, className, message }: { where: Where; className: stri
         <div className="relative grid items-center gap-6 px-6 py-8 sm:px-10 sm:py-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <div>
             <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.22em] text-[#FFE08A] ring-1 ring-white/20">
-              Season’s greetings from Saplaya
+              {boxing ? 'Boxing Day, 26 December' : 'Season’s greetings from Saplaya'}
             </p>
             <h2 id="christmas-heading" className="mt-3 font-serif text-[2.6rem] font-bold leading-[1.02] sm:text-6xl">
-              Wishing you a <span className="text-[#FFD54F]">Merry Christmas</span>
+              {boxing ? <>Happy <span className="text-[#FFD54F]">Boxing Day</span></> : <>Wishing you a <span className="text-[#FFD54F]">Merry Christmas</span></>}
             </h2>
             <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-white/90 sm:text-lg">{message}</p>
             <div className="mt-6 flex flex-wrap gap-3">
               <a href={shop()} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-[#FFD54F] px-6 font-extrabold text-[#3A1010] shadow-lg transition hover:-translate-y-0.5 hover:bg-[#FFE08A]">
-                Shop the Christmas table <ArrowRight size={18} aria-hidden />
+                {boxing ? 'Restock the kitchen' : 'Shop the Christmas table'} <ArrowRight size={18} aria-hidden />
               </a>
               <a href={shop({ mode: 'wholesale' })} className="inline-flex min-h-12 items-center rounded-full bg-white/10 px-6 font-extrabold text-white ring-1 ring-white/40 backdrop-blur transition hover:bg-white/20">
                 Feeding a crowd? Buy wholesale
@@ -158,8 +158,8 @@ function Showcase({ where, className, message }: { where: Where; className: stri
         <article className={`${styles.card} relative flex h-full flex-col justify-between overflow-hidden rounded-2xl p-6 text-center`}>
           <Holly className="mx-auto h-10 w-16" />
           <div>
-            <p className="font-serif text-[1.9rem] font-bold leading-tight text-[#8E1B1B]">Merry Christmas</p>
-            <p className="mt-1 text-[11px] font-bold uppercase tracking-[0.24em] text-[#9A7B2F]">and a happy new year</p>
+            <p className="font-serif text-[1.9rem] font-bold leading-tight text-[#8E1B1B]">{boxing ? 'Happy Boxing Day' : 'Merry Christmas'}</p>
+            <p className="mt-1 text-[11px] font-bold uppercase tracking-[0.24em] text-[#9A7B2F]">{boxing ? 'and a happy new year ahead' : 'and a happy new year'}</p>
             <p className="mt-4 text-[15px] leading-relaxed text-[#4A3A28]">
               Thank you for letting us bring fresh food to your home this year. From every farmer, vendor, packer and rider at Saplaya: may your Christmas be full of joy, peace and good food.
             </p>
